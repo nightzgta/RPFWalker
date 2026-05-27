@@ -1,70 +1,70 @@
-# RPF Explorer
+# RPFWalker
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-A custom **GTA V RPF Explorer** based on [CodeWalker](https://github.com/dexyfex/CodeWalker) with additional features for viewing and editing `.rpf` archives, Model Viewer, RPF Unlock (ONYX), and Archive Fix.
+Кастомный **GTA V RPF Explorer** на базе [CodeWalker](https://github.com/dexyfex/CodeWalker): просмотр и редактирование `.rpf` архивов, Model Viewer, RPF Unlock (ONYX), Archive Fix.
 
-## Features
+## Возможности
 
-- **RPF Browser** — Navigate and extract GTA V RPF archives
-- **Model Viewer** — 3D model preview with shaders
-- **RPF Unlock** — ONYX RPF Utility integration for protected archives
-- **Archive Fix** — Repair corrupted GTA V archives
+- **RPF Browser** — навигация и извлечение RPF архивов GTA V
+- **Model Viewer** — 3D просмотр моделей с шейдерами
+- **RPF Unlock** — интеграция ONYX RPF Utility для защищённых архивов
+- **Archive Fix** — восстановление повреждённых архивов GTA V
 
-## Quick Start (Windows)
+## Быстрый старт (Windows)
 
-1. Install [.NET SDK](https://dotnet.microsoft.com/download)
-2. Clone the repository
-3. Run `build.bat`
-4. A portable `RPFExplorer` folder will appear on your Desktop
-5. Launch `CodeWalker RPF Explorer.exe` and point it to your GTA V folder
+1. Установите [.NET SDK](https://dotnet.microsoft.com/download)
+2. Клонируйте репозиторий
+3. Запустите `build.bat`
+4. На рабочем столе появится папка `RPFWalker`
+5. Запустите `CodeWalker RPF Explorer.exe` и укажите папку с GTA V
 
-For development: run `run-dev.bat` for a Debug build from `src\`.
+Для разработки: `run-dev.bat` — Debug-сборка из `src\`.
 
-## Portable Build Contents
+## Состав portable-сборки
 
-| Folder / File | Purpose |
-|---------------|---------|
-| `CodeWalker RPF Explorer.exe` | Main application |
-| `lib\` | Dependencies (.dll) |
-| `icons\` | File tree icons (OpenIV-style) |
-| `Shaders\` | Compiled shaders for Model Viewer |
+| Папка / файл | Назначение |
+|--------------|------------|
+| `CodeWalker RPF Explorer.exe` | Главное приложение |
+| `lib\` | Зависимости (.dll) |
+| `icons\` | Иконки дерева файлов (OpenIV-style) |
+| `Shaders\` | Скомпилированные шейдеры Model Viewer |
 | `archive-fix\` | ArchiveFix + crypto keys |
 | `onyx\` | ONYX RPF Utility (unlock) |
-| `localization\` | UI localization |
+| `localization\` | Локализация UI |
 
-## Repository Structure
+## Структура репозитория
 
 ```
 rpf-explorer/
-├── build.bat              # Portable build → Desktop\RPFExplorer
-├── run-dev.bat            # Debug build for development
+├── build.bat              # portable → Desktop\RPFExplorer
+├── run-dev.bat            # Debug для разработчиков
 ├── build/Build-Portable.ps1
 └── src/
     ├── CodeWalker.sln
     ├── assets/            # icons, archive-fix, onyx
-    ├── Shaders/           # *.cso for rendering
+    ├── Shaders/           # *.cso для рендера
     └── CodeWalker*.csproj
 ```
 
-## Requirements
+## Требования
 
 - Windows 10+
-- .NET SDK (for building)
+- .NET SDK (для сборки)
 
-## Third-Party Components
+## Сторонние компоненты
 
 - **CodeWalker** — [dexyfex/CodeWalker](https://github.com/dexyfex/CodeWalker) (MIT)
 - **ArchiveFix / GTAToolkit** — `src/assets/archive-fix`
 - **ONYX RPF Utility** — `src/assets/onyx` by mirz
-- **Explorer icons** — OpenIV-style icon pack
+- **Иконки** — OpenIV-style icon pack
 
-See [NOTICE.md](NOTICE.md) for details.
+Подробности: [NOTICE.md](NOTICE.md).
 
-## License
+## Лицензия
 
-See [LICENSE](LICENSE). Derivative works must follow upstream CodeWalker license terms.
+См. [LICENSE](LICENSE). Производные работы должны соответствовать лицензии upstream CodeWalker.
 
-## Disclaimer
+## Дисклеймер
 
-This tool is intended for modding game data you legally own. Use responsibly.
+Инструмент предназначен для модификации игровых данных, которыми вы владеете легально. Используйте ответственно.
