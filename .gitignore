@@ -1,0 +1,59 @@
+## Build output
+**/bin/
+**/obj/
+**/.vs/
+[Bb]uild/
+bld/
+[Dd]ebug/
+[Dd]ebugPublic/
+[Rr]elease/
+[Rr]eleases/
+[Xx]64/
+[Xx]86/
+artifacts/
+
+## User-specific
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+*.userprefs
+
+## Logs and temp
+*.log
+ArchiveTool_Debug.log
+*.tmp
+*.tmp_proj
+~$*
+*~
+
+## Compiled intermediates
+*.pdb
+*.ilk
+*.obj
+*.pch
+*.cache
+ipch/
+*.VC.db
+
+## NuGet
+*.nupkg
+**/packages/*
+!**/packages/build/
+*.nuget.props
+*.nuget.targets
+
+## IDE
+_ReSharper*/
+*.DotSettings.user
+.vs/
+.idea/
+
+## OS
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+## Test results
+TestResults/
+*.testlog

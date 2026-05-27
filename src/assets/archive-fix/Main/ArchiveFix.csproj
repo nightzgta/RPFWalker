@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>ArchiveFix</AssemblyName>
+    <GenerateAssemblyInfo>False</GenerateAssemblyInfo>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+  </PropertyGroup>
+  <PropertyGroup>
+    <LangVersion>12.0</LangVersion>
+    <AllowUnsafeBlocks>True</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <PropertyGroup>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <RootNamespace />
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="RageLib">
+      <HintPath>D:\TheftAuto\Other\ARCHIVEFIX\src\GTAToolkit\RageLib.GTA5\bin\Release\RageLib.dll</HintPath>
+    </Reference>
+    <Reference Include="RageLib.GTA5">
+      <HintPath>D:\TheftAuto\Other\ARCHIVEFIX\src\GTAToolkit\RageLib.GTA5\bin\Release\RageLib.GTA5.dll</HintPath>
+    </Reference>
+    <Reference Include="System.Core" />
+  </ItemGroup>
+</Project>
