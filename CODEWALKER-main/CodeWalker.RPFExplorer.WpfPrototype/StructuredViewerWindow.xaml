@@ -1,0 +1,339 @@
+<Window x:Class="CodeWalker.RpfExplorer.WpfPrototype.StructuredViewerWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vortice="clr-namespace:Vortice.Wpf;assembly=Vortice.Wpf"
+        Title="GTA Data Viewer" Width="1500" Height="880" MinWidth="900" MinHeight="560"
+        Background="{DynamicResource Canvas}" Foreground="{DynamicResource Text}"
+        FontFamily="{StaticResource AppFont}"
+        WindowStartupLocation="CenterOwner" PreviewKeyDown="Window_PreviewKeyDown">
+    <Window.Resources>
+        <Style x:Key="OutlinerEyeToggleStyle" TargetType="ToggleButton">
+            <Setter Property="Width" Value="24"/>
+            <Setter Property="Height" Value="24"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Border x:Name="Bg" Background="{TemplateBinding Background}" CornerRadius="4">
+                            <Grid Width="14" Height="14" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <Path x:Name="EyeOpen"
+                                      Data="M1,7 C3,3.5 6.5,2.5 8,2.5 C9.5,2.5 13,3.5 15,7 C13,10.5 9.5,11.5 8,11.5 C6.5,11.5 3,10.5 1,7 Z M8,5 A2,2 0 1,0 8,9 A2,2 0 1,0 8,5 Z"
+                                      Stretch="Uniform" Stroke="{DynamicResource TextSecondary}" StrokeThickness="1.35" Fill="Transparent"/>
+                                <Path x:Name="EyeClosed" Visibility="Collapsed"
+                                      Data="M2,7 C4,9.5 6,10.2 8,10.2 C10,10.2 12,9.5 14,7 M3,4 L13,11"
+                                      Stretch="Uniform" Stroke="{DynamicResource Muted}" StrokeThickness="1.35" Fill="Transparent"/>
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource ControlFill}"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="False">
+                                <Setter TargetName="EyeOpen" Property="Visibility" Value="Collapsed"/>
+                                <Setter TargetName="EyeClosed" Property="Visibility" Value="Visible"/>
+                                <Setter Property="Opacity" Value="0.55"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="OutlinerListItemStyle" TargetType="ListBoxItem">
+            <Setter Property="Padding" Value="6,5"/>
+            <Setter Property="Margin" Value="0,1"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="RowBorder"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="5"
+                                Padding="{TemplateBinding Padding}"
+                                Margin="{TemplateBinding Margin}">
+                            <ContentPresenter/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="RowBorder" Property="Background" Value="{DynamicResource ControlHover}"/>
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="RowBorder" Property="Background" Value="{DynamicResource AccentSelection}"/>
+                                <Setter TargetName="RowBorder" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="40"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="26"/>
+        </Grid.RowDefinitions>
+
+        <!-- Header Bar -->
+        <Border Style="{StaticResource FluentHeaderBar}">
+            <DockPanel Margin="10,0">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock x:Name="TitleText" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="12.5"/>
+                    <Border Margin="10,0,0,0" Style="{StaticResource FluentBadgeBorder}" VerticalAlignment="Center">
+                        <TextBlock x:Name="ModeBadge" Foreground="{DynamicResource Accent}" FontSize="10" FontWeight="SemiBold"/>
+                    </Border>
+                </StackPanel>
+                <Button DockPanel.Dock="Right" Style="{StaticResource OutlineButton}" Content="Экспорт XML" Height="26" Padding="10,0" Margin="4,0,0,0" Click="ExportXml_Click"/>
+                <Button x:Name="AttachModelButton" DockPanel.Dock="Right" Style="{StaticResource GoldButton}" Content="Модель для анимации…" Height="26" Padding="10,0" Margin="6,0,0,0" Click="AttachModel_Click" Visibility="Collapsed"/>
+                <TextBox x:Name="FilterBox" DockPanel.Dock="Right" Width="210" Height="26" MinHeight="26" Margin="6,0,0,0" Padding="7,0" VerticalContentAlignment="Center" ToolTip="Фильтр объектов" TextChanged="FilterBox_TextChanged"/>
+            </DockPanel>
+        </Border>
+
+        <TabControl x:Name="MainTabs" Grid.Row="1" Background="{DynamicResource Canvas}" BorderThickness="0" SelectionChanged="MainTabs_SelectionChanged">
+            <TabItem Header="Обзор">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition x:Name="LeftListColumn" Width="252" MinWidth="0"/>
+                        <ColumnDefinition x:Name="LeftSplitterColumn" Width="3"/>
+                        <ColumnDefinition Width="*" MinWidth="420"/>
+                        <ColumnDefinition x:Name="RightSplitterColumn" Width="3"/>
+                        <ColumnDefinition x:Name="RightInspectorColumn" Width="258" MinWidth="0"/>
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Left Dark Scene Outliner & Layer Toggles -->
+                    <Border Grid.Column="0" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Border}" BorderThickness="0,0,1,0">
+                        <DockPanel>
+                            <!-- Outliner Header -->
+                            <Border DockPanel.Dock="Top" Padding="10,8" BorderBrush="{DynamicResource Border}" BorderThickness="0,0,0,1">
+                                <DockPanel>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock Text="СЦЕНА" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
+                                        <Border Margin="7,0,0,0" Padding="6,1" CornerRadius="4" Background="{DynamicResource ControlFill}">
+                                            <TextBlock x:Name="ItemsCountBadge" Text="0" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondary}"/>
+                                        </Border>
+                                    </StackPanel>
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                        <Button x:Name="ShowAllItemsButton" Style="{StaticResource OutlineButton}" Content="Все" Height="22" Padding="7,0" FontSize="10" Margin="0,0,4,0" Click="ShowAllItems_Click" ToolTip="Показать все элементы списка"/>
+                                        <Button x:Name="HideAllItemsButton" Style="{StaticResource OutlineButton}" Content="Скрыть" Height="22" Padding="7,0" FontSize="10" Click="HideAllItems_Click" ToolTip="Скрыть все элементы списка"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+
+                            <!-- Layer & Part Visibility Toggles inside same Outliner Panel -->
+                            <Border x:Name="LayersSectionBorder" DockPanel.Dock="Top" Padding="10,8" Background="{DynamicResource CanvasDeep}" BorderBrush="{DynamicResource Border}" BorderThickness="0,0,0,1" Visibility="Collapsed">
+                                <StackPanel>
+                                    <TextBlock Text="СЛОИ И РЕЖИМЫ" FontSize="9.5" FontWeight="SemiBold" Foreground="{DynamicResource Muted}" Margin="0,0,0,5"/>
+
+                                    <!-- YBN Primitive Filter Toggles -->
+                                    <WrapPanel x:Name="YbnControlsPanel" Orientation="Horizontal" Visibility="Collapsed">
+                                        <ToggleButton x:Name="YbnTrianglesToggle" Style="{StaticResource TogglePillButton}" Content="Треугольники" IsChecked="True" Padding="8,3" FontSize="10.5" Margin="0,0,5,5" Click="ViewportOption_Changed"/>
+                                        <ToggleButton x:Name="YbnBoxesToggle" Style="{StaticResource TogglePillButton}" Content="Боксы" IsChecked="True" Padding="8,3" FontSize="10.5" Margin="0,0,5,5" Click="ViewportOption_Changed"/>
+                                        <ToggleButton x:Name="YbnCapsulesToggle" Style="{StaticResource TogglePillButton}" Content="Капсулы / Сферы" IsChecked="True" Padding="8,3" FontSize="10.5" Margin="0,0,5,5" Click="ViewportOption_Changed"/>
+                                        <ToggleButton x:Name="YbnMaterialsToggle" Style="{StaticResource TogglePillButton}" Content="По материалам" IsChecked="True" Padding="8,3" FontSize="10.5" Margin="0,0,5,5" Click="ViewportOption_Changed"/>
+                                        <ToggleButton x:Name="YbnWireframeToggle" Style="{StaticResource TogglePillButton}" Content="Каркас" IsChecked="False" Padding="8,3" FontSize="10.5" Margin="0,0,5,5" Click="ViewportOption_Changed"/>
+                                    </WrapPanel>
+
+                                    <!-- YMAP Controls + Per-LOD Toggles -->
+                                    <StackPanel x:Name="YmapControlsPanel" Visibility="Collapsed">
+                                        <WrapPanel Orientation="Horizontal">
+                                            <ToggleButton x:Name="YmapEntitiesToggle" Style="{StaticResource TogglePillButton}" Content="Объекты" IsChecked="True" Padding="8,3" FontSize="10.5" Margin="0,0,5,5" Click="ViewportOption_Changed"/>
+                                            <ToggleButton x:Name="YmapExtentsToggle" Style="{StaticResource TogglePillButton}" Content="Границы" IsChecked="True" Padding="8,3" FontSize="10.5" Margin="0,0,5,5" Click="ViewportOption_Changed"/>
+                                            <ToggleButton x:Name="YmapHeadingToggle" Style="{StaticResource TogglePillButton}" Content="Направление" IsChecked="True" Padding="8,3" FontSize="10.5" Margin="0,0,5,5" Click="ViewportOption_Changed"/>
+                                        </WrapPanel>
+                                        <WrapPanel x:Name="YmapLodLayersPanel" Orientation="Horizontal"/>
+                                    </StackPanel>
+
+                                    <!-- YTYP Controls -->
+                                    <WrapPanel x:Name="YtypControlsPanel" Orientation="Horizontal" Visibility="Collapsed">
+                                        <ToggleButton x:Name="YtypGalleryToggle" Style="{StaticResource TogglePillButton}" Content="Галерея всех" IsChecked="True" Padding="8,3" FontSize="10.5" Margin="0,0,5,5" Click="ViewportOption_Changed"/>
+                                        <ToggleButton x:Name="YtypAabbToggle" Style="{StaticResource TogglePillButton}" Content="Бокс AABB" IsChecked="True" Padding="8,3" FontSize="10.5" Margin="0,0,5,5" Click="ViewportOption_Changed"/>
+                                        <ToggleButton x:Name="YtypSphereToggle" Style="{StaticResource TogglePillButton}" Content="Сфера" IsChecked="True" Padding="8,3" FontSize="10.5" Margin="0,0,5,5" Click="ViewportOption_Changed"/>
+                                        <ToggleButton x:Name="YtypMloToggle" Style="{StaticResource TogglePillButton}" Content="MLO" IsChecked="True" Padding="8,3" FontSize="10.5" Margin="0,0,5,5" Visibility="Collapsed" Click="ViewportOption_Changed"/>
+                                    </WrapPanel>
+
+                                    <!-- YPT Controls + Per-Emitter Toggles -->
+                                    <StackPanel x:Name="YptControlsPanel" Visibility="Collapsed">
+                                        <WrapPanel Orientation="Horizontal">
+                                            <ToggleButton x:Name="YptParticlesToggle" Style="{StaticResource TogglePillButton}" Content="Частицы 3D" IsChecked="True" Padding="8,3" FontSize="10.5" Margin="0,0,5,5" Click="ViewportOption_Changed"/>
+                                            <ToggleButton x:Name="YptDomainToggle" Style="{StaticResource TogglePillButton}" Content="Область" IsChecked="True" Padding="8,3" FontSize="10.5" Margin="0,0,5,5" Click="ViewportOption_Changed"/>
+                                            <ToggleButton x:Name="YptOriginToggle" Style="{StaticResource TogglePillButton}" Content="Источник" IsChecked="True" Padding="8,3" FontSize="10.5" Margin="0,0,5,5" Click="ViewportOption_Changed"/>
+                                        </WrapPanel>
+                                        <WrapPanel x:Name="YptEmittersPanel" Orientation="Horizontal"/>
+                                    </StackPanel>
+
+                                    <!-- YNV Controls -->
+                                    <WrapPanel x:Name="YnvControlsPanel" Orientation="Horizontal" Visibility="Collapsed">
+                                        <ToggleButton x:Name="YnvPolysToggle" Style="{StaticResource TogglePillButton}" Content="Полигоны" IsChecked="True" Padding="8,3" FontSize="10.5" Margin="0,0,5,5" Click="ViewportOption_Changed"/>
+                                        <ToggleButton x:Name="YnvWireframeToggle" Style="{StaticResource TogglePillButton}" Content="Каркас" IsChecked="False" Padding="8,3" FontSize="10.5" Margin="0,0,5,5" Click="ViewportOption_Changed"/>
+                                    </WrapPanel>
+
+                                    <!-- YCD Controls -->
+                                    <WrapPanel x:Name="YcdControlsPanel" Orientation="Horizontal" Visibility="Collapsed">
+                                        <ToggleButton x:Name="YcdSkeletonToggle" Style="{StaticResource TogglePillButton}" Content="Скелет 3D" IsChecked="True" Padding="8,3" FontSize="10.5" Margin="0,0,5,5" Click="YcdSkeletonToggle_Changed"/>
+                                    </WrapPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Virtualized Scene Outliner Items List -->
+                            <ListBox x:Name="ItemsList"
+                                     Background="Transparent" BorderThickness="0" Padding="6"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                     VirtualizingPanel.IsVirtualizing="True"
+                                     VirtualizingPanel.VirtualizationMode="Recycling"
+                                     ItemContainerStyle="{StaticResource OutlinerListItemStyle}"
+                                     SelectionChanged="ItemsList_SelectionChanged"
+                                     MouseDoubleClick="ItemsList_MouseDoubleClick">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <ToggleButton Grid.Column="0" Style="{StaticResource OutlinerEyeToggleStyle}"
+                                                          IsChecked="{Binding IsVisible, Mode=TwoWay}"
+                                                          Click="ItemVisibility_Click"
+                                                          ToolTip="Показать / скрыть элемент"
+                                                          Margin="0,0,5,0" VerticalAlignment="Center"/>
+                                            <Ellipse Grid.Column="1" Width="8" Height="8" Fill="{Binding SwatchBrush}"
+                                                     Margin="0,0,7,0" VerticalAlignment="Center"/>
+                                            <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                                                <TextBlock x:Name="ItemTitleText" Text="{Binding Name}" FontSize="11.5" FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource Text}" TextTrimming="CharacterEllipsis"/>
+                                                <TextBlock Text="{Binding SummaryLine}" FontSize="10" Foreground="{DynamicResource Muted}"
+                                                           TextTrimming="CharacterEllipsis" Margin="0,1,0,0"/>
+                                            </StackPanel>
+                                        </Grid>
+                                        <DataTemplate.Triggers>
+                                            <DataTrigger Binding="{Binding IsVisible}" Value="False">
+                                                <Setter TargetName="ItemTitleText" Property="Opacity" Value="0.42"/>
+                                            </DataTrigger>
+                                        </DataTemplate.Triggers>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </DockPanel>
+                    </Border>
+
+                    <GridSplitter x:Name="LeftSplitter" Grid.Column="1" Width="3" HorizontalAlignment="Stretch"
+                                  Background="{DynamicResource Border}" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" Cursor="SizeWE"/>
+
+                    <!-- Center Interactive D3D11 3D / 2D Viewport (identical camera UX to Model Viewer) -->
+                    <Grid Grid.Column="2" Background="{DynamicResource CanvasDeep}" ClipToBounds="True">
+                        <Canvas x:Name="VisualizationCanvas" ClipToBounds="True" SizeChanged="VisualizationCanvas_SizeChanged"/>
+                        <vortice:DrawingSurface x:Name="NativeViewport" AlwaysRefresh="True" Visibility="Collapsed"/>
+
+                        <!-- Floating Top Viewport Controls HUD -->
+                        <Border x:Name="ViewportToolbar" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="10"
+                                Background="{DynamicResource OverlaySurface}" BorderBrush="{DynamicResource Border}" BorderThickness="1"
+                                CornerRadius="6" Padding="6,4">
+                            <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <ToggleButton x:Name="Ymap3DToggle" Style="{StaticResource TogglePillButton}" Content="3D Сцена" IsChecked="True" Padding="8,3" FontSize="10.5" Margin="0,0,6,0" Visibility="Collapsed" Click="YmapMode_Changed"/>
+
+                                <StackPanel x:Name="Common3DControlsPanel" Orientation="Horizontal" Visibility="Collapsed">
+                                    <ToggleButton x:Name="GridAxesToggle" Style="{StaticResource TogglePillButton}" Content="Сетка" IsChecked="True" Padding="8,3" FontSize="10.5" Margin="0,0,5,0" Click="GridToggle_Changed" ToolTip="Показать / скрыть бесконечную сетку (G)"/>
+                                    <Button x:Name="FocusSelectedButton" Style="{StaticResource OutlineButton}" Content="Фокус" Padding="8,3" FontSize="10.5" Margin="0,0,5,0" Click="FocusSelected_Click" ToolTip="Навести камеру на выбранный объект"/>
+                                    <Button x:Name="ResetCameraButton" Style="{StaticResource OutlineButton}" Content="Сброс камеры" Padding="8,3" FontSize="10.5" Margin="0,0,7,0" Click="ResetCamera_Click" ToolTip="Сбросить камеру (R)"/>
+                                </StackPanel>
+
+                                <StackPanel Orientation="Horizontal">
+                                    <ToggleButton x:Name="ToggleListPanelButton" Style="{StaticResource TogglePillButton}" Content="Сцена" IsChecked="True" Padding="8,3" FontSize="10.5" Margin="0,0,5,0" Click="SidePanelsToggle_Changed"/>
+                                    <ToggleButton x:Name="ToggleInspectorPanelButton" Style="{StaticResource TogglePillButton}" Content="Инспектор" IsChecked="True" Padding="8,3" FontSize="10.5" Click="SidePanelsToggle_Changed"/>
+                                </StackPanel>
+                            </WrapPanel>
+                        </Border>
+
+                        <!-- Floating Bottom-Left HUD with Preview Button & Hint -->
+                        <Border HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="10" Padding="8,5"
+                                Background="{DynamicResource OverlaySurface}" BorderBrush="{DynamicResource Border}" BorderThickness="1" CornerRadius="6">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button x:Name="PlayButton" Style="{StaticResource GoldButton}" Content="❚❚ Пауза" Height="24" Padding="10,0" Margin="0,0,8,0" Click="Play_Click" Visibility="Collapsed"/>
+                                <TextBlock x:Name="ViewportHint" Foreground="{DynamicResource TextSecondary}" FontSize="10.5" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+
+                    <GridSplitter x:Name="RightSplitter" Grid.Column="3" Width="3" HorizontalAlignment="Stretch"
+                                  Background="{DynamicResource Border}" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" Cursor="SizeWE"/>
+
+                    <!-- Right Typed & XML Inspector -->
+                    <ScrollViewer Grid.Column="4" Background="{DynamicResource Panel}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <Grid Background="{DynamicResource Panel}">
+                            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                            <Border Grid.Row="0" BorderBrush="{DynamicResource Border}" BorderThickness="1,0,0,1" Padding="10,8">
+                                <StackPanel>
+                                    <TextBlock Text="Typed inspector" FontWeight="SemiBold" Foreground="{DynamicResource Text}"/>
+                                    <TextBlock x:Name="TypedHintText" Text="Выберите объект YMAP или YTYP" Foreground="{DynamicResource Muted}" FontSize="10" Margin="0,3,0,7" TextWrapping="Wrap"/>
+                                    <StackPanel x:Name="TypedEditorPanel" Visibility="Collapsed">
+                                        <TextBlock Text="Name" Foreground="{DynamicResource Muted}" FontSize="10"/>
+                                        <TextBox x:Name="TypedNameBox" Height="25" Margin="0,2,0,6" Padding="6,3"/>
+                                        <TextBlock Text="Position / centre" Foreground="{DynamicResource Muted}" FontSize="10"/>
+                                        <StackPanel Orientation="Horizontal" Margin="0,2,0,5">
+                                            <TextBox x:Name="TypedPosXBox" Width="78" Height="25" Padding="5,3" ToolTip="X"/>
+                                            <TextBox x:Name="TypedPosYBox" Width="78" Height="25" Margin="4,0,0,0" Padding="5,3" ToolTip="Y"/>
+                                            <TextBox x:Name="TypedPosZBox" Width="78" Height="25" Margin="4,0,0,0" Padding="5,3" ToolTip="Z"/>
+                                        </StackPanel>
+                                        <StackPanel x:Name="YmapRotationPanel">
+                                            <TextBlock Text="Rotation quaternion (X / Y / Z / W)" Foreground="{DynamicResource Muted}" FontSize="10"/>
+                                            <StackPanel Orientation="Horizontal" Margin="0,2,0,3">
+                                                <TextBox x:Name="TypedRotXBox" Width="116" Height="25" Padding="5,3" ToolTip="X"/>
+                                                <TextBox x:Name="TypedRotYBox" Width="116" Height="25" Margin="4,0,0,0" Padding="5,3" ToolTip="Y"/>
+                                            </StackPanel>
+                                            <StackPanel Orientation="Horizontal" Margin="0,2,0,5">
+                                                <TextBox x:Name="TypedRotZBox" Width="116" Height="25" Padding="5,3" ToolTip="Z"/>
+                                                <TextBox x:Name="TypedRotWBox" Width="116" Height="25" Margin="4,0,0,0" Padding="5,3" ToolTip="W"/>
+                                            </StackPanel>
+                                        </StackPanel>
+                                        <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                            <StackPanel Width="116"><TextBlock Text="LOD distance" Foreground="{DynamicResource Muted}" FontSize="10"/><TextBox x:Name="TypedLodBox" Height="25" Margin="0,2,4,0" Padding="5,3"/></StackPanel>
+                                            <StackPanel Width="116"><TextBlock x:Name="TypedRadiusLabel" Text="Scale" Foreground="{DynamicResource Muted}" FontSize="10"/><TextBox x:Name="TypedRadiusBox" Height="25" Margin="0,2,0,0" Padding="5,3"/></StackPanel>
+                                        </StackPanel>
+                                        <StackPanel x:Name="YmapScaleZPanel" Margin="0,0,0,6"><TextBlock Text="Scale Z" Foreground="{DynamicResource Muted}" FontSize="10"/><TextBox x:Name="TypedScaleZBox" Width="116" HorizontalAlignment="Left" Height="25" Margin="0,2,0,0" Padding="5,3"/></StackPanel>
+                                        <StackPanel x:Name="YnvEditorPanel" Visibility="Collapsed" Margin="0,0,0,6">
+                                            <TextBlock Text="Navmesh polygon" FontWeight="SemiBold" Foreground="{DynamicResource Text}" Margin="0,0,0,4"/>
+                                            <TextBlock Text="Flags (7 bytes)" Foreground="{DynamicResource Muted}" FontSize="10"/>
+                                            <TextBox x:Name="YnvFlagsBox" Height="25" Margin="0,2,0,5" Padding="5,3" ToolTip="Например: 00 00 00 00 00 00 00"/>
+                                            <TextBlock Text="Vertices (x, y, z per line)" Foreground="{DynamicResource Muted}" FontSize="10"/>
+                                            <TextBox x:Name="YnvVerticesBox" Height="86" Margin="0,2,0,0" Padding="5,3" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" FontFamily="Consolas" FontSize="10"/>
+                                        </StackPanel>
+                                        <StackPanel x:Name="YbnEditorPanel" Visibility="Collapsed" Margin="0,0,0,6">
+                                            <TextBlock Text="Collision polygon" FontWeight="SemiBold" Foreground="{DynamicResource Text}" Margin="0,0,0,4"/>
+                                            <TextBlock Text="Material index" Foreground="{DynamicResource Muted}" FontSize="10"/>
+                                            <TextBox x:Name="YbnMaterialBox" Width="116" HorizontalAlignment="Left" Height="25" Margin="0,2,0,0" Padding="5,3"/>
+                                        </StackPanel>
+                                        <StackPanel x:Name="YcdEditorPanel" Visibility="Collapsed" Margin="0,0,0,6">
+                                            <TextBlock Text="Animation clip" FontWeight="SemiBold" Foreground="{DynamicResource Text}" Margin="0,0,0,4"/>
+                                            <TextBlock Text="Clip name" Foreground="{DynamicResource Muted}" FontSize="10"/>
+                                            <TextBox x:Name="YcdNameBox" Height="25" Margin="0,2,0,5" Padding="5,3"/>
+                                            <TextBlock Text="Duration (seconds)" Foreground="{DynamicResource Muted}" FontSize="10"/>
+                                            <TextBox x:Name="YcdDurationBox" Width="116" HorizontalAlignment="Left" Height="25" Margin="0,2,0,0" Padding="5,3"/>
+                                        </StackPanel>
+                                        <Button x:Name="ApplyTypedButton" Style="{StaticResource GoldButton}" Content="Применить к XML" Padding="8,4" HorizontalAlignment="Left" Click="ApplyTyped_Click"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+                            <TextBox Grid.Row="1" x:Name="DetailsText" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" MaxHeight="220" Background="{DynamicResource CanvasDeep}" Foreground="{DynamicResource Text}" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource Border}" Padding="10"/>
+                            <TextBlock Grid.Row="2" Text="Raw XML details" Foreground="{DynamicResource Muted}" FontSize="10" Margin="10,8" VerticalAlignment="Top"/>
+                        </Grid>
+                    </ScrollViewer>
+                </Grid>
+            </TabItem>
+            <TabItem Header="Структура XML"><TreeView x:Name="DocumentTree" Background="{DynamicResource Panel}" BorderThickness="0" Padding="8" SelectedItemChanged="DocumentTree_SelectedItemChanged"/></TabItem>
+            <TabItem Header="Редактор XML"><Grid><Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions><TextBox x:Name="XmlEditor" Style="{StaticResource FluentEditorTextBox}" AcceptsReturn="True" AcceptsTab="True" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" TextWrapping="NoWrap" Padding="10"/><Button Grid.Row="1" Style="{StaticResource OutlineButton}" Content="Обновить просмотр из XML" HorizontalAlignment="Right" Margin="8" Click="ReparseXml_Click"/></Grid></TabItem>
+        </TabControl>
+
+        <Border Grid.Row="2" Style="{StaticResource FluentStatusBar}">
+            <TextBlock x:Name="StatusText" Foreground="{DynamicResource Muted}" FontSize="10" Margin="10,0" VerticalAlignment="Center"/>
+        </Border>
+    </Grid>
+</Window>

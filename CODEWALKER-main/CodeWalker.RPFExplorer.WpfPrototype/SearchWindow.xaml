@@ -1,0 +1,39 @@
+<Window x:Class="CodeWalker.RpfExplorer.WpfPrototype.SearchWindow"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="Поиск — RPF Walker" Width="980" Height="650" MinWidth="720" MinHeight="450"
+ Background="{DynamicResource Canvas}" Foreground="{DynamicResource Text}" WindowStartupLocation="CenterOwner">
+ <Grid Margin="10"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="24"/></Grid.RowDefinitions>
+  <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="100"/><ColumnDefinition Width="100"/><ColumnDefinition Width="110"/><ColumnDefinition Width="100"/></Grid.ColumnDefinitions>
+   <ComboBox x:Name="QueryBox" Height="28" Padding="8,3" IsEditable="True" IsTextSearchEnabled="False" ToolTip="Имя или часть пути"/>
+   <Button Grid.Column="1" Margin="6,0,0,0" Style="{StaticResource GoldButton}" Content="Найти" Click="Search_Click"/>
+   <Button Grid.Column="2" Margin="6,0,0,0" Style="{StaticResource OutlineButton}" Content="Отмена" Click="Cancel_Click"/>
+   <Button Grid.Column="3" Margin="6,0,0,0" Style="{StaticResource OutlineButton}" Content="Исключения" Click="Exclusions_Click" ToolTip="Папки и файлы, которые не участвуют в поиске"/>
+   <Button Grid.Column="4" Margin="6,0,0,0" Style="{StaticResource OutlineButton}" Content="Экспорт" Click="Export_Click"/>
+  </Grid>
+  <Grid Grid.Row="1" Margin="0,7,0,7"><Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="100"/><ColumnDefinition Width="*"/><ColumnDefinition Width="110"/><ColumnDefinition Width="110"/></Grid.ColumnDefinitions>
+   <ComboBox x:Name="ScopeBox" SelectedIndex="0"><ComboBoxItem Content="Все открытые корни"/><ComboBoxItem Content="Текущий корень"/></ComboBox>
+   <TextBox x:Name="ExtensionBox" Grid.Column="1" Margin="6,0,0,0" ToolTip="Расширение, например .ydd"/>
+   <TextBox x:Name="PathBox" Grid.Column="2" Margin="6,0" ToolTip="Фильтр внутреннего пути"/>
+   <TextBox x:Name="MinSizeBox" Grid.Column="3" ToolTip="Минимум, MB"/>
+   <TextBox x:Name="MaxSizeBox" Grid.Column="4" Margin="6,0,0,0" ToolTip="Максимум, MB"/>
+  </Grid>
+  <Grid Grid.Row="2">
+   <ListView x:Name="ResultsList" Background="{DynamicResource Canvas}" BorderBrush="{DynamicResource Border}" BorderThickness="1"
+             VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+             VirtualizingPanel.ScrollUnit="Item" ScrollViewer.CanContentScroll="True"
+             ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto"
+             ItemContainerStyle="{StaticResource FileRow}" MouseDoubleClick="ResultsList_MouseDoubleClick">
+    <ListView.View><GridView><GridViewColumn Header="Имя" Width="230" DisplayMemberBinding="{Binding Name}"/><GridViewColumn Header="Тип" Width="90" DisplayMemberBinding="{Binding Type}"/><GridViewColumn Header="Размер" Width="90" DisplayMemberBinding="{Binding SizeText}"/><GridViewColumn Header="Путь" Width="460" DisplayMemberBinding="{Binding Path}"/></GridView></ListView.View>
+   </ListView>
+   <Border x:Name="SearchEmptyOverlay" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="420" Padding="24,18"
+           Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Border}" BorderThickness="1" CornerRadius="8">
+    <StackPanel HorizontalAlignment="Center">
+     <TextBlock x:Name="SearchEmptyTitle" Text="Ничего не найдено" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource Text}" HorizontalAlignment="Center" Margin="0,0,0,4"/>
+     <TextBlock x:Name="SearchEmptySubtitle" Text="По вашему запросу совпадений нет." FontSize="11.5" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" TextAlignment="Center" Margin="0,0,0,12"/>
+     <Button Style="{StaticResource OutlineButton}" Content="Очистить фильтры" Height="28" Padding="13,0" FontSize="11" HorizontalAlignment="Center" Click="ClearFilters_Click"/>
+    </StackPanel>
+   </Border>
+  </Grid>
+  <TextBlock x:Name="StatusText" Grid.Row="3" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
+ </Grid>
+</Window>

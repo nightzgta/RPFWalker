@@ -57,3 +57,10 @@ Desktop.ini
 ## Test results
 TestResults/
 *.testlog
+
+/BUILD-WPF/
+/portable/
+/CODEWALKER-main/native/rpf_native/target/
+/CODEWALKER-main/PortableAssets/*
+!/CODEWALKER-main/PortableAssets/icons/
+!/tools/release/

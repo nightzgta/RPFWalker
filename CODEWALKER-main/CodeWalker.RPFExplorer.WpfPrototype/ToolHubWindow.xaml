@@ -1,0 +1,62 @@
+<Window x:Class="CodeWalker.RpfExplorer.WpfPrototype.ToolHubWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Инструменты" Width="1060" Height="720" MinWidth="820" MinHeight="580" Background="{DynamicResource Canvas}" Foreground="{DynamicResource Text}" WindowStartupLocation="CenterOwner" AllowDrop="True" DragOver="Window_DragOver" Drop="Window_Drop">
+    <Grid Margin="14">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <StackPanel Margin="0,0,0,10"><TextBlock Text="TOOL HUB" Foreground="{DynamicResource Accent}" FontSize="10" FontWeight="Bold"/><TextBlock Text="Рабочее пространство RPF Walker" FontSize="19" FontWeight="SemiBold" Margin="0,3,0,0"/></StackPanel>
+        <TabControl Grid.Row="1" x:Name="ToolsTabs">
+            <TabItem Header="Погода">
+                <Grid Margin="14"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="150"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+                        <TextBlock Text="Исходный w_*.xml" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/><TextBox x:Name="WeatherSourceBox" Grid.Column="1" Margin="5"/><Button Grid.Column="2" Style="{StaticResource OutlineButton}" Content="Обзор…" Click="WeatherSource_Click"/>
+                        <TextBlock Grid.Row="1" Text="Папка вывода" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/><TextBox x:Name="WeatherOutputBox" Grid.Row="1" Grid.Column="1" Margin="5"/><Button Grid.Row="1" Grid.Column="2" Style="{StaticResource OutlineButton}" Content="Обзор…" Click="WeatherOutput_Click"/>
+                    </Grid>
+                    <Border Grid.Row="1" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Border}" BorderThickness="1" CornerRadius="0" Margin="0,10" Padding="10"><DockPanel><TextBlock DockPanel.Dock="Top" Text="ФАЙЛЫ ПОГОДЫ" Foreground="{DynamicResource Muted}" FontSize="9" Margin="0,0,0,8"/><ListBox x:Name="WeatherList" Background="Transparent" BorderThickness="0"><ListBox.ItemTemplate><DataTemplate><CheckBox IsChecked="{Binding Selected}" Content="{Binding Label}" Margin="4,3"/></DataTemplate></ListBox.ItemTemplate></ListBox></DockPanel></Border>
+                    <Button Grid.Row="2" Style="{StaticResource GoldButton}" Content="Создать набор XML" HorizontalAlignment="Right" Click="GenerateWeather_Click"/>
+                </Grid>
+            </TabItem>
+            <TabItem Header="Armor">
+                <Grid Margin="14"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+                        <TextBlock Text="Модель YDD" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/><TextBox x:Name="ArmorModelBox" Grid.Column="1" Margin="5"/><Button Grid.Column="2" Style="{StaticResource OutlineButton}" Content="Обзор…" Click="ArmorModel_Click"/>
+                        <TextBlock Grid.Row="1" Text="Расцветки YTD" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/><TextBox x:Name="ArmorTextureBox" Grid.Row="1" Grid.Column="1" Margin="5" IsReadOnly="True" ToolTip="Можно выбрать несколько файлов"/><Button Grid.Row="1" Grid.Column="2" Style="{StaticResource OutlineButton}" Content="Добавить…" Click="ArmorTexture_Click"/>
+                        <TextBlock Grid.Row="2" Text="Название пака" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/><TextBox x:Name="ArmorPackBox" Grid.Row="2" Grid.Column="1" Margin="5" Text="Armor Pack"/>
+                        <TextBlock Grid.Row="3" Text="Папка вывода" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/><TextBox x:Name="ArmorOutputBox" Grid.Row="3" Grid.Column="1" Margin="5"/><Button Grid.Row="3" Grid.Column="2" Style="{StaticResource OutlineButton}" Content="Обзор…" Click="ArmorOutput_Click"/>
+                    </Grid>
+                    <DataGrid Grid.Row="1" x:Name="ArmorGrid" AutoGenerateColumns="False" Margin="0,10" IsReadOnly="False"><DataGrid.Columns><DataGridCheckBoxColumn Header="" Binding="{Binding Selected}" Width="36"/><DataGridTextColumn Header="Проект" Binding="{Binding Platform}" Width="120" IsReadOnly="True"/><DataGridTextColumn Header="Бронежилет" Binding="{Binding Name}" Width="*" IsReadOnly="True"/><DataGridTextColumn Header="Файлов" Binding="{Binding Files}" Width="70" IsReadOnly="True"/></DataGrid.Columns></DataGrid>
+                    <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right"><ComboBox x:Name="ArmorConflictBox" Width="165" Margin="0,0,8,0"><ComboBoxItem Content="Заменять" Tag="replace" IsSelected="True"/><ComboBoxItem Content="Пропускать" Tag="skip"/><ComboBoxItem Content="Остановить" Tag="stop"/></ComboBox><Button Style="{StaticResource GoldButton}" Content="Создать Armor structure" Click="GenerateArmor_Click"/></StackPanel>
+                </Grid>
+            </TabItem>
+            <TabItem Header="Извлечение">
+                <Grid Margin="14"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="150"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+                        <TextBlock Text="RPF или каталог GTA" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/><TextBox x:Name="BatchExtractRootBox" Grid.Column="1" Margin="5"/><StackPanel Grid.Column="2" Orientation="Horizontal"><Button Style="{StaticResource OutlineButton}" Content="RPF…" Click="BatchExtractRpf_Click"/><Button Style="{StaticResource OutlineButton}" Content="Папка…" Margin="5,0,0,0" Click="BatchExtractRoot_Click"/></StackPanel>
+                        <TextBlock Grid.Row="1" Text="Папка вывода" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/><TextBox x:Name="BatchExtractOutputBox" Grid.Row="1" Grid.Column="1" Margin="5"/><Button Grid.Row="1" Grid.Column="2" Style="{StaticResource OutlineButton}" Content="Обзор…" Click="BatchExtractOutput_Click"/>
+                    </Grid>
+                    <Border Grid.Row="1" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Border}" BorderThickness="1" CornerRadius="0" Margin="0,10" Padding="12"><StackPanel>
+                        <TextBlock Text="КАТЕГОРИИ" Foreground="{DynamicResource Muted}" FontSize="9" Margin="0,0,0,8"/>
+                        <WrapPanel><CheckBox x:Name="BatchExtractScriptsCheck" Content="Скрипты (.ysc)" IsChecked="True" Margin="4,4,16,4"/><CheckBox x:Name="BatchExtractTexturesCheck" Content="Текстуры (.ytd)" IsChecked="True" Margin="4,4,16,4"/><CheckBox x:Name="BatchExtractShadersCheck" Content="Шейдеры (.fxc)" IsChecked="True" Margin="4,4,16,4"/><CheckBox x:Name="BatchExtractModelsCheck" Content="Модели (.ydr/.ydd/.yft)" IsChecked="False" Margin="4,4,16,4"/><CheckBox x:Name="BatchExtractRawCheck" Content="Сырые байты (--raw)" Margin="4,4,16,4" ToolTip="Не добавлять ресурсный заголовок к извлечённым ресурсам"/></WrapPanel>
+                        <TextBlock Text="Извлечение сохраняет внутренние пути RPF и создаёт отдельную папку для каждого архива. Для каталога GTA будут обработаны все *.rpf рекурсивно." TextWrapping="Wrap" Foreground="{DynamicResource Dim}" Margin="4,12,4,0"/>
+                    </StackPanel></Border>
+                    <Button Grid.Row="2" Style="{StaticResource GoldButton}" Content="Извлечь выбранное" HorizontalAlignment="Right" Click="BatchExtract_Click"/>
+                </Grid>
+            </TabItem>
+            <TabItem Header="Convert Assets">
+                <Grid Margin="14">
+                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                    <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="170"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                        <TextBlock Text="Исходная папка" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/><TextBox x:Name="ConvertInputBox" Grid.Column="1" Margin="5"/><Button Grid.Column="2" Style="{StaticResource OutlineButton}" Content="Обзор…" Click="ConvertInput_Click"/>
+                        <TextBlock Grid.Row="1" Text="Папка вывода" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/><TextBox x:Name="ConvertOutputBox" Grid.Row="1" Grid.Column="1" Margin="5"/><Button Grid.Row="1" Grid.Column="2" Style="{StaticResource OutlineButton}" Content="Обзор…" Click="ConvertOutput_Click"/>
+                        <WrapPanel Grid.Row="2" Grid.ColumnSpan="3" Margin="0,8,0,0"><CheckBox x:Name="ConvertSubfoldersCheck" Content="Обрабатывать подпапки" IsChecked="True" Margin="4,3,18,3"/><CheckBox x:Name="ConvertOverwriteCheck" Content="Перезаписывать существующие" IsChecked="True" Margin="4,3,18,3"/><CheckBox x:Name="ConvertCopyCheck" Content="Копировать уже Gen9 / неподдерживаемые" IsChecked="True" Margin="4,3,18,3"/></WrapPanel>
+                        <TextBlock Grid.Row="3" Grid.ColumnSpan="3" Text="Конвертирует legacy-ресурсы (YTD/YDR/YDD/YFT/YPT и вложенные RPF) в формат Gen9. Исходная папка не изменяется." TextWrapping="Wrap" Foreground="{DynamicResource Dim}" Margin="4,8,4,0"/>
+                    </Grid>
+                    <Grid Grid.Row="1" Margin="0,10"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions><ProgressBar x:Name="ConvertProgressBar" Height="8" Minimum="0" Maximum="1" Value="0" Visibility="Collapsed"/><TextBox x:Name="ConvertLogBox" Grid.Row="1" Margin="0,8,0,0" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Border}" Foreground="{DynamicResource Text}" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontFamily="Consolas" FontSize="11"/></Grid>
+                    <Button Grid.Row="2" x:Name="ConvertButton" Style="{StaticResource GoldButton}" Content="Конвертировать в Gen9" HorizontalAlignment="Right" Click="ConvertAssets_Click"/>
+                </Grid>
+            </TabItem>
+        </TabControl>
+        <Border Grid.Row="2" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Border}" BorderThickness="1" CornerRadius="0" Margin="0,10,0,0" Padding="8,5"><DockPanel><Button x:Name="CancelToolButton" DockPanel.Dock="Right" Style="{StaticResource OutlineButton}" Content="Отмена" IsEnabled="False" Click="CancelTool_Click"/><TextBlock x:Name="StatusText" Text="Готово к работе" Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/></DockPanel></Border>
+    </Grid>
+</Window>

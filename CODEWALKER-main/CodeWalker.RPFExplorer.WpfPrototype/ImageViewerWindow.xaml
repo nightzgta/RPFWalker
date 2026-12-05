@@ -1,0 +1,43 @@
+<Window x:Class="CodeWalker.RpfExplorer.WpfPrototype.ImageViewerWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Width="980" Height="720" MinWidth="560" MinHeight="380"
+        Background="{DynamicResource Canvas}" Foreground="{DynamicResource Text}"
+        WindowStartupLocation="CenterOwner" KeyDown="Window_KeyDown">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="42"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="28"/>
+        </Grid.RowDefinitions>
+        <Border Style="{StaticResource FluentHeaderBar}">
+            <DockPanel Margin="10,0">
+                <TextBlock x:Name="TitleText" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Style="{StaticResource ChromeButton}" Content="−" Width="30" Click="ZoomOut_Click" ToolTip="Уменьшить"/>
+                    <TextBlock x:Name="ZoomText" Width="52" TextAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource Muted}"/>
+                    <Button Style="{StaticResource ChromeButton}" Content="+" Width="30" Click="ZoomIn_Click" ToolTip="Увеличить"/>
+                    <Button Style="{StaticResource OutlineButton}" Content="100%" Click="ActualSize_Click" Margin="5,0,0,0"/>
+                    <Button Style="{StaticResource GoldButton}" Content="Вписать" Click="Fit_Click" Margin="5,0,0,0"/>
+                    <Button Style="{StaticResource OutlineButton}" Content="Открыть внешне" Click="OpenExternal_Click" Margin="5,0,0,0"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+        <Border Grid.Row="1" Background="{DynamicResource CanvasDeep}">
+            <ScrollViewer x:Name="ImageScroll" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
+                          PreviewMouseWheel="ImageScroll_PreviewMouseWheel" SizeChanged="ImageScroll_SizeChanged">
+                <Grid x:Name="ImageSurface" HorizontalAlignment="Center" VerticalAlignment="Center" Background="{DynamicResource TextureCheckerLargeBrush}">
+                    <Image x:Name="Picture" Stretch="None" SnapsToDevicePixels="True" RenderOptions.BitmapScalingMode="HighQuality">
+                        <Image.LayoutTransform><ScaleTransform x:Name="ImageScale" ScaleX="1" ScaleY="1"/></Image.LayoutTransform>
+                    </Image>
+                </Grid>
+            </ScrollViewer>
+        </Border>
+        <Border Grid.Row="2" Style="{StaticResource FluentStatusBar}">
+            <DockPanel Margin="10,0">
+                <TextBlock x:Name="StatusText" Foreground="{DynamicResource Muted}" FontSize="10" VerticalAlignment="Center"/>
+                <TextBlock x:Name="FormatText" DockPanel.Dock="Right" Foreground="{DynamicResource Muted}" FontSize="10" VerticalAlignment="Center"/>
+            </DockPanel>
+        </Border>
+    </Grid>
+</Window>

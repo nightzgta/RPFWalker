@@ -8,3 +8,7 @@ This repository bundles and integrates the following components:
 - **Explorer icons** — OpenIV-style icon pack in `src/assets/icons` (`Schema.xml` + `.ico` files).
 
 Use these tools only on game data you are allowed to modify.
+
+## Current RPF Walker release
+
+The WPF and Rust product under `CODEWALKER-main/` builds without the legacy ONYX executable or ArchiveFix CLI. The legacy notices above apply to the historical `src/` tree.

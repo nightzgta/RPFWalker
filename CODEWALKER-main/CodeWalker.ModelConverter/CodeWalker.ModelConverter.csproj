@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <AssemblyName>CodeWalker.ModelConverter</AssemblyName>
+    <RootNamespace>CodeWalker.ModelConverter</RootNamespace>
+    <UseSystemDrawing>true</UseSystemDrawing>
+    <LangVersion>latest</LangVersion>
+    <TieredCompilation>false</TieredCompilation>
+    <DefineConstants>$(DefineConstants);RPF_MODERN_IMAGING</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\CodeWalker.Core\CodeWalker.Core.csproj" />
+    <PackageReference Include="Magick.NET-Q8-x64" Version="15.1.1" />
+    <FrameworkReference Include="Microsoft.WindowsDesktop.App.WPF" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\ModernImaging\RasterImage.cs" Link="Imaging\RasterImage.cs" />
+    <Compile Include="..\CodeWalker\AppLogger.cs" Link="Shared\AppLogger.cs" />
+    <Compile Include="..\CodeWalker\CrashLogger.cs" Link="Shared\CrashLogger.cs" />
+    <Compile Include="..\CodeWalker\Localization\UiText.cs" Link="Shared\UiText.cs" />
+    <Compile Include="..\CodeWalker\Tools\TextureLab.cs" Link="Shared\TextureLab.cs" />
+    <Compile Include="..\CodeWalker\Tools\TextureLabDds.cs" Link="Shared\TextureLabDds.cs" />
+    <Compile Include="..\CodeWalker\Tools\OnyxRpfUtilityBridge.cs" Link="Shared\OnyxRpfUtilityBridge.cs" />
+    <Compile Include="..\CodeWalker\Tools\DlcRpfMergeEngine.cs" Link="Shared\DlcRpfMergeEngine.cs" />
+    <Compile Include="..\CodeWalker\ModelViewer\ModelViewerSession.cs" Link="Shared\ModelViewerSession.cs" />
+    <Compile Include="..\CodeWalker\ModelViewer\ModelViewerSceneAdapter.cs" Link="Shared\ModelViewerSceneAdapter.cs" />
+    <Compile Include="..\CodeWalker.ModelViewerHost\ThreeSceneExporter.cs" Link="Exporters\ThreeSceneExporter.cs" />
+    <Compile Include="..\CodeWalker.ModelViewerHost\ThreeTextureExporter.cs" Link="Exporters\ThreeTextureExporter.cs" />
+    <Compile Include="..\CodeWalker.ModelViewerHost\SpecializedFileExporter.cs" Link="Exporters\SpecializedFileExporter.cs" />
+    <Compile Include="..\CodeWalker.ModelViewerHost\AnimationSceneExporter.cs" Link="Exporters\AnimationSceneExporter.cs" />
+  </ItemGroup>
+</Project>

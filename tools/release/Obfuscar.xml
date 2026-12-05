@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Obfuscator>
+  <Var name="InPath" value="__INPUT__" />
+  <Var name="OutPath" value="__OUTPUT__" />
+  <Var name="KeepPublicApi" value="true" />
+  <Var name="HidePrivateApi" value="true" />
+  <Var name="RenameProperties" value="false" />
+  <Var name="RenameEvents" value="false" />
+  <Var name="SkipEnums" value="true" />
+  <Var name="SkipGenerated" value="true" />
+  <Var name="HideStrings" value="true" />
+  <AssemblySearchPath path="__INPUT__" />
+  <Module file="$(InPath)\RPF Explorer.dll">
+    <!-- Preserve compiled XAML, data binding, native entry points and test hooks. -->
+    <SkipType name="*" skipMethods="true" skipFields="true" skipProperties="true" skipEvents="true" />
+    <ForceMethod type="CodeWalker.RpfExplorer.WpfPrototype.WeaponPedAnimationController"
+                 rx="^(ApplyPoseAtTime|FitSupportHand|RotateBoneToward|EvaluateAnimationOntoSkeleton|TryExtractGameClip)$" />
+    <ForceMethod type="CodeWalker.RpfExplorer.WpfPrototype.NativeModelRenderer"
+                 rx="^(ResolveAndQueuePreparedTexture|CreateShaders|CreateGpuMesh|BuildSkeletonMesh|BuildSkeletonMeshFromPositions|CreateTextureFromPixels)$" />
+    <ForceMethod type="CodeWalker.RpfExplorer.WpfPrototype.RpfNativeBridge"
+                 rx="^(ResolveKeySourceFilePath|BuildKeysSignature|ReadUtf8LenString)$" />
+  </Module>
+  <Module file="$(InPath)\rpfcli.dll" />
+  <Module file="$(InPath)\CodeWalker.ModelConverter.dll" />
+</Obfuscator>

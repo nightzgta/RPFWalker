@@ -1,0 +1,37 @@
+<Window x:Class="CodeWalker.RpfExplorer.WpfPrototype.TextureLabWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Редактор текстур" Width="1050" Height="690" MinWidth="800" MinHeight="560"
+        Background="{DynamicResource Canvas}" Foreground="{DynamicResource Text}" WindowStartupLocation="CenterOwner" AllowDrop="True" DragOver="Window_DragOver" Drop="Window_Drop">
+    <Grid Margin="14">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <Grid Grid.Row="0" Margin="0,0,0,10">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <StackPanel><TextBlock Text="TEXTURE LAB" Foreground="{DynamicResource Accent}" FontSize="10" FontWeight="Bold"/><TextBlock Text="Генерация карт и пакетная подготовка текстур" FontSize="18" FontWeight="SemiBold" Margin="0,3,0,0"/></StackPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Bottom"><Button Style="{StaticResource OutlineButton}" Content="Добавить файлы…" Click="AddFiles_Click"/><Button Style="{StaticResource OutlineButton}" Content="Удалить" Margin="6,0,0,0" Click="Remove_Click"/></StackPanel>
+        </Grid>
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="340"/><ColumnDefinition Width="10"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <Border Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Border}" BorderThickness="1" CornerRadius="0" Padding="8">
+                <DockPanel><TextBlock DockPanel.Dock="Top" Text="ОЧЕРЕДЬ" Foreground="{DynamicResource Muted}" FontSize="9" Margin="2,0,0,6"/><ListBox x:Name="FilesList" SelectionMode="Extended" SelectionChanged="FilesList_SelectionChanged" Background="Transparent" BorderThickness="0"/></DockPanel>
+            </Border>
+            <Grid Grid.Column="2">
+                <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                <Border Background="{DynamicResource CanvasDeep}" BorderBrush="{DynamicResource Border}" BorderThickness="1" CornerRadius="0"><Grid><Image x:Name="PreviewImage" Stretch="Uniform" Margin="12"/><TextBlock x:Name="PreviewHint" Text="Выберите изображение для превью" Foreground="{DynamicResource Dim}" HorizontalAlignment="Center" VerticalAlignment="Center"/></Grid></Border>
+                <Border Grid.Row="1" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Border}" BorderThickness="1" CornerRadius="0" Margin="0,10,0,0" Padding="11">
+                    <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="145"/><ColumnDefinition Width="*"/><ColumnDefinition Width="145"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                        <TextBlock Text="Операция" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/><ComboBox x:Name="OperationBox" Grid.Column="1" Margin="5,3" SelectionChanged="OperationBox_SelectionChanged"><ComboBoxItem Tag="bump" Content="Normal / bump map" IsSelected="True"/><ComboBoxItem Tag="spec" Content="Specular map"/><ComboBoxItem Tag="background" Content="Удалить тёмный фон"/><ComboBoxItem Tag="resize" Content="Изменить размер"/><ComboBoxItem Tag="copy" Content="Только конвертация"/></ComboBox>
+                        <TextBlock Grid.Column="2" Text="Формат" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/><ComboBox x:Name="FormatBox" Grid.Column="3" Margin="5,3"><ComboBoxItem Tag="png" Content="PNG" IsSelected="True"/><ComboBoxItem Tag="Dxt1" Content="DDS · DXT1"/><ComboBoxItem Tag="Dxt5" Content="DDS · DXT5"/><ComboBoxItem Tag="Bc7" Content="DDS · BC7"/><ComboBoxItem Tag="A8R8G8B8" Content="DDS · RGBA"/></ComboBox>
+                        <TextBlock Grid.Row="1" x:Name="Parameter1Label" Text="Сила normal" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/><TextBox Grid.Row="1" Grid.Column="1" x:Name="Parameter1Box" Text="0.12" Margin="5,3"/>
+                        <TextBlock Grid.Row="1" Grid.Column="2" x:Name="Parameter2Label" Text="Инвертировать Y" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/><TextBox Grid.Row="1" Grid.Column="3" x:Name="Parameter2Box" Text="1" Margin="5,3" IsEnabled="False"/>
+                        <TextBlock Grid.Row="2" Text="Размер" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/><StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal"><TextBox x:Name="WidthBox" Text="1024" Width="70" Margin="5,3"/><TextBlock Text="×" VerticalAlignment="Center"/><TextBox x:Name="HeightBox" Text="0" Width="70" Margin="5,3" ToolTip="0 — сохранить пропорции"/></StackPanel>
+                        <TextBlock Grid.Row="2" Grid.Column="2" Text="Папка вывода" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/><Grid Grid.Row="2" Grid.Column="3"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBox x:Name="OutputFolderBox" Margin="5,3"/><Button Grid.Column="1" Style="{StaticResource OutlineButton}" Content="…" Padding="8,2" Click="BrowseOutput_Click"/></Grid>
+                    </Grid>
+                </Border>
+            </Grid>
+        </Grid>
+        <ProgressBar Grid.Row="2" x:Name="Progress" Height="4" Margin="0,10,0,6" Minimum="0"/>
+        <Grid Grid.Row="3"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock x:Name="StatusText" Text="Добавьте PNG, JPG, BMP, TGA или DDS" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/><StackPanel Grid.Column="1" Orientation="Horizontal"><Button Style="{StaticResource OutlineButton}" Content="Открыть папку" Click="OpenFolder_Click"/><Button x:Name="CancelButton" Style="{StaticResource OutlineButton}" Content="Отмена" Margin="7,0,0,0" IsEnabled="False" Click="Cancel_Click"/><Button x:Name="RunButton" Style="{StaticResource GoldButton}" Content="Запустить обработку" Margin="7,0,0,0" Click="Run_Click"/></StackPanel></Grid>
+    </Grid>
+</Window>
