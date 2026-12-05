@@ -1,0 +1,58 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <TieredCompilation>false</TieredCompilation>
+    <DefineConstants>$(DefineConstants);RPF_MODERN_IMAGING</DefineConstants>
+    <AssemblyName>RPF Walker</AssemblyName>
+    <RootNamespace>CodeWalker.RpfExplorer.WpfPrototype</RootNamespace>
+    <Version>1.0.1</Version>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <FileVersion>1.0.1.0</FileVersion>
+    <ApplicationIcon>Assets\AppIcon.ico</ApplicationIcon>
+  </PropertyGroup>
+  <ItemGroup>
+    <Resource Include="Assets\AppIcon.ico" />
+    <Resource Include="Assets\Icons\*.ico" />
+    <Resource Include="Assets\Fonts\*.ttf" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Vortice.Wpf" Version="3.8.2" />
+    <PackageReference Include="Vortice.D3DCompiler" Version="3.8.2" />
+    <PackageReference Include="Magick.NET-Q8-x64" Version="15.1.1" GeneratePathProperty="true" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\ModernImaging\RasterImage.cs" Link="Imaging\RasterImage.cs" />
+    <Compile Include="..\ModernArchiveTools\NativeArchiveFix.cs" Link="NativeArchiveFix.cs" />
+    <Content Include="$(PkgMagick_NET-Q8-x64)\Notice.txt" Condition="'$(PkgMagick_NET-Q8-x64)' != ''"
+             Link="ThirdPartyNotices\Magick.NET.txt" CopyToPublishDirectory="PreserveNewest" />
+    <ProjectReference Include="..\CodeWalker.Core\CodeWalker.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\CodeWalker\Tools\WeatherTool.cs" Link="Shared\WeatherTool.cs" />
+    <Compile Include="..\CodeWalker\Tools\ArmorCatalog.cs" Link="Shared\ArmorCatalog.cs" />
+    <Compile Include="..\CodeWalker\Tools\SpriteSheetTool.cs" Link="Shared\SpriteSheetTool.cs" />
+    <Compile Include="..\CodeWalker\ModelViewer\ModelViewerSession.cs" Link="ModelViewer\ModelViewerSession.cs" />
+    <Compile Include="..\CodeWalker\ModelViewer\ModelViewerSceneAdapter.cs" Link="ModelViewer\ModelViewerSceneAdapter.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="Exists('..\native\rpf_native\target\release\rpf_native.dll')">
+    <Content Include="..\native\rpf_native\target\release\rpf_native.dll" Link="rpf_native.dll" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup Condition="Exists('..\PortableAssets\icons')">
+    <Content Include="..\PortableAssets\icons\folders\default.ico" Link="Assets\ExplorerIcons\folder.ico" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\PortableAssets\icons\folders\update.ico" Link="Assets\ExplorerIcons\folder-update.ico" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\PortableAssets\icons\folders\game_five.ico" Link="Assets\ExplorerIcons\gta.ico" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\PortableAssets\icons\folders\models.ico" Link="Assets\ExplorerIcons\folder-models.ico" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\PortableAssets\icons\folders\images.ico" Link="Assets\ExplorerIcons\folder-images.ico" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\PortableAssets\icons\folders\sounds.ico" Link="Assets\ExplorerIcons\folder-sounds.ico" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\PortableAssets\icons\folders\data.ico" Link="Assets\ExplorerIcons\folder-data.ico" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\PortableAssets\icons\rpf.ico" Link="Assets\ExplorerIcons\rpf.ico" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\PortableAssets\icons\resource.ico" Link="Assets\ExplorerIcons\resource.ico" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\PortableAssets\icons\default.ico" Link="Assets\ExplorerIcons\file.ico" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\PortableAssets\icons\xml.ico" Link="Assets\ExplorerIcons\xml.ico" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\PortableAssets\icons\txt.ico" Link="Assets\ExplorerIcons\text.ico" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\PortableAssets\icons\#dr.ico" Link="Assets\ExplorerIcons\drawable.ico" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\PortableAssets\icons\#ft.ico" Link="Assets\ExplorerIcons\fragment.ico" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

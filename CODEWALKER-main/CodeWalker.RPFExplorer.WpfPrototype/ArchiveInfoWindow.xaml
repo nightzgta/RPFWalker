@@ -1,0 +1,131 @@
+<Window x:Class="CodeWalker.RpfExplorer.WpfPrototype.ArchiveInfoWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Информация об архиве"
+        Width="490" SizeToContent="Height"
+        ResizeMode="NoResize" WindowStartupLocation="CenterOwner"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        Foreground="{DynamicResource Text}" FontFamily="{StaticResource AppFont}"
+        PreviewKeyDown="Window_PreviewKeyDown">
+    <Border Background="{DynamicResource Canvas}" BorderBrush="{DynamicResource Border}" BorderThickness="1" CornerRadius="8" SnapsToDevicePixels="True">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="36"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="48"/>
+            </Grid.RowDefinitions>
+
+            <!-- Titlebar -->
+            <Border Grid.Row="0" Background="{DynamicResource CanvasDeep}" BorderBrush="{DynamicResource Border}" BorderThickness="0,0,0,1"
+                    CornerRadius="8,8,0,0" MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
+                <Grid>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+                        <Border Background="{DynamicResource Accent}" CornerRadius="4" Padding="6,2" VerticalAlignment="Center">
+                            <TextBlock Text="RPF" Foreground="{DynamicResource AccentForeground}" FontSize="9.5" FontWeight="Bold"/>
+                        </Border>
+                        <TextBlock Text="Информация об архиве" Foreground="{DynamicResource Text}" FontSize="11.5" FontWeight="SemiBold" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <Button Style="{StaticResource ChromeButton}" Width="36" Height="35" HorizontalAlignment="Right" Padding="0" Click="Close_Click" ToolTip="Закрыть">
+                        <Path Data="M 0.5,0.5 L 8.5,8.5 M 8.5,0.5 L 0.5,8.5" Width="9" Height="9"
+                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                              StrokeThickness="1.25" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                    </Button>
+                </Grid>
+            </Border>
+
+            <!-- Content -->
+            <StackPanel Grid.Row="1" Margin="16,14,16,14">
+                <!-- Archive Header -->
+                <Grid Margin="0,0,0,14">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <Border Grid.Column="0" Width="42" Height="42" CornerRadius="8" Background="{DynamicResource AccentSoft}"
+                            BorderBrush="{DynamicResource Accent}" BorderThickness="1" Margin="0,0,12,0" VerticalAlignment="Center">
+                        <Viewbox Width="20" Height="20" Stretch="Uniform">
+                            <Canvas Width="24" Height="24">
+                                <Path Data="M 21,8 A 2,2 0 0,0 20,6.27 L 13,2.27 A 2,2 0 0,0 11,2.27 L 4,6.27 A 2,2 0 0,0 3,8 V 16 A 2,2 0 0,0 4,17.73 L 11,21.73 A 2,2 0 0,0 13,21.73 L 20,17.73 A 2,2 0 0,0 21,16 Z"
+                                      Stroke="{DynamicResource AccentHover}" StrokeThickness="1.8" StrokeLineJoin="Round" Fill="Transparent"/>
+                                <Path Data="M 3.3,7 L 12,12 L 20.7,7 M 12,22 V 12"
+                                      Stroke="{DynamicResource AccentHover}" StrokeThickness="1.8" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                            </Canvas>
+                        </Viewbox>
+                    </Border>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock x:Name="ArchiveNameText" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource Text}" TextTrimming="CharacterEllipsis"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,5,0,0">
+                            <Border x:Name="VersionPill" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Border}" BorderThickness="1" CornerRadius="4" Padding="7,2" Margin="0,0,6,0">
+                                <TextBlock x:Name="VersionText" FontFamily="Consolas" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondary}"/>
+                            </Border>
+                            <Border x:Name="EncryptionPill" CornerRadius="4" Padding="7,2" BorderThickness="1">
+                                <TextBlock x:Name="EncryptionText" FontFamily="Consolas" FontSize="10.5" FontWeight="Bold"/>
+                            </Border>
+                        </StackPanel>
+                    </StackPanel>
+                </Grid>
+
+                <!-- 2x3 Stat Cards -->
+                <UniformGrid Columns="3" Rows="2" Margin="0,0,0,12">
+                    <Border Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Border}" BorderThickness="1" CornerRadius="6" Padding="11,9" Margin="0,0,6,6">
+                        <StackPanel>
+                            <TextBlock Text="РАЗМЕР" Style="{StaticResource FluentFieldLabel}"/>
+                            <TextBlock x:Name="SizeValueText" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource Text}" Margin="0,3,0,0"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Border}" BorderThickness="1" CornerRadius="6" Padding="11,9" Margin="0,0,6,6">
+                        <StackPanel>
+                            <TextBlock Text="ФАЙЛОВ" Style="{StaticResource FluentFieldLabel}"/>
+                            <TextBlock x:Name="FilesValueText" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource Text}" Margin="0,3,0,0"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Border}" BorderThickness="1" CornerRadius="6" Padding="11,9" Margin="0,0,0,6">
+                        <StackPanel>
+                            <TextBlock Text="ПАПОК" Style="{StaticResource FluentFieldLabel}"/>
+                            <TextBlock x:Name="FoldersValueText" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource Text}" Margin="0,3,0,0"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Border}" BorderThickness="1" CornerRadius="6" Padding="11,9" Margin="0,0,6,0">
+                        <StackPanel>
+                            <TextBlock Text="ВЛОЖЕННЫХ RPF" Style="{StaticResource FluentFieldLabel}"/>
+                            <TextBlock x:Name="NestedRpfValueText" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource AccentHover}" Margin="0,3,0,0"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Border}" BorderThickness="1" CornerRadius="6" Padding="11,9" Margin="0,0,6,0">
+                        <StackPanel>
+                            <TextBlock Text="РЕСУРСОВ" Style="{StaticResource FluentFieldLabel}"/>
+                            <TextBlock x:Name="ResourcesValueText" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource Text}" Margin="0,3,0,0"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Border}" BorderThickness="1" CornerRadius="6" Padding="11,9">
+                        <StackPanel>
+                            <TextBlock Text="В КОРНЕ" Style="{StaticResource FluentFieldLabel}"/>
+                            <TextBlock x:Name="RootEntriesValueText" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource Text}" Margin="0,3,0,0"/>
+                        </StackPanel>
+                    </Border>
+                </UniformGrid>
+
+                <!-- Path Box -->
+                <TextBlock Text="ПУТЬ К АРХИВУ" Style="{StaticResource FluentFieldLabel}" Margin="2,0,0,5"/>
+                <Border Background="{DynamicResource CanvasDeep}" BorderBrush="{DynamicResource Border}" BorderThickness="1" CornerRadius="5" Padding="9,7">
+                    <TextBox x:Name="ArchivePathBox" IsReadOnly="True" Background="Transparent" BorderThickness="0"
+                             Foreground="{DynamicResource TextSecondary}" FontFamily="Consolas" FontSize="10.5"
+                             TextWrapping="Wrap" Padding="0"/>
+                </Border>
+            </StackPanel>
+
+            <!-- Flat Bottom Footer -->
+            <Border Grid.Row="2" Background="{DynamicResource CanvasDeep}" BorderBrush="{DynamicResource Border}" BorderThickness="0,1,0,0"
+                    CornerRadius="0,0,8,8" Padding="14,0">
+                <Grid>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center">
+                        <Button x:Name="CopyPathButton" Style="{StaticResource OutlineButton}" Content="Копировать путь" Height="28" Padding="12,0" FontSize="11" Click="CopyPath_Click"/>
+                        <Button x:Name="RevealExplorerButton" Style="{StaticResource OutlineButton}" Content="В проводнике" Height="28" Padding="12,0" FontSize="11" Margin="8,0,0,0" Click="RevealExplorer_Click"/>
+                    </StackPanel>
+                    <Button Style="{StaticResource GoldButton}" Content="Закрыть" IsDefault="True" IsCancel="True"
+                            Height="28" Padding="16,0" FontSize="11" HorizontalAlignment="Right" VerticalAlignment="Center" Click="Close_Click"/>
+                </Grid>
+            </Border>
+        </Grid>
+    </Border>
+</Window>

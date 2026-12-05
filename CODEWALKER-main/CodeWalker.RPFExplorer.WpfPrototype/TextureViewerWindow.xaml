@@ -1,0 +1,129 @@
+<Window x:Class="CodeWalker.RpfExplorer.WpfPrototype.TextureViewerWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Texture Viewer" Width="1160" Height="720" MinWidth="760" MinHeight="480"
+        Background="{DynamicResource Canvas}" Foreground="{DynamicResource Text}"
+        FontFamily="{StaticResource AppFont}" WindowStartupLocation="CenterScreen"
+        PreviewKeyDown="Window_PreviewKeyDown">
+    <Window.Resources>
+        <ContextMenu x:Key="TextureItemContextMenu">
+            <MenuItem Header="Экспортировать">
+                <MenuItem Header="PNG…" Click="Export_Click"/>
+                <MenuItem Header="DDS…" Click="ExportDds_Click"/>
+            </MenuItem>
+            <MenuItem Header="Заменить…" Click="Replace_Click"/>
+            <Separator/>
+            <MenuItem Header="Удалить" Click="Delete_Click"/>
+            <MenuItem Header="Переименовать…" Click="Rename_Click"/>
+            <MenuItem Header="Параметры…" Click="Parameters_Click"/>
+        </ContextMenu>
+    </Window.Resources>
+    <Grid>
+        <Grid.RowDefinitions><RowDefinition Height="42"/><RowDefinition Height="*"/><RowDefinition Height="24"/></Grid.RowDefinitions>
+
+        <Border Style="{StaticResource FluentHeaderBar}">
+            <Grid Margin="12,0"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Width="28" Height="28" CornerRadius="0" Background="{DynamicResource AccentSoft}" BorderBrush="{DynamicResource AccentPressed}" BorderThickness="1" Margin="0,0,9,0">
+                        <TextBlock Text="TX" Foreground="{DynamicResource Accent}" FontSize="9" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <StackPanel>
+                        <TextBlock x:Name="TitleText" FontWeight="SemiBold" FontSize="12"/>
+                        <TextBlock x:Name="ModifiedText" Text="Исходный YTD" Foreground="{DynamicResource Muted}" FontSize="8.5"/>
+                    </StackPanel>
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="UndoButton" Style="{StaticResource OutlineButton}" Content="↶  Отменить" Click="Undo_Click" Padding="10,4" Margin="0,0,6,0" IsEnabled="False"/>
+                    <Button Style="{StaticResource GoldButton}" Content="Сохранить изменения" Click="Save_Click" Padding="13,4"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="250" MinWidth="160" MaxWidth="440"/>
+                <ColumnDefinition Width="4"/>
+                <ColumnDefinition Width="*" MinWidth="300"/>
+                <ColumnDefinition Width="4"/>
+                <ColumnDefinition Width="236" MinWidth="170" MaxWidth="380"/>
+            </Grid.ColumnDefinitions>
+
+            <Border Grid.Column="0" Background="{DynamicResource Panel}">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Top" Margin="10,10,10,7">
+                        <TextBlock Text="ТЕКСТУРЫ" Style="{StaticResource FluentSectionLabel}"/>
+                        <Grid Margin="0,7,0,0">
+                            <TextBox x:Name="TextureFilterBox" Height="27" Padding="23,4,7,4" TextChanged="TextureFilterBox_TextChanged"/>
+                            <TextBlock Text="⌕" Foreground="{DynamicResource Dim}" Margin="7,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                        </Grid>
+                    </StackPanel>
+                    <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource Border}" BorderThickness="0,1,0,0" Padding="10,7">
+                        <Button Style="{StaticResource OutlineButton}" Content="＋  Добавить текстуру…" Click="Add_Click" HorizontalAlignment="Stretch" Padding="8,5"/>
+                    </Border>
+                    <ListBox x:Name="TextureList" Background="Transparent" BorderThickness="0"
+                             VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                             VirtualizingPanel.ScrollUnit="Item" ScrollViewer.CanContentScroll="True"
+                             SelectionChanged="TextureList_SelectionChanged" Padding="4,0" PreviewMouseRightButtonDown="TextureList_PreviewMouseRightButtonDown"
+                             ContextMenu="{StaticResource TextureItemContextMenu}">
+                        <ListBox.ItemTemplate><DataTemplate>
+                            <Grid Margin="3,3" Height="48"><Grid.ColumnDefinitions><ColumnDefinition Width="44"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                <Border Width="38" Height="38" Background="{DynamicResource CanvasDeep}" BorderBrush="{DynamicResource Border}" BorderThickness="1" CornerRadius="0" VerticalAlignment="Center">
+                                    <Image Source="{Binding Thumbnail}" Stretch="Uniform" Margin="2"/>
+                                </Border>
+                                <StackPanel Grid.Column="1" Margin="8,0,4,0" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Text}"/>
+                                    <TextBlock Foreground="{DynamicResource Muted}" FontSize="8.5">
+                                        <Run Text="{Binding Dimensions}"/><Run Text="  ·  "/><Run Text="{Binding Format}"/>
+                                    </TextBlock>
+                                </StackPanel>
+                            </Grid>
+                        </DataTemplate></ListBox.ItemTemplate>
+                    </ListBox>
+                </DockPanel>
+            </Border>
+            <GridSplitter Grid.Column="1" Width="4" HorizontalAlignment="Stretch" Background="{DynamicResource Border}"
+                          ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" Cursor="SizeWE"/>
+
+            <Grid Grid.Column="2" Background="{DynamicResource CanvasDeep}">
+                <ScrollViewer x:Name="PreviewScrollViewer" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
+                              PreviewMouseWheel="PreviewScrollViewer_PreviewMouseWheel"
+                              MouseDoubleClick="PreviewScrollViewer_MouseDoubleClick"
+                              ContextMenu="{StaticResource TextureItemContextMenu}">
+                    <Grid>
+                        <Border x:Name="CheckerboardBorder" Background="{DynamicResource TextureCheckerLargeBrush}"/>
+                        <Image x:Name="TextureImage" Stretch="None" Margin="20" RenderOptions.BitmapScalingMode="NearestNeighbor">
+                            <Image.LayoutTransform>
+                                <ScaleTransform x:Name="PreviewScaleTransform" ScaleX="1" ScaleY="1"/>
+                            </Image.LayoutTransform>
+                        </Image>
+                    </Grid>
+                </ScrollViewer>
+            </Grid>
+            <GridSplitter Grid.Column="3" Width="4" HorizontalAlignment="Stretch" Background="{DynamicResource Border}"
+                          ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" Cursor="SizeWE"/>
+
+            <Border Grid.Column="4" Background="{DynamicResource Panel}">
+                <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="12,11">
+                    <TextBlock Text="СВОЙСТВА" Style="{StaticResource FluentSectionLabel}" Margin="0,0,0,11"/>
+                    <TextBlock Text="Имя" Style="{StaticResource FluentFieldLabel}"/><TextBlock x:Name="NameText" TextWrapping="Wrap" Margin="0,3,0,10"/>
+                    <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+                        <StackPanel><TextBlock Text="Размер" Style="{StaticResource FluentFieldLabel}"/><TextBlock x:Name="DimensionsText" Margin="0,3,0,10"/></StackPanel>
+                        <StackPanel Grid.Column="1"><TextBlock Text="Формат" Style="{StaticResource FluentFieldLabel}"/><TextBlock x:Name="FormatText" Margin="0,3,0,10" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/></StackPanel>
+                    </Grid>
+                    <TextBlock x:Name="MipText" Foreground="{DynamicResource Muted}" FontSize="8.5" TextWrapping="Wrap"/>
+
+                    <Border Style="{StaticResource FluentInspectorCard}" Margin="0,12,0,0">
+                        <TextBlock Text="ПКМ по текстуре — экспорт, замена, удаление или переименование. Ctrl + колесо мыши — масштаб (Ctrl+0 — 100%)." Foreground="{DynamicResource Muted}" FontSize="9" TextWrapping="Wrap"/>
+                    </Border>
+
+                    <Separator Margin="0,12"/>
+                    <TextBlock Text="ПАКЕТНЫЕ ОПЕРАЦИИ" Style="{StaticResource FluentSectionLabel}" Margin="0,0,0,8"/>
+                    <Button Style="{StaticResource OutlineButton}" Content="Экспортировать все текстуры…" Click="BatchExport_Click" Padding="9,6" HorizontalAlignment="Stretch"/>
+                </StackPanel></ScrollViewer>
+            </Border>
+        </Grid>
+
+        <Border Grid.Row="2" Style="{StaticResource FluentStatusBar}">
+            <TextBlock x:Name="StatusText" Foreground="{DynamicResource Muted}" FontSize="9" Margin="9,0" VerticalAlignment="Center"/>
+        </Border>
+    </Grid>
+</Window>

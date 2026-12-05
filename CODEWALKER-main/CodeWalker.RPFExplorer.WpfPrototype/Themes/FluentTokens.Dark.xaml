@@ -1,0 +1,52 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=mscorlib">
+    <sys:Double x:Key="ExplorerRowFontSize">11.5</sys:Double>
+    <sys:Double x:Key="ExplorerRowHeight">26</sys:Double>
+    <!-- NIGHTZ /rpf-browser Charcoal + Cobalt Blue (#004DE2) tokens -->
+    <SolidColorBrush x:Key="Canvas" Color="#1A1A1B"/>
+    <SolidColorBrush x:Key="CanvasDeep" Color="#141415"/>
+    <SolidColorBrush x:Key="Panel" Color="#242426"/>
+    <SolidColorBrush x:Key="Card" Color="#2D2D30"/>
+    <SolidColorBrush x:Key="SurfaceElevated" Color="#28282B"/>
+    <SolidColorBrush x:Key="ControlFill" Color="#2D2D30"/>
+    <SolidColorBrush x:Key="ControlHover" Color="#38383C"/>
+    <SolidColorBrush x:Key="ControlPressed" Color="#424247"/>
+    <SolidColorBrush x:Key="ControlBorderHover" Color="#525258"/>
+    <SolidColorBrush x:Key="Hover" Color="#2D2D30"/>
+    <SolidColorBrush x:Key="Border" Color="#323235"/>
+    <SolidColorBrush x:Key="BorderSoft" Color="#262628"/>
+    <SolidColorBrush x:Key="BorderStrong" Color="#45454C"/>
+    <SolidColorBrush x:Key="RowHover" Color="#1E232C"/>
+    <SolidColorBrush x:Key="RowHoverBorder" Color="#2A303B"/>
+    <SolidColorBrush x:Key="GroupHeaderHover" Color="#1B1F27"/>
+    <SolidColorBrush x:Key="GroupHeaderText" Color="#5B9BFF"/>
+    <SolidColorBrush x:Key="Accent" Color="#004DE2"/>
+    <SolidColorBrush x:Key="AccentHover" Color="#2F6BFF"/>
+    <SolidColorBrush x:Key="AccentPressed" Color="#003CB5"/>
+    <SolidColorBrush x:Key="AccentSoft" Color="#162137"/>
+    <SolidColorBrush x:Key="AccentSelection" Color="#163059"/>
+    <SolidColorBrush x:Key="AccentSelectionBorder" Color="#2D66CF"/>
+    <SolidColorBrush x:Key="AccentSelectionInactive" Color="#1B283E"/>
+    <SolidColorBrush x:Key="AccentSelectionInactiveBorder" Color="#294878"/>
+    <SolidColorBrush x:Key="SelectionForeground" Color="#FFFFFF"/>
+    <SolidColorBrush x:Key="AccentForeground" Color="#FFFFFF"/>
+    <SolidColorBrush x:Key="Text" Color="#F5F6F8"/>
+    <SolidColorBrush x:Key="TextSecondary" Color="#D2D5DC"/>
+    <SolidColorBrush x:Key="Muted" Color="#A6AAB4"/>
+    <SolidColorBrush x:Key="Dim" Color="#7E828E"/>
+    <SolidColorBrush x:Key="Danger" Color="#F44444"/>
+    <SolidColorBrush x:Key="ArchiveEncryptionBlue" Color="#70A8FF"/>
+    <SolidColorBrush x:Key="ArchiveEncryptionBlueFill" Color="#202F47"/>
+    <SolidColorBrush x:Key="ArchiveEncryptionBlueBorder" Color="#354B68"/>
+    <SolidColorBrush x:Key="ArchiveEncryptionRed" Color="#FF9B9B"/>
+    <SolidColorBrush x:Key="ArchiveEncryptionRedFill" Color="#3D272C"/>
+    <SolidColorBrush x:Key="ArchiveEncryptionRedBorder" Color="#674047"/>
+    <SolidColorBrush x:Key="OverlaySurface" Color="#E6161617"/>
+    <SolidColorBrush x:Key="StateHoverOverlay" Color="#12FFFFFF"/>
+    <SolidColorBrush x:Key="StatePressOverlay" Color="#18000000"/>
+    <SolidColorBrush x:Key="ScrollThumb" Color="#38383C"/>
+    <SolidColorBrush x:Key="ScrollThumbHover" Color="#004DE2"/>
+    <SolidColorBrush x:Key="CheckerLight" Color="#242426"/>
+    <SolidColorBrush x:Key="CheckerDark" Color="#2D2D30"/>
+</ResourceDictionary>

@@ -1,0 +1,755 @@
+<Window x:Class="CodeWalker.RpfExplorer.WpfPrototype.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        xmlns:local="clr-namespace:CodeWalker.RpfExplorer.WpfPrototype"
+        Title="RPF Walker" Width="1360" Height="820"
+        MinWidth="960" MinHeight="560" Background="{DynamicResource Canvas}"
+        Foreground="{DynamicResource Text}" FontFamily="{StaticResource AppFont}" WindowStartupLocation="CenterScreen"
+        WindowStyle="None" ResizeMode="CanResize"
+        StateChanged="Window_StateChanged"
+        AllowDrop="True" Drop="Window_Drop" DragOver="Window_DragOver" PreviewKeyDown="Window_PreviewKeyDown" PreviewMouseDown="Window_PreviewMouseDown" PreviewMouseUp="Window_PreviewMouseUp" Closing="Window_Closing">
+    <Window.Resources>
+        <ContextMenu x:Key="ColumnHeaderContextMenu" Opened="ColumnHeaderContextMenu_Opened">
+            <MenuItem Header="Имя" IsCheckable="True" IsChecked="True" IsEnabled="False"/>
+            <MenuItem Header="Тип" IsCheckable="True" Tag="Type" Click="ToggleColumnVisibility_Click"/>
+            <MenuItem Header="Размер" IsCheckable="True" Tag="Size" Click="ToggleColumnVisibility_Click"/>
+            <MenuItem Header="Путь" IsCheckable="True" Tag="Path" Click="ToggleColumnVisibility_Click"/>
+            <MenuItem Header="Расширение" IsCheckable="True" Tag="Extension" Click="ToggleColumnVisibility_Click"/>
+            <MenuItem Header="Атрибуты" IsCheckable="True" Tag="Attributes" Click="ToggleColumnVisibility_Click"/>
+            <MenuItem Header="Дата изменения" IsCheckable="True" Tag="Modified" Click="ToggleColumnVisibility_Click"/>
+            <Separator/>
+            <MenuItem Header="Автоподбор ширин колонок" Click="AutoFitColumns_Click"/>
+            <MenuItem Header="Показать все колонки" Click="ShowAllColumns_Click"/>
+            <MenuItem Header="Сбросить колонки по умолчанию" Click="ResetColumns_Click"/>
+            <Separator/>
+            <MenuItem Header="Группировать по категориям" IsCheckable="True" Tag="GroupByCategory" Click="ToggleGroupCategories_Click"/>
+            <MenuItem Header="Сортировать по возрастанию" Click="SortAscending_Click"/>
+            <MenuItem Header="Сортировать по убыванию" Click="SortDescending_Click"/>
+        </ContextMenu>
+    </Window.Resources>
+    <shell:WindowChrome.WindowChrome>
+        <shell:WindowChrome CaptionHeight="34" ResizeBorderThickness="5" CornerRadius="6" GlassFrameThickness="0" UseAeroCaptionButtons="False"/>
+    </shell:WindowChrome.WindowChrome>
+    <Border BorderBrush="{DynamicResource Border}" BorderThickness="1" CornerRadius="6" SnapsToDevicePixels="True">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="34"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="42"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="28"/>
+            </Grid.RowDefinitions>
+
+            <!-- 01. TITLEBAR & TOP MENU -->
+            <Border Grid.Row="0" Background="{DynamicResource CanvasDeep}" BorderBrush="{DynamicResource Border}" BorderThickness="0,0,0,1" MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
+                <Grid>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
+                        <Border Background="{DynamicResource Accent}" CornerRadius="4" Padding="6,2" VerticalAlignment="Center">
+                            <TextBlock Text="RPF" Foreground="{DynamicResource AccentForeground}" FontSize="9.5" FontWeight="Bold"/>
+                        </Border>
+                        <TextBlock Text="Explorer" Foreground="{DynamicResource Text}" FontSize="11.5" FontWeight="SemiBold" Margin="7,0,10,0" VerticalAlignment="Center"/>
+                        <Menu Background="Transparent" Foreground="{DynamicResource Text}" Height="28" VerticalAlignment="Center" shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                            <MenuItem Header="_Файл" Style="{StaticResource ExplorerTopMenuItem}">
+                                <MenuItem Header="Открыть…" InputGestureText="Ctrl+O" Click="OpenArchive_Click"/>
+                                <MenuItem Header="Закрепить текущую папку / RPF" Click="PinCurrent_Click"/>
+                                <MenuItem Header="Избранное" Click="Favorites_Click"/>
+                                <MenuItem Header="Недавние" Click="Recent_Click"/>
+                                <Separator/>
+                                <MenuItem Header="Выход" Click="Close_Click"/>
+                            </MenuItem>
+                            <MenuItem Header="_Инструменты" Style="{StaticResource ExplorerTopMenuItem}">
+                                <MenuItem Header="Редактор текстур (DDS / Карты)…" Click="TextureLab_Click"/>
+                                <MenuItem Header="Конвертер GIF ↔ Спрайт-лист…" Click="SpriteSheet_Click"/>
+                                <MenuItem Header="Импорт FBX…" Click="FbxImport_Click"/>
+                                <MenuItem Header="Проводник аудио…" Click="AudioExplorer_Click"/>
+                                <Separator x:Name="DebugConsoleSeparator" Visibility="Collapsed"/>
+                                <MenuItem x:Name="DebugConsoleMenuItem" Header="Debug консоль…" Click="DebugConsole_Click" Visibility="Collapsed"/>
+                            </MenuItem>
+                            <MenuItem x:Name="SettingsMenuItem" Header="_Настройки" Style="{StaticResource ExplorerTopMenuItem}" Click="Settings_Click"/>
+                        </Menu>
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                        <Button Style="{StaticResource ChromeButton}" Width="40" Height="33" Padding="0" Click="Minimize_Click" ToolTip="Свернуть">
+                            <Path Data="M 0,4.5 L 9,4.5" Width="9" Height="9" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.2" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                        </Button>
+                        <Button Style="{StaticResource ChromeButton}" Width="40" Height="33" Padding="0" Click="Maximize_Click" ToolTip="Развернуть / Восстановить">
+                            <Path x:Name="MaxRestorePath" Data="M 0.5,0.5 H 8.5 V 8.5 H 0.5 Z" Width="9" Height="9" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.15" Fill="Transparent" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                        </Button>
+                        <Button Width="40" Height="33" Padding="0" Click="Close_Click" ToolTip="Закрыть">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource ChromeButton}">
+                                    <Setter Property="Template">
+                                        <Setter.Value>
+                                            <ControlTemplate TargetType="Button">
+                                                <Border x:Name="CloseBg" Background="Transparent" SnapsToDevicePixels="True">
+                                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="CloseBg" Property="Background" Value="#C42B1C"/>
+                                                        <Setter Property="Foreground" Value="#FFFFFF"/>
+                                                    </Trigger>
+                                                    <Trigger Property="IsPressed" Value="True">
+                                                        <Setter TargetName="CloseBg" Property="Background" Value="#9E2216"/>
+                                                        <Setter Property="Foreground" Value="#FFFFFF"/>
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Setter.Value>
+                                    </Setter>
+                                </Style>
+                            </Button.Style>
+                            <Path Data="M 0.5,0.5 L 8.5,8.5 M 8.5,0.5 L 0.5,8.5" Width="9" Height="9" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.25" StrokeStartLineCap="Round" StrokeEndLineCap="Round" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                        </Button>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- 02. OPEN ROOTS TABS BAR (No '+ Вкладка' button) -->
+            <Border x:Name="OpenRootsTabBorder" Grid.Row="1" Background="{DynamicResource CanvasDeep}" BorderBrush="{DynamicResource Border}" BorderThickness="0,0,0,1" Padding="8,4,8,0" Visibility="Collapsed">
+                <ScrollViewer HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
+                    <StackPanel x:Name="RootTabsPanel" Orientation="Horizontal" Background="Transparent"/>
+                </ScrollViewer>
+            </Border>
+
+            <!-- 03. RUSTYFILES 01 TOOLBAR: BACK / FORWARD / REFRESH / OPEN / BREADCRUMBS / GLOBAL SEARCH -->
+            <Border Grid.Row="2" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Border}" BorderThickness="0,0,0,1" Padding="8,0">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="BackButton" Style="{StaticResource OutlineButton}" Content="←" FontSize="12" Width="30" Height="28" Padding="0" Margin="0,0,4,0" Click="Back_Click" IsEnabled="False" ToolTip="Назад"/>
+                        <Button x:Name="ForwardButton" Style="{StaticResource OutlineButton}" Content="→" FontSize="12" Width="30" Height="28" Padding="0" Margin="0,0,6,0" Click="Forward_Click" IsEnabled="False" ToolTip="Вперёд"/>
+                        <Button x:Name="OpenButton" Style="{StaticResource GoldButton}" Content="＋ Открыть" FontSize="10.5" Height="28" Padding="11,0" Margin="0,0,8,0" Click="OpenArchive_Click" ToolTip="Открыть папку, RPF или поддерживаемый файл"/>
+                    </StackPanel>
+
+                    <Border Grid.Column="1" x:Name="AddressBorder" Background="{DynamicResource CanvasDeep}" BorderBrush="{DynamicResource Border}" BorderThickness="1"
+                            CornerRadius="5" Height="28" Margin="0,0,8,0" VerticalAlignment="Center" Cursor="IBeam"
+                            ToolTip="Нажмите на пустое место, чтобы показать и скопировать полный путь (Ctrl+L)"
+                            PreviewMouseLeftButtonDown="AddressBorder_PreviewMouseLeftButtonDown">
+                        <Grid>
+                            <ScrollViewer x:Name="BreadcrumbScroll" Background="Transparent" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
+                                <StackPanel x:Name="BreadcrumbPanel" Orientation="Horizontal" VerticalAlignment="Center" Margin="6,0"/>
+                            </ScrollViewer>
+                            <TextBox x:Name="AddressBox" Visibility="Collapsed" BorderThickness="0" Background="{DynamicResource CanvasDeep}" Foreground="{DynamicResource Text}"
+                                     FontFamily="Consolas" FontSize="11" Padding="8,0" VerticalContentAlignment="Center" KeyDown="AddressBox_KeyDown" LostKeyboardFocus="AddressBox_LostKeyboardFocus"/>
+                        </Grid>
+                    </Border>
+
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Grid Width="245" Height="28" Margin="0,0,6,0">
+                            <TextBox x:Name="SearchBox" Height="28" MinHeight="28" Padding="24,0,24,0" FontSize="11.5" TextChanged="SearchBox_TextChanged" KeyDown="SearchBox_KeyDown"
+                                     ToolTip="Фильтр папки или Глобальный поиск (Enter — открыть расширенное окно поиска)"/>
+                            <Path Data="M 5,5 m -4,0 a 4,4 0 1,0 8,0 a 4,4 0 1,0 -8,0 M 8,8 L 11,11" Width="12" Height="12"
+                                  Stroke="{DynamicResource Muted}" StrokeThickness="1.35" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Fill="Transparent"
+                                  Margin="8,0,0,0" VerticalAlignment="Center" HorizontalAlignment="Left" IsHitTestVisible="False"/>
+                            <TextBlock x:Name="SearchPlaceholderText" Text="Поиск файлов и папок…" Foreground="{DynamicResource Dim}" FontSize="11.5" Margin="26,0,24,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                            <Button x:Name="ClearSearchButton" Style="{StaticResource ChromeButton}" Content="✕" FontSize="9.5" Width="22" Height="26" Padding="0"
+                                    HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,2,0" Visibility="Collapsed" Click="ClearSearch_Click" ToolTip="Очистить поиск"/>
+                        </Grid>
+                        <ToggleButton x:Name="GlobalSearchToggle" Style="{StaticResource TogglePillButton}" Width="32" Height="28" Padding="0"
+                                      Checked="GlobalSearchToggle_Changed" Unchecked="GlobalSearchToggle_Changed"
+                                      ToolTip="Глобальный поиск по всем открытым папкам, архивам и закреплённым">
+                            <Viewbox Width="15" Height="15" Stretch="Uniform">
+                                <Canvas Width="24" Height="24">
+                                    <Ellipse Canvas.Left="2" Canvas.Top="2" Width="20" Height="20"
+                                             Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"
+                                             StrokeThickness="1.8" Fill="Transparent"/>
+                                    <Line X1="2.5" Y1="12" X2="21.5" Y2="12"
+                                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"
+                                          StrokeThickness="1.5"/>
+                                    <Path Data="M 12,2 C 15.5,5.5 15.5,18.5 12,22 M 12,2 C 8.5,5.5 8.5,18.5 12,22"
+                                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"
+                                          StrokeThickness="1.5" Fill="Transparent"/>
+                                </Canvas>
+                            </Viewbox>
+                        </ToggleButton>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- 04. TWO-PANE WORKSPACE (PINNED + TREE LEFT, CLEAN FILE TABLE RIGHT) -->
+            <Grid Grid.Row="3">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition x:Name="TreeColumn" Width="248" MinWidth="190" MaxWidth="420"/>
+                    <ColumnDefinition Width="3"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition x:Name="InspectorSplitterColumn" Width="0"/>
+                    <ColumnDefinition x:Name="InspectorColumn" Width="0" MaxWidth="0"/>
+                </Grid.ColumnDefinitions>
+
+                <Border Grid.Column="0" Background="{DynamicResource Panel}">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" MaxHeight="200"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+
+                        <!-- Pinned Shortcuts Section -->
+                        <Border Grid.Row="0" BorderBrush="{DynamicResource Border}" BorderThickness="0,0,0,1" Padding="8,6,8,6">
+                            <Expander x:Name="PinnedExpander" IsExpanded="False">
+                                <Expander.Style>
+                                    <Style TargetType="Expander">
+                                        <Setter Property="Template">
+                                            <Setter.Value>
+                                                <ControlTemplate TargetType="Expander">
+                                                    <StackPanel>
+                                                        <Grid Margin="2,0,2,2">
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="*"/>
+                                                                <ColumnDefinition Width="Auto"/>
+                                                            </Grid.ColumnDefinitions>
+                                                            <ToggleButton Grid.Column="0"
+                                                                          IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}"
+                                                                          Cursor="Hand" Focusable="False" Background="Transparent" BorderThickness="0"
+                                                                          HorizontalContentAlignment="Stretch" Padding="0">
+                                                                <ToggleButton.Template>
+                                                                    <ControlTemplate TargetType="ToggleButton">
+                                                                        <Border x:Name="PinnedHeaderHost" Background="Transparent" CornerRadius="4" Padding="4,4">
+                                                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                                                <Path x:Name="PinnedChev" Data="M 1,2 L 5,6 L 9,2"
+                                                                                      Stroke="{DynamicResource TextSecondary}" StrokeThickness="1.3"
+                                                                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                                                                      VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                                                                <TextBlock Text="ЗАКРЕПЛЁННЫЕ" Style="{StaticResource FluentSectionLabel}" VerticalAlignment="Center"/>
+                                                                            </StackPanel>
+                                                                        </Border>
+                                                                        <ControlTemplate.Triggers>
+                                                                            <Trigger Property="IsMouseOver" Value="True">
+                                                                                <Setter TargetName="PinnedHeaderHost" Property="Background" Value="{DynamicResource ControlHover}"/>
+                                                                            </Trigger>
+                                                                            <Trigger Property="IsChecked" Value="True">
+                                                                                <Setter TargetName="PinnedChev" Property="Data" Value="M 1,6 L 5,2 L 9,6"/>
+                                                                            </Trigger>
+                                                                        </ControlTemplate.Triggers>
+                                                                    </ControlTemplate>
+                                                                </ToggleButton.Template>
+                                                            </ToggleButton>
+                                                            <Button x:Name="PinCurrentButton" Grid.Column="1" Style="{StaticResource ChromeButton}"
+                                                                    Content="＋ Закрепить" FontSize="9.5" Padding="6,2" VerticalAlignment="Center"
+                                                                    Click="PinCurrent_Click" ToolTip="Закрепить текущую папку или RPF"/>
+                                                        </Grid>
+                                                        <ContentPresenter x:Name="ExpandSite" Visibility="Collapsed" Margin="0,4,0,0"/>
+                                                    </StackPanel>
+                                                    <ControlTemplate.Triggers>
+                                                        <Trigger Property="IsExpanded" Value="True">
+                                                            <Setter TargetName="ExpandSite" Property="Visibility" Value="Visible"/>
+                                                        </Trigger>
+                                                    </ControlTemplate.Triggers>
+                                                </ControlTemplate>
+                                            </Setter.Value>
+                                        </Setter>
+                                    </Style>
+                                </Expander.Style>
+                                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" MaxHeight="152">
+                                    <StackPanel x:Name="PinnedPanel"/>
+                                </ScrollViewer>
+                            </Expander>
+                        </Border>
+
+                        <!-- RPF Tree Section -->
+                        <TreeView x:Name="ArchiveTree" Grid.Row="1" Background="Transparent" BorderThickness="0" Padding="4,6,4,6"
+                                      VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                                      VirtualizingPanel.ScrollUnit="Pixel" VirtualizingPanel.CacheLength="2,6"
+                                      VirtualizingPanel.CacheLengthUnit="Item" ScrollViewer.CanContentScroll="True"
+                                      ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                      SelectedItemChanged="ArchiveTree_SelectedItemChanged" PreviewMouseRightButtonDown="ArchiveTree_PreviewMouseRightButtonDown">
+                                <TreeView.ItemContainerStyle>
+                                    <Style TargetType="TreeViewItem" BasedOn="{StaticResource {x:Type TreeViewItem}}">
+                                        <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}"/>
+                                        <Setter Property="IsSelected" Value="{Binding IsSelected, Mode=TwoWay}"/>
+                                        <Setter Property="AutomationProperties.Name" Value="{Binding DisplayName}"/>
+                                        <Setter Property="Visibility" Value="{Binding Visibility}"/>
+                                        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                        <Setter Property="VirtualizingPanel.CacheLength" Value="2,6"/>
+                                        <Setter Property="VirtualizingPanel.CacheLengthUnit" Value="Item"/>
+                                    </Style>
+                                </TreeView.ItemContainerStyle>
+                                <TreeView.ItemTemplate>
+                                    <HierarchicalDataTemplate ItemsSource="{Binding Children}">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Image x:Name="NodeIcon" Grid.Column="0" Source="{Binding Icon}" Width="15" Height="15"
+                                                   Stretch="Uniform" SnapsToDevicePixels="True" Margin="0,0,6,0"/>
+                                            <TextBlock x:Name="NodeLabel" Grid.Column="1" Text="{Binding DisplayName}" Foreground="{DynamicResource Text}"
+                                                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                        </Grid>
+                                        <HierarchicalDataTemplate.Triggers>
+                                            <DataTrigger Binding="{Binding IsPlaceholder}" Value="True">
+                                                <Setter TargetName="NodeIcon" Property="Visibility" Value="Collapsed"/>
+                                                <Setter TargetName="NodeLabel" Property="Foreground" Value="{DynamicResource Dim}"/>
+                                                <Setter TargetName="NodeLabel" Property="FontSize" Value="9.5"/>
+                                                <Setter TargetName="NodeLabel" Property="Margin" Value="14,1,4,2"/>
+                                            </DataTrigger>
+                                        </HierarchicalDataTemplate.Triggers>
+                                    </HierarchicalDataTemplate>
+                                </TreeView.ItemTemplate>
+                                <TreeView.ContextMenu><ContextMenu Opened="ArchiveTreeContextMenu_Opened"/></TreeView.ContextMenu>
+                        </TreeView>
+                    </Grid>
+                </Border>
+                <GridSplitter Grid.Column="1" Width="3" HorizontalAlignment="Stretch" Background="{DynamicResource Border}"
+                              ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" Cursor="SizeWE"/>
+
+                <Grid Grid.Column="2" Background="{DynamicResource Canvas}">
+                    <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                    <ProgressBar x:Name="NavProgressBar" Grid.Row="0" Height="2" VerticalAlignment="Top" IsIndeterminate="True"
+                                 Foreground="{DynamicResource Accent}" Background="Transparent" BorderThickness="0"
+                                 Visibility="Collapsed" Panel.ZIndex="10" IsHitTestVisible="False"/>
+                    <Canvas x:Name="MarqueeCanvas" Grid.Row="0" IsHitTestVisible="False" Panel.ZIndex="20" ClipToBounds="True">
+                        <Border x:Name="MarqueeRect" Visibility="Collapsed" Background="{DynamicResource AccentSelection}"
+                                Opacity="0.48" BorderBrush="{DynamicResource Accent}" BorderThickness="1" CornerRadius="2"/>
+                    </Canvas>
+                    <Border x:Name="SearchEmptyOverlay" Grid.Row="0" Panel.ZIndex="15" Visibility="Collapsed"
+                            HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="440" Padding="26,20"
+                            Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Border}" BorderThickness="1" CornerRadius="8">
+                        <StackPanel HorizontalAlignment="Center">
+                            <Border Width="46" Height="46" CornerRadius="10" Background="{DynamicResource AccentSoft}"
+                                    BorderBrush="{DynamicResource Border}" BorderThickness="1" HorizontalAlignment="Center">
+                                <Viewbox Width="22" Height="22" Stretch="Uniform">
+                                    <Canvas Width="24" Height="24">
+                                        <Ellipse Canvas.Left="3" Canvas.Top="3" Width="14" Height="14"
+                                                 Stroke="{DynamicResource AccentHover}" StrokeThickness="1.8" Fill="Transparent"/>
+                                        <Line X1="15.2" Y1="15.2" X2="21" Y2="21"
+                                              Stroke="{DynamicResource AccentHover}" StrokeThickness="2.0" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                                        <Line X1="8" Y1="8" X2="12" Y2="12"
+                                              Stroke="{DynamicResource AccentHover}" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                                        <Line X1="12" Y1="8" X2="8" Y2="12"
+                                              Stroke="{DynamicResource AccentHover}" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                                    </Canvas>
+                                </Viewbox>
+                            </Border>
+                            <TextBlock x:Name="SearchEmptyTitle" Text="Ничего не найдено" FontSize="14.5" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource Text}" HorizontalAlignment="Center" Margin="0,12,0,4"/>
+                            <TextBlock x:Name="SearchEmptySubtitle" Text="По вашему запросу совпадений нет." FontSize="11.5"
+                                       Foreground="{DynamicResource Muted}" TextWrapping="Wrap" TextAlignment="Center" Margin="0,0,0,14"/>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                <Button x:Name="SearchEmptyGlobalButton" Style="{StaticResource GoldButton}" Content="Искать глобально"
+                                        Height="28" Padding="13,0" FontSize="11" Margin="0,0,8,0" Click="SearchEmptyTryGlobal_Click"/>
+                                <Button x:Name="SearchEmptyClearButton" Style="{StaticResource OutlineButton}" Content="Сбросить поиск"
+                                        Height="28" Padding="13,0" FontSize="11" Click="ClearSearch_Click"/>
+                                <Button x:Name="SearchEmptyDisableGlobalButton" Style="{StaticResource OutlineButton}" Content="Вернуться в папку"
+                                        Height="28" Padding="13,0" FontSize="11" Margin="8,0,0,0" Visibility="Collapsed" Click="SearchEmptyDisableGlobal_Click"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                    <ListView x:Name="FileList" Grid.Row="0" Background="{DynamicResource Canvas}" BorderThickness="0"
+                              SelectionMode="Extended"
+                              VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.IsVirtualizingWhenGrouping="True"
+                              VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel" ScrollViewer.CanContentScroll="True"
+                              ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto"
+                              SizeChanged="FileList_SizeChanged"
+                              ItemContainerStyle="{StaticResource FileRow}" SelectionChanged="FileList_SelectionChanged"
+                              MouseDoubleClick="FileList_MouseDoubleClick" PreviewMouseLeftButtonDown="FileList_PreviewMouseLeftButtonDown"
+                              PreviewMouseRightButtonDown="FileList_PreviewMouseRightButtonDown" MouseMove="FileList_MouseMove" GridViewColumnHeader.Click="FileListHeader_Click">
+                        <ListView.GroupStyle>
+                            <GroupStyle>
+                                <GroupStyle.ContainerStyle>
+                                    <Style TargetType="{x:Type GroupItem}">
+                                        <Setter Property="Template">
+                                            <Setter.Value>
+                                                <ControlTemplate TargetType="{x:Type GroupItem}">
+                                                    <Expander IsExpanded="True" Margin="0,2,0,4" local:UiAnimations.SmoothExpander="True">
+                                                        <Expander.Style>
+                                                            <Style TargetType="Expander">
+                                                                <Setter Property="Template">
+                                                                    <Setter.Value>
+                                                                        <ControlTemplate TargetType="Expander">
+                                                                            <StackPanel>
+                                                                                <Border x:Name="GroupHeaderBar" Background="Transparent" Height="26" Padding="8,0,10,0"
+                                                                                        Cursor="Hand" Tag="{Binding}" MouseLeftButtonDown="GroupHeader_MouseLeftButtonDown">
+                                                                                    <Border.ContextMenu>
+                                                                                        <ContextMenu Opened="GroupContextMenu_Opened">
+                                                                                            <MenuItem Header="Свернуть группу" Click="GroupToggleExpand_Click"/>
+                                                                                            <Separator/>
+                                                                                            <MenuItem Header="Развернуть все группы" Click="GroupExpandAll_Click"/>
+                                                                                            <MenuItem Header="Свернуть все группы" Click="GroupCollapseAll_Click"/>
+                                                                                            <Separator/>
+                                                                                            <MenuItem Header="Выделить все элементы в группе" Click="GroupSelectAll_Click"/>
+                                                                                            <MenuItem Header="Извлечь группу…" Click="GroupExtract_Click"/>
+                                                                                        </ContextMenu>
+                                                                                    </Border.ContextMenu>
+                                                                                    <Grid>
+                                                                                        <Grid.ColumnDefinitions>
+                                                                                            <ColumnDefinition Width="Auto"/>
+                                                                                            <ColumnDefinition Width="*"/>
+                                                                                            <ColumnDefinition Width="Auto"/>
+                                                                                        </Grid.ColumnDefinitions>
+                                                                                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                                                                            <TextBlock Text="{Binding Name}" Foreground="{DynamicResource GroupHeaderText}" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                                                                            <TextBlock Text="{Binding ItemCount, StringFormat=' ({0})'}" Foreground="{DynamicResource GroupHeaderText}" FontSize="10.5" FontWeight="Medium" Margin="3,0,0,0" VerticalAlignment="Center" Opacity="0.88"/>
+                                                                                        </StackPanel>
+                                                                                        <Border Grid.Column="1" Height="1" Background="{DynamicResource Border}" Margin="10,1,10,0" VerticalAlignment="Center"/>
+                                                                                        <ToggleButton Grid.Column="2" IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}"
+                                                                                                      Width="22" Height="20" Background="Transparent" BorderThickness="0" Cursor="Hand" Focusable="False"
+                                                                                                      ToolTip="Свернуть или развернуть группу">
+                                                                                            <ToggleButton.Style>
+                                                                                                <Style TargetType="ToggleButton">
+                                                                                                    <Setter Property="Template">
+                                                                                                        <Setter.Value>
+                                                                                                            <ControlTemplate TargetType="ToggleButton">
+                                                                                                                <Border x:Name="ChevPill" Background="Transparent" CornerRadius="4">
+                                                                                                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                                                                                </Border>
+                                                                                                                <ControlTemplate.Triggers>
+                                                                                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                                                                                        <Setter TargetName="ChevPill" Property="Background" Value="{DynamicResource ControlHover}"/>
+                                                                                                                    </Trigger>
+                                                                                                                </ControlTemplate.Triggers>
+                                                                                                            </ControlTemplate>
+                                                                                                        </Setter.Value>
+                                                                                                    </Setter>
+                                                                                                </Style>
+                                                                                            </ToggleButton.Style>
+                                                                                            <Path x:Name="ChevPath" Data="M 1,6 L 5,2 L 9,6" Stroke="{DynamicResource AccentHover}"
+                                                                                                  StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                                                                                  RenderTransformOrigin="0.5,0.5">
+                                                                                                <Path.RenderTransform>
+                                                                                                    <RotateTransform x:Name="ChevRotate" Angle="0"/>
+                                                                                                </Path.RenderTransform>
+                                                                                            </Path>
+                                                                                        </ToggleButton>
+                                                                                    </Grid>
+                                                                                </Border>
+                                                                                <Border x:Name="ExpandHost" ClipToBounds="True">
+                                                                                    <Border.RenderTransform>
+                                                                                        <TranslateTransform x:Name="ExpandTranslate" Y="0"/>
+                                                                                    </Border.RenderTransform>
+                                                                                    <ContentPresenter x:Name="ExpandSite" Content="{TemplateBinding Content}"/>
+                                                                                </Border>
+                                                                            </StackPanel>
+                                                                            <ControlTemplate.Triggers>
+                                                                                <Trigger SourceName="GroupHeaderBar" Property="IsMouseOver" Value="True">
+                                                                                    <Setter TargetName="GroupHeaderBar" Property="Background" Value="{DynamicResource GroupHeaderHover}"/>
+                                                                                </Trigger>
+                                                                            </ControlTemplate.Triggers>
+                                                                        </ControlTemplate>
+                                                                    </Setter.Value>
+                                                                </Setter>
+                                                            </Style>
+                                                        </Expander.Style>
+                                                        <ItemsPresenter/>
+                                                    </Expander>
+                                                </ControlTemplate>
+                                            </Setter.Value>
+                                        </Setter>
+                                    </Style>
+                                </GroupStyle.ContainerStyle>
+                            </GroupStyle>
+                        </ListView.GroupStyle>
+                        <ListView.ContextMenu>
+                            <ContextMenu x:Name="FileListContextMenu" Opened="FileListContextMenu_Opened"/>
+                        </ListView.ContextMenu>
+                        <ListView.View>
+                            <GridView x:Name="FileGridView">
+                                <GridView.ColumnHeaderContainerStyle>
+                                    <Style TargetType="GridViewColumnHeader" BasedOn="{StaticResource {x:Type GridViewColumnHeader}}">
+                                        <Setter Property="ContextMenu" Value="{StaticResource ColumnHeaderContextMenu}"/>
+                                    </Style>
+                                </GridView.ColumnHeaderContainerStyle>
+                                <GridViewColumn x:Name="NameColumn" Width="290">
+                                    <GridViewColumn.Header>
+                                        <GridViewColumnHeader x:Name="NameColumnHeader" Tag="Name">
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <TextBlock Text="ИМЯ" VerticalAlignment="Center"/>
+                                                <Path x:Name="NameSortArrow" Width="9" Height="5" Margin="6,1,0,0" VerticalAlignment="Center"
+                                                      Stroke="{DynamicResource Accent}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                                      Fill="Transparent" Visibility="Collapsed"/>
+                                            </StackPanel>
+                                        </GridViewColumnHeader>
+                                    </GridViewColumn.Header>
+                                    <GridViewColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <Grid VerticalAlignment="Center">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                </Grid.ColumnDefinitions>
+                                                <Grid Grid.Column="0" Width="20" Height="20" Margin="0,0,8,0" VerticalAlignment="Center">
+                                                    <Border x:Name="TextureFrame" Visibility="Collapsed"
+                                                            Background="{StaticResource TextureCheckerBrush}"
+                                                            BorderBrush="{DynamicResource Border}" BorderThickness="1" CornerRadius="3"/>
+                                                    <Image x:Name="FileIcon" Source="{Binding Icon}" Width="15" Height="15"
+                                                           Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                           SnapsToDevicePixels="True"/>
+                                                    <Image x:Name="YtdThumbnail" Source="{Binding TextureThumbnail}" Visibility="Collapsed"
+                                                           Width="18" Height="18" Stretch="UniformToFill" Margin="1"
+                                                           RenderOptions.BitmapScalingMode="HighQuality" Loaded="YtdThumbnail_Loaded"
+                                                           DataContextChanged="YtdThumbnail_DataContextChanged"/>
+                                                </Grid>
+                                                <TextBlock x:Name="FileNameText" Grid.Column="1" Text="{Binding Name}" VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource Text}" TextTrimming="CharacterEllipsis"/>
+                                                <TextBox x:Name="InlineRenameBox" Grid.Column="1"
+                                                         Text="{Binding EditingName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                         Visibility="Collapsed" VerticalAlignment="Center" VerticalContentAlignment="Center"
+                                                         Height="22" MinHeight="20" Padding="4,0,4,0" Margin="-3,0,2,0"
+                                                         FontSize="{DynamicResource ExplorerRowFontSize}"
+                                                         Background="{DynamicResource CanvasDeep}" Foreground="{DynamicResource Text}"
+                                                         BorderBrush="{DynamicResource Accent}" BorderThickness="1"
+                                                         PreviewKeyDown="InlineRenameBox_PreviewKeyDown"
+                                                         LostKeyboardFocus="InlineRenameBox_LostKeyboardFocus"
+                                                         IsVisibleChanged="InlineRenameBox_IsVisibleChanged"/>
+                                            </Grid>
+                                            <DataTemplate.Triggers>
+                                                <DataTrigger Binding="{Binding IsRenaming}" Value="True">
+                                                    <Setter TargetName="FileNameText" Property="Visibility" Value="Collapsed"/>
+                                                    <Setter TargetName="InlineRenameBox" Property="Visibility" Value="Visible"/>
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding IsYtd}" Value="True">
+                                                    <Setter TargetName="TextureFrame" Property="Visibility" Value="Visible"/>
+                                                    <Setter TargetName="YtdThumbnail" Property="Visibility" Value="Visible"/>
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding HasTextureThumbnail}" Value="True">
+                                                    <Setter TargetName="FileIcon" Property="Visibility" Value="Collapsed"/>
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding ShowThumbnail}" Value="False">
+                                                    <Setter TargetName="TextureFrame" Property="Visibility" Value="Collapsed"/>
+                                                    <Setter TargetName="YtdThumbnail" Property="Visibility" Value="Collapsed"/>
+                                                    <Setter TargetName="FileIcon" Property="Visibility" Value="Visible"/>
+                                                </DataTrigger>
+                                            </DataTemplate.Triggers>
+                                        </DataTemplate>
+                                    </GridViewColumn.CellTemplate>
+                                </GridViewColumn>
+                                <GridViewColumn x:Name="TypeColumn" Width="110">
+                                    <GridViewColumn.Header>
+                                        <GridViewColumnHeader x:Name="TypeColumnHeader" Tag="Type">
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <TextBlock Text="ТИП" VerticalAlignment="Center"/>
+                                                <Path x:Name="TypeSortArrow" Width="9" Height="5" Margin="6,1,0,0" VerticalAlignment="Center"
+                                                      Stroke="{DynamicResource Accent}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                                      Fill="Transparent" Visibility="Collapsed"/>
+                                            </StackPanel>
+                                        </GridViewColumnHeader>
+                                    </GridViewColumn.Header>
+                                    <GridViewColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <Grid x:Name="ArchiveTypeCell" HorizontalAlignment="Left" VerticalAlignment="Center"
+                                                  Loaded="ArchiveTypeCell_Loaded" DataContextChanged="ArchiveTypeCell_DataContextChanged">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="{Binding Type}" TextTrimming="CharacterEllipsis"
+                                                           Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center"/>
+                                                <Border x:Name="ArchiveEncryptionBadge" Grid.Column="1" Margin="5,0,0,0"
+                                                        Width="30" Height="14" Padding="2,0" CornerRadius="2"
+                                                        VerticalAlignment="Center" SnapsToDevicePixels="True"
+                                                        Style="{StaticResource FluentBadgeBorder}"
+                                                        Background="{DynamicResource ArchiveEncryptionBlueFill}"
+                                                        BorderBrush="{DynamicResource ArchiveEncryptionBlueBorder}"
+                                                        ToolTip="Шифрование архива">
+                                                    <TextBlock x:Name="ArchiveEncryptionBadgeText" Text="{Binding ArchiveEncryption}"
+                                                               Foreground="{DynamicResource ArchiveEncryptionBlue}"
+                                                               FontFamily="Consolas" FontSize="10" FontWeight="Normal"
+                                                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                </Border>
+                                            </Grid>
+                                            <DataTemplate.Triggers>
+                                                <DataTrigger Binding="{Binding ArchiveEncryption}" Value="{x:Null}">
+                                                    <Setter TargetName="ArchiveEncryptionBadge" Property="Visibility" Value="Collapsed"/>
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding ArchiveEncryption}" Value="OPEN">
+                                                    <Setter TargetName="ArchiveEncryptionBadge" Property="Background" Value="{DynamicResource ArchiveEncryptionRedFill}"/>
+                                                    <Setter TargetName="ArchiveEncryptionBadge" Property="BorderBrush" Value="{DynamicResource ArchiveEncryptionRedBorder}"/>
+                                                    <Setter TargetName="ArchiveEncryptionBadgeText" Property="Foreground" Value="{DynamicResource ArchiveEncryptionRed}"/>
+                                                </DataTrigger>
+                                            </DataTemplate.Triggers>
+                                        </DataTemplate>
+                                    </GridViewColumn.CellTemplate>
+                                </GridViewColumn>
+                                <GridViewColumn x:Name="SizeColumn" Width="90" DisplayMemberBinding="{Binding Size}">
+                                    <GridViewColumn.Header>
+                                        <GridViewColumnHeader x:Name="SizeColumnHeader" Tag="SizeBytes">
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <TextBlock Text="РАЗМЕР" VerticalAlignment="Center"/>
+                                                <Path x:Name="SizeSortArrow" Width="9" Height="5" Margin="6,1,0,0" VerticalAlignment="Center"
+                                                      Stroke="{DynamicResource Accent}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                                      Fill="Transparent" Visibility="Collapsed"/>
+                                            </StackPanel>
+                                        </GridViewColumnHeader>
+                                    </GridViewColumn.Header>
+                                </GridViewColumn>
+                                <GridViewColumn x:Name="PathColumn" Width="320">
+                                    <GridViewColumn.Header>
+                                        <GridViewColumnHeader x:Name="PathColumnHeader" Tag="Path">
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <TextBlock Text="ПУТЬ" VerticalAlignment="Center"/>
+                                                <Path x:Name="PathSortArrow" Width="9" Height="5" Margin="6,1,0,0" VerticalAlignment="Center"
+                                                      Stroke="{DynamicResource Accent}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                                      Fill="Transparent" Visibility="Collapsed"/>
+                                            </StackPanel>
+                                        </GridViewColumnHeader>
+                                    </GridViewColumn.Header>
+                                    <GridViewColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding Path}" ToolTip="{Binding Path}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
+                                        </DataTemplate>
+                                    </GridViewColumn.CellTemplate>
+                                </GridViewColumn>
+                                <GridViewColumn x:Name="ExtensionColumn" Width="96">
+                                    <GridViewColumn.Header>
+                                        <GridViewColumnHeader x:Name="ExtensionColumnHeader" Tag="ExtensionLabel">
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <TextBlock Text="РАСШ." VerticalAlignment="Center"/>
+                                                <Path x:Name="ExtensionSortArrow" Width="9" Height="5" Margin="6,1,0,0" VerticalAlignment="Center"
+                                                      Stroke="{DynamicResource Accent}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                                      Fill="Transparent" Visibility="Collapsed"/>
+                                            </StackPanel>
+                                        </GridViewColumnHeader>
+                                    </GridViewColumn.Header>
+                                    <GridViewColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding ExtensionLabel}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
+                                        </DataTemplate>
+                                    </GridViewColumn.CellTemplate>
+                                </GridViewColumn>
+                                <GridViewColumn x:Name="AttributesColumn" Width="165">
+                                    <GridViewColumn.Header>
+                                        <GridViewColumnHeader x:Name="AttributesColumnHeader" Tag="Attributes">
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <TextBlock Text="АТРИБУТЫ" VerticalAlignment="Center"/>
+                                                <Path x:Name="AttributesSortArrow" Width="9" Height="5" Margin="6,1,0,0" VerticalAlignment="Center"
+                                                      Stroke="{DynamicResource Accent}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                                      Fill="Transparent" Visibility="Collapsed"/>
+                                            </StackPanel>
+                                        </GridViewColumnHeader>
+                                    </GridViewColumn.Header>
+                                    <GridViewColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding Attributes}" ToolTip="{Binding Attributes}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center"/>
+                                        </DataTemplate>
+                                    </GridViewColumn.CellTemplate>
+                                </GridViewColumn>
+                                <GridViewColumn x:Name="ModifiedColumn" Width="135">
+                                    <GridViewColumn.Header>
+                                        <GridViewColumnHeader x:Name="ModifiedColumnHeader" Tag="ModifiedTicks">
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <TextBlock Text="ИЗМЕНЁН" VerticalAlignment="Center"/>
+                                                <Path x:Name="ModifiedSortArrow" Width="9" Height="5" Margin="6,1,0,0" VerticalAlignment="Center"
+                                                      Stroke="{DynamicResource Accent}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                                      Fill="Transparent" Visibility="Collapsed"/>
+                                            </StackPanel>
+                                        </GridViewColumnHeader>
+                                    </GridViewColumn.Header>
+                                    <GridViewColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding ModifiedText}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
+                                        </DataTemplate>
+                                    </GridViewColumn.CellTemplate>
+                                </GridViewColumn>
+                            </GridView>
+                        </ListView.View>
+                    </ListView>
+                </Grid>
+
+                <!-- Compatibility collapsed stubs (all viewers open in separate windows) -->
+                <GridSplitter x:Name="InspectorSplitter" Grid.Column="3" Width="0" Visibility="Collapsed"/>
+                <Border x:Name="InspectorPanel" Grid.Column="4" Visibility="Collapsed">
+                    <StackPanel>
+                        <TextBlock x:Name="PreviewIcon"/>
+                        <TextBlock x:Name="DetailsName"/>
+                        <TextBlock x:Name="DetailsType"/>
+                        <Border x:Name="InspectorPreviewCard"><Image x:Name="InspectorPreviewImage"/></Border>
+                        <TextBlock x:Name="InspectorPreviewMeta"/>
+                        <TextBlock x:Name="DetailsSize"/>
+                        <TextBlock x:Name="DetailsPath"/>
+                        <Button x:Name="InspectorToggleButton" Visibility="Collapsed"/>
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <!-- 05. CLEAN STATUS BAR -->
+            <Border Grid.Row="4" Style="{StaticResource FluentStatusBar}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Border Grid.Column="0" BorderBrush="{DynamicResource Border}" BorderThickness="0,0,1,0" Padding="10,0" ToolTip="Папок">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Viewbox Width="14" Height="14" Stretch="Uniform" VerticalAlignment="Center">
+                                <Canvas Width="24" Height="24">
+                                    <Path Data="M 3,6 C 3,4.895 3.895,4 5,4 H 9.5 L 11.5,6.5 H 19 C 20.105,6.5 21,7.395 21,8.5 V 18 C 21,19.105 20.105,20 19,20 H 5 C 3.895,20 3,19.105 3,18 Z"
+                                          Stroke="{DynamicResource Muted}" StrokeThickness="1.8" StrokeLineJoin="Round" Fill="Transparent"/>
+                                </Canvas>
+                            </Viewbox>
+                            <TextBlock x:Name="FolderCountText" Text="0" Foreground="{DynamicResource TextSecondary}" FontFamily="Consolas" FontSize="11" Margin="6,0,0,0" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Grid.Column="1" BorderBrush="{DynamicResource Border}" BorderThickness="0,0,1,0" Padding="10,0" ToolTip="Файлов">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Viewbox Width="14" Height="14" Stretch="Uniform" VerticalAlignment="Center">
+                                <Canvas Width="24" Height="24">
+                                    <Path Data="M 6,2 H 14 L 19,7 V 20 C 19,21.105 18.105,22 17,22 H 6 C 4.895,22 4,21.105 4,20 V 4 C 4,2.895 4.895,2 6,2 Z M 14,2 V 7 H 19 M 8,12 H 15 M 8,16 H 13"
+                                          Stroke="{DynamicResource Muted}" StrokeThickness="1.8" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Fill="Transparent"/>
+                                </Canvas>
+                            </Viewbox>
+                            <TextBlock x:Name="FileCountText" Text="0" Foreground="{DynamicResource TextSecondary}" FontFamily="Consolas" FontSize="11" Margin="6,0,0,0" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Border>
+                    <TextBlock Grid.Column="2" x:Name="StatusText" Text="Готово" Foreground="{DynamicResource TextSecondary}"
+                               FontFamily="Consolas" FontSize="10" Margin="10,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                    <Border Grid.Column="3" BorderBrush="{DynamicResource Border}" BorderThickness="1,0,0,0" Padding="4,0">
+                        <Button x:Name="TelegramLinkButton" Style="{StaticResource ChromeButton}" Height="22" Padding="6,0" Cursor="Hand"
+                                Click="TelegramLink_Click" ToolTip="Открыть Telegram: https://t.me/nightzmodz">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Viewbox Width="13" Height="13" Stretch="Uniform" VerticalAlignment="Center">
+                                    <Canvas Width="24" Height="24">
+                                        <Path Data="M 21.4,3.6 L 2.9,10.7 C 1.6,11.2 1.6,12.0 2.7,12.3 L 7.4,13.8 L 18.4,6.9 C 18.9,6.6 19.4,6.8 19.0,7.1 L 10.1,15.1 L 9.8,19.9 C 10.3,19.9 10.5,19.7 10.8,19.4 L 13.1,17.2 L 17.8,20.7 C 18.7,21.2 19.3,20.9 19.5,19.9 L 22.6,5.2 C 22.9,3.9 22.1,3.3 21.4,3.6 Z"
+                                              Fill="#37AEE2"/>
+                                    </Canvas>
+                                </Viewbox>
+                                <TextBlock Text="t.me/nightzmodz" Foreground="{DynamicResource TextSecondary}" FontSize="10.5" Margin="5,0,0,0" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                    </Border>
+                    <Border Grid.Column="4" BorderBrush="{DynamicResource Border}" BorderThickness="1,0,0,0" Padding="3,0">
+                        <Button x:Name="ArchiveInfoButton" Style="{StaticResource ChromeButton}" Width="26" Height="22" Padding="0" Cursor="Hand"
+                                Click="ShowInfo_Click" ToolTip="Информация об архиве">
+                            <Viewbox Width="14" Height="14" Stretch="Uniform" VerticalAlignment="Center">
+                                <Canvas Width="24" Height="24">
+                                    <Ellipse Canvas.Left="2" Canvas.Top="2" Width="20" Height="20"
+                                             Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                             StrokeThickness="1.8" Fill="Transparent"/>
+                                    <Line X1="12" Y1="16" X2="12" Y2="11.5"
+                                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                          StrokeThickness="1.9" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                                    <Ellipse Canvas.Left="11" Canvas.Top="7.2" Width="2" Height="2"
+                                             Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                                </Canvas>
+                            </Viewbox>
+                        </Button>
+                    </Border>
+                </Grid>
+            </Border>
+
+            <TextBlock x:Name="FolderTitle" Visibility="Collapsed"/>
+            <TextBlock x:Name="ItemCountText" Visibility="Collapsed"/>
+            <TextBlock x:Name="BreadcrumbText" Visibility="Collapsed"/>
+            <Border x:Name="BusyOverlay" Grid.RowSpan="5" Background="{DynamicResource OverlaySurface}" Visibility="Collapsed" Panel.ZIndex="100">
+                <Border x:Name="BusyOverlayCard" Background="{DynamicResource SurfaceElevated}" BorderBrush="{DynamicResource Border}" BorderThickness="1" CornerRadius="6"
+                        Padding="28,22" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <StackPanel HorizontalAlignment="Center">
+                        <TextBlock Text="RPF" Foreground="{DynamicResource Accent}" FontSize="22" FontWeight="Bold" HorizontalAlignment="Center"/>
+                        <TextBlock x:Name="BusyText" Text="Открытие архива…" Foreground="{DynamicResource Text}" Margin="0,10,0,0" HorizontalAlignment="Center"/>
+                        <ProgressBar IsIndeterminate="True" Width="260" Height="3" Margin="0,12,0,0" Foreground="{DynamicResource Accent}" Background="{DynamicResource ControlPressed}"/>
+                        <Button x:Name="CancelOperationButton" Style="{StaticResource OutlineButton}" Content="Отмена" Width="96" Margin="0,16,0,0" Click="CancelOperation_Click"/>
+                    </StackPanel>
+                </Border>
+            </Border>
+        </Grid>
+    </Border>
+</Window>

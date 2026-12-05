@@ -1,0 +1,25 @@
+<Window x:Class="CodeWalker.RpfExplorer.WpfPrototype.HashToolsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Jenk Hash Tools" Width="640" Height="430" MinWidth="520" MinHeight="340"
+        Background="{DynamicResource Canvas}" Foreground="{DynamicResource Text}" WindowStartupLocation="CenterOwner">
+    <Grid Margin="16">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <StackPanel Margin="0,0,0,12"><TextBlock Text="JENK HASH TOOLS" Foreground="{DynamicResource Accent}" FontSize="10" FontWeight="Bold"/><TextBlock Text="Генерация и поиск хэшей CodeWalker" FontSize="18" FontWeight="SemiBold" Margin="0,3,0,0"/></StackPanel>
+        <TabControl Grid.Row="1">
+            <TabItem Header="Генератор">
+                <Grid Margin="14"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                    <TextBlock Text="Строка" Foreground="{DynamicResource Muted}"/><TextBox x:Name="InputBox" Grid.Row="1" Margin="0,5,0,12" Padding="8,5" TextChanged="InputBox_TextChanged"/>
+                    <StackPanel Grid.Row="2" Orientation="Horizontal"><RadioButton x:Name="Utf8Radio" Content="UTF-8" IsChecked="True" Checked="Encoding_Checked" Margin="0,0,16,0"/><RadioButton x:Name="AsciiRadio" Content="ASCII" Checked="Encoding_Checked"/></StackPanel>
+                    <Grid Grid.Row="3" Margin="0,14,0,0"><Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions><Grid.ColumnDefinitions><ColumnDefinition Width="150"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="Hex" Foreground="{DynamicResource Muted}"/><TextBox x:Name="HexText" Grid.Column="1" IsReadOnly="True"/><TextBlock Grid.Row="1" Text="Signed" Foreground="{DynamicResource Muted}" Margin="0,7,0,0"/><TextBox x:Name="SignedText" Grid.Row="1" Grid.Column="1" IsReadOnly="True" Margin="0,7,0,0"/><TextBlock Grid.Row="2" Text="Unsigned" Foreground="{DynamicResource Muted}" Margin="0,7,0,0"/><TextBox x:Name="UnsignedText" Grid.Row="2" Grid.Column="1" IsReadOnly="True" Margin="0,7,0,0"/></Grid>
+                </Grid>
+            </TabItem>
+            <TabItem Header="Поиск строки">
+                <Grid Margin="14"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                    <TextBlock Text="Хэш (0xXXXXXXXX, unsigned или signed)" Foreground="{DynamicResource Muted}"/><TextBox x:Name="LookupBox" Grid.Row="1" Margin="0,5,0,12" Padding="8,5" TextChanged="LookupBox_TextChanged"/><TextBox x:Name="LookupResult" Grid.Row="2" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Background="{DynamicResource Panel}" Padding="10"/>
+                </Grid>
+            </TabItem>
+        </TabControl>
+        <TextBlock Grid.Row="2" x:Name="StatusText" Foreground="{DynamicResource Muted}" FontSize="9" Margin="0,10,0,0"/>
+    </Grid>
+</Window>

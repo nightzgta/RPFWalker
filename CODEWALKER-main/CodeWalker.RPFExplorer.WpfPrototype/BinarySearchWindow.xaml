@@ -1,0 +1,23 @@
+<Window x:Class="CodeWalker.RpfExplorer.WpfPrototype.BinarySearchWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Binary Search" Width="900" Height="620" MinWidth="700" MinHeight="420"
+        Background="{DynamicResource Canvas}" Foreground="{DynamicResource Text}" WindowStartupLocation="CenterOwner">
+    <Grid Margin="14">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <TextBlock Text="BINARY SEARCH" Foreground="{DynamicResource Accent}" FontSize="10" FontWeight="Bold"/>
+        <Grid Grid.Row="1" Margin="0,10,0,10">
+            <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="145"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <TextBlock Text="Файл или каталог" VerticalAlignment="Center" Foreground="{DynamicResource Muted}"/>
+            <TextBox x:Name="RootBox" Grid.Column="1" Margin="5,2"/>
+            <StackPanel Grid.Column="2" Orientation="Horizontal"><Button Style="{StaticResource OutlineButton}" Content="Файл…" Click="PickFile_Click"/><Button Style="{StaticResource OutlineButton}" Content="Папка…" Margin="5,0,0,0" Click="PickFolder_Click"/></StackPanel>
+            <TextBlock Grid.Row="1" Text="Искать" VerticalAlignment="Center" Foreground="{DynamicResource Muted}"/>
+            <TextBox x:Name="PatternBox" Grid.Row="1" Grid.Column="1" Margin="5,2" ToolTip="Текст или hex, например DE AD BE EF"/>
+            <StackPanel Grid.Row="1" Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center"><RadioButton x:Name="TextMode" Content="Текст" IsChecked="True" Margin="8,0"/><RadioButton x:Name="HexMode" Content="Hex" Margin="8,0"/></StackPanel>
+            <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Margin="5,5,0,2"><CheckBox x:Name="RecursiveCheck" Content="Искать во вложенных каталогах" IsChecked="True" Margin="0,0,16,0"/><CheckBox x:Name="ReverseCheck" Content="Искать обратную последовательность"/></StackPanel>
+            <StackPanel Grid.Row="3" Grid.Column="1" Orientation="Horizontal" Margin="5,2"><TextBlock Text="Макс. результатов" VerticalAlignment="Center" Foreground="{DynamicResource Muted}"/><TextBox x:Name="LimitBox" Text="500" Width="70" Margin="8,0"/></StackPanel>
+        </Grid>
+        <ListBox x:Name="ResultsList" Grid.Row="2" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Border}" Foreground="{DynamicResource Text}" FontFamily="Consolas"/>
+        <DockPanel Grid.Row="3" Margin="0,10,0,0"><Button x:Name="CancelButton" DockPanel.Dock="Right" Style="{StaticResource OutlineButton}" Content="Отмена" IsEnabled="False" Click="Cancel_Click"/><Button x:Name="SearchButton" DockPanel.Dock="Right" Style="{StaticResource GoldButton}" Content="Искать" Margin="0,0,8,0" Click="Search_Click"/><TextBlock x:Name="StatusText" Text="Готово" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/></DockPanel>
+    </Grid>
+</Window>

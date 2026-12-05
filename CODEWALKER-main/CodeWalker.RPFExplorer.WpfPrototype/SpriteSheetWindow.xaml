@@ -1,0 +1,103 @@
+<Window x:Class="CodeWalker.RpfExplorer.WpfPrototype.SpriteSheetWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Конвертер GIF ↔ Спрайт-лист" Width="920" Height="700" MinWidth="760" MinHeight="520"
+        Background="{DynamicResource Canvas}" Foreground="{DynamicResource Text}"
+        AllowDrop="True" DragOver="Window_DragOver" Drop="Window_Drop"
+        WindowStartupLocation="CenterOwner" Loaded="Window_Loaded" Closing="Window_Closing">
+    <Grid Margin="14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <StackPanel Margin="0,0,0,10">
+            <TextBlock Text="SPRITE SHEET" Foreground="{DynamicResource Accent}" FontSize="10" FontWeight="Bold"/>
+            <TextBlock Text="GIF ↔ PNG спрайт-лист" FontSize="19" FontWeight="SemiBold" Margin="0,3,0,0"/>
+            <TextBlock Text="Перетащите GIF/PNG сюда, вставьте путь или нажмите «Обзор…» — кадры и сетка определятся автоматически."
+                       Foreground="{DynamicResource Muted}" FontSize="11" Margin="0,4,0,0"/>
+        </StackPanel>
+        <Border Grid.Row="1" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Border}" BorderThickness="1" CornerRadius="6" Padding="10" Margin="0,0,0,10">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="120"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="Режим" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="6,2">
+                    <RadioButton x:Name="GifToSheetRadio" Content="GIF → PNG-лист" IsChecked="True" Margin="0,0,22,0" Checked="ModeChanged"/>
+                    <RadioButton x:Name="SheetToGifRadio" Content="PNG-лист → GIF" Checked="ModeChanged"/>
+                </StackPanel>
+                <TextBlock Grid.Row="1" Text="Источник" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
+                <TextBox x:Name="SourceBox" Grid.Row="1" Grid.Column="1" Margin="6,5"
+                         KeyDown="SourceBox_KeyDown" LostFocus="SourceBox_LostFocus"
+                         ToolTip="Путь к GIF или PNG-листу (можно вставить с кавычками или перетащить файл в окно)"/>
+                <StackPanel Grid.Row="1" Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Content="Открыть" Style="{StaticResource OutlineButton}" Click="LoadPath_Click" Margin="0,0,6,0" ToolTip="Загрузить файл из поля «Источник»"/>
+                    <Button Content="Обзор…" Style="{StaticResource OutlineButton}" Click="Browse_Click"/>
+                </StackPanel>
+                <TextBlock Grid.Row="2" Text="Параметры" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
+                <StackPanel Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" Orientation="Horizontal" Margin="6,5,0,0">
+                    <TextBlock Text="Столбцы" VerticalAlignment="Center" Foreground="{DynamicResource Muted}"/>
+                    <TextBox x:Name="ColumnsBox" Width="54" Margin="7,0,15,0" Text="4" TextChanged="GridBox_TextChanged"/>
+                    <TextBlock Text="Строки" VerticalAlignment="Center" Foreground="{DynamicResource Muted}"/>
+                    <TextBox x:Name="RowsBox" Width="54" Margin="7,0,15,0" Text="4" TextChanged="GridBox_TextChanged"/>
+                    <TextBlock x:Name="FpsLabel" Text="FPS" VerticalAlignment="Center" Foreground="{DynamicResource Muted}"/>
+                    <TextBox x:Name="FpsBox" Width="54" Margin="7,0,15,0" Text="12"/>
+                    <CheckBox x:Name="FillEmptyCheck" Content="Заполнять пустые ячейки последним кадром" IsChecked="True" VerticalAlignment="Center"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+        <Grid Grid.Row="2">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            <DockPanel Margin="0,0,0,6">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <Button Content="Все" Style="{StaticResource OutlineButton}" Padding="10,3" Click="SelectAll_Click" Margin="0,0,5,0"/>
+                    <Button Content="Ничего" Style="{StaticResource OutlineButton}" Padding="10,3" Click="SelectNone_Click" Margin="0,0,5,0"/>
+                    <Button x:Name="DetectButton" Content="Авто" Style="{StaticResource OutlineButton}" Padding="10,3" Click="Detect_Click"/>
+                </StackPanel>
+                <TextBlock x:Name="FramesHeaderText" Text="Кадры GIF" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
+            </DockPanel>
+            <Border Grid.Row="1" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Border}" BorderThickness="1" CornerRadius="6" Padding="8">
+                <ListBox x:Name="FramesList" Background="Transparent" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                    <ListBox.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel/>
+                        </ItemsPanelTemplate>
+                    </ListBox.ItemsPanel>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <Border Background="{DynamicResource Card}" BorderBrush="{DynamicResource Border}" BorderThickness="1" CornerRadius="5" Padding="6" Margin="4">
+                                <StackPanel Width="76">
+                                    <Border Width="64" Height="64" CornerRadius="4" Background="{DynamicResource TextureCheckerBrush}" BorderBrush="{DynamicResource BorderSoft}" BorderThickness="1" ClipToBounds="True" Margin="0,0,0,5">
+                                        <Image Source="{Binding Preview}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                    </Border>
+                                    <CheckBox Content="{Binding Label}" IsChecked="{Binding Selected}" HorizontalAlignment="Center"/>
+                                </StackPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </Border>
+            <TextBlock Grid.Row="2" x:Name="SummaryText" Foreground="{DynamicResource Muted}" Margin="0,7,0,0" Text="Источник не выбран."/>
+        </Grid>
+        <DockPanel Grid.Row="3" Margin="0,10,0,0">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <Button x:Name="OpenOutputButton" Content="Открыть папку…" Style="{StaticResource OutlineButton}" Click="OpenOutputFolder_Click" Visibility="Collapsed" Margin="0,0,8,0"/>
+                <Button x:Name="SaveButton" Content="Сохранить результат…" Style="{StaticResource GoldButton}" Click="Save_Click"/>
+            </StackPanel>
+            <TextBlock x:Name="StatusText" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Text="Готово" TextTrimming="CharacterEllipsis" Margin="0,0,10,0"/>
+        </DockPanel>
+    </Grid>
+</Window>

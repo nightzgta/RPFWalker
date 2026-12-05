@@ -1,0 +1,947 @@
+<Window x:Class="CodeWalker.RpfExplorer.WpfPrototype.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:CodeWalker.RpfExplorer.WpfPrototype"
+        Title="Центр настроек — RPF Walker"
+        Width="1160" Height="740" MinWidth="920" MinHeight="580"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource Canvas}" Foreground="{DynamicResource Text}"
+        FontFamily="{StaticResource AppFont}"
+        PreviewKeyDown="Window_PreviewKeyDown">
+
+    <Window.Resources>
+        <Style x:Key="SettingsCard" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource Panel}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Border}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="6"/>
+            <Setter Property="Padding" Value="16,13"/>
+            <Setter Property="Margin" Value="0,0,0,12"/>
+        </Style>
+
+        <Style x:Key="CardHeading" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="13.5"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="{DynamicResource Text}"/>
+            <Setter Property="Margin" Value="0,0,0,10"/>
+        </Style>
+
+        <Style x:Key="RowTitle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Foreground" Value="{DynamicResource Text}"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+
+        <Style x:Key="RowHint" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="10.5"/>
+            <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="Margin" Value="0,2,0,0"/>
+        </Style>
+
+        <Style x:Key="FlatActionButton" TargetType="Button" BasedOn="{StaticResource OutlineButton}">
+            <Setter Property="Height" Value="27"/>
+            <Setter Property="MinHeight" Value="27"/>
+            <Setter Property="Padding" Value="14,0"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="FontWeight" Value="Medium"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+
+        <Style x:Key="FlatPrimaryButton" TargetType="Button" BasedOn="{StaticResource GoldButton}">
+            <Setter Property="Height" Value="27"/>
+            <Setter Property="MinHeight" Value="27"/>
+            <Setter Property="Padding" Value="16,0"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+
+        <Style x:Key="NavRailItem" TargetType="ListBoxItem">
+            <Setter Property="AutomationProperties.Name" Value="{Binding Title}"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondary}"/>
+            <Setter Property="Padding" Value="10,7"/>
+            <Setter Property="Margin" Value="8,2"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="5" SnapsToDevicePixels="True" Padding="{TemplateBinding Padding}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="4"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Border x:Name="ActiveBar" Grid.Column="0" Width="3" Height="18" CornerRadius="1.5"
+                                        Background="{DynamicResource Accent}" HorizontalAlignment="Left" Visibility="Collapsed"/>
+                                <ContentPresenter Grid.Column="1" Margin="4,0,0,0"/>
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ControlFill}"/>
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentSoft}"/>
+                                <Setter TargetName="ActiveBar" Property="Visibility" Value="Visible"/>
+                                <Setter Property="Foreground" Value="{DynamicResource Text}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="AccentSwatch" TargetType="Button">
+            <Setter Property="Width" Value="28"/>
+            <Setter Property="Height" Value="28"/>
+            <Setter Property="Margin" Value="0,0,8,0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Outer" CornerRadius="6" BorderThickness="2" BorderBrush="{DynamicResource Border}" Padding="2" Background="Transparent">
+                            <Border x:Name="Inner" CornerRadius="4" Background="{TemplateBinding Background}">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Outer" Property="BorderBrush" Value="{DynamicResource Text}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="46"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="44"/>
+        </Grid.RowDefinitions>
+
+        <!-- HEADER BAR -->
+        <Border Grid.Row="0" Background="{DynamicResource CanvasDeep}" BorderBrush="{DynamicResource Border}" BorderThickness="0,0,0,1" Padding="14,0">
+            <Grid>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Background="{DynamicResource Accent}" CornerRadius="4" Padding="7,2.5" VerticalAlignment="Center">
+                        <TextBlock Text="RPF" Foreground="{DynamicResource AccentForeground}" FontSize="10" FontWeight="Bold"/>
+                    </Border>
+                    <TextBlock Text="Центр настроек" FontSize="14.5" FontWeight="SemiBold" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                    <Border x:Name="DirtyBadge" Background="{DynamicResource AccentSoft}" BorderBrush="{DynamicResource Accent}" BorderThickness="1"
+                            CornerRadius="4" Padding="7,2" Margin="12,0,0,0" Visibility="Collapsed" VerticalAlignment="Center">
+                        <TextBlock Text="Есть несохранённые изменения" Foreground="{DynamicResource AccentHover}" FontSize="10" FontWeight="SemiBold"/>
+                    </Border>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <TextBlock x:Name="SettingsPathHintText" Foreground="{DynamicResource Muted}" FontFamily="Consolas" FontSize="10" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                    <Border Background="{DynamicResource ControlFill}" BorderBrush="{DynamicResource Border}" BorderThickness="1" CornerRadius="4" Padding="7,2" VerticalAlignment="Center">
+                        <TextBlock Text="Ctrl + ," Foreground="{DynamicResource TextSecondary}" FontFamily="Consolas" FontSize="10"/>
+                    </Border>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- 3-PANE WORKSPACE -->
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="248"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="300"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- PANE 1: LEFT NAVIGATION RAIL -->
+            <Border Grid.Column="0" Background="{DynamicResource CanvasDeep}" BorderBrush="{DynamicResource Border}" BorderThickness="0,0,1,0">
+                <DockPanel>
+                    <Border DockPanel.Dock="Top" Padding="10,10,10,8">
+                        <Grid>
+                            <TextBox x:Name="SettingsSearchBox" Height="29" Padding="26,0,26,0" VerticalContentAlignment="Center"
+                                     TextChanged="SettingsSearchBox_TextChanged"/>
+                            <TextBlock Text="⌕" Foreground="{DynamicResource Muted}" FontSize="13" Margin="9,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                            <TextBlock x:Name="SearchPlaceholder" Text="Поиск настроек…" Foreground="{DynamicResource Dim}" FontSize="11.5"
+                                       Margin="28,0,24,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                            <Button x:Name="ClearSearchBtn" Style="{StaticResource ChromeButton}" Content="✕" FontSize="9.5"
+                                    Width="22" Height="25" HorizontalAlignment="Right" Margin="0,0,3,0" Visibility="Collapsed" Click="ClearSearchBtn_Click"/>
+                        </Grid>
+                    </Border>
+
+                    <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource Border}" BorderThickness="0,1,0,0" Padding="10,8">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="6"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Button Grid.Column="0" Style="{StaticResource OutlineButton}" Content="Папка JSON" FontSize="10.5" Padding="6,5" Click="OpenSettingsFolder_Click"/>
+                            <Button Grid.Column="2" Style="{StaticResource OutlineButton}" Content="Открыть лог" FontSize="10.5" Padding="6,5" Click="OpenLogFile_Click"/>
+                        </Grid>
+                    </Border>
+
+                    <ListBox x:Name="CategoryList" Background="Transparent" BorderThickness="0"
+                             ItemContainerStyle="{StaticResource NavRailItem}"
+                             SelectionChanged="CategoryList_SelectionChanged" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="22"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Path Grid.Column="0" Data="{Binding IconGeometry}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"
+                                          Width="14" Height="14" Stretch="Uniform" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                                    <StackPanel Grid.Column="1" Margin="6,0,0,0">
+                                        <TextBlock Text="{Binding Title}" FontSize="11.5" FontWeight="SemiBold"/>
+                                        <TextBlock Text="{Binding Subtitle}" FontSize="9.5" Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis"/>
+                                    </StackPanel>
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </DockPanel>
+            </Border>
+
+            <!-- PANE 2: CENTER SCROLLABLE SETTINGS CONTENT -->
+            <Grid Grid.Column="1" Background="{DynamicResource Canvas}">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+
+                <!-- Active Section Header -->
+                <Border Grid.Row="0" BorderBrush="{DynamicResource BorderSoft}" BorderThickness="0,0,0,1" Padding="20,11">
+                    <Grid>
+                        <StackPanel>
+                            <TextBlock x:Name="SectionTitleText" Text="Общие и проводник" FontSize="16.5" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="SectionSubtitleText" Text="Основные параметры запуска и поведения проводника" Foreground="{DynamicResource Muted}" FontSize="11" Margin="0,2,0,0"/>
+                        </StackPanel>
+                        <Button x:Name="ResetSectionButton" Style="{StaticResource OutlineButton}" Content="Сбросить раздел" FontSize="10.5"
+                                HorizontalAlignment="Right" VerticalAlignment="Center" Padding="10,4" Click="ResetSection_Click"/>
+                    </Grid>
+                </Border>
+
+                <ScrollViewer x:Name="ContentScrollViewer" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <Grid Margin="20,14,20,18">
+
+                        <!-- SEARCH RESULTS MODE -->
+                        <StackPanel x:Name="SearchResultsPanel" Visibility="Collapsed">
+                            <TextBlock x:Name="SearchSummaryText" Foreground="{DynamicResource Muted}" FontSize="11.5" Margin="0,0,0,10"/>
+                            <ItemsControl x:Name="SearchHitsList">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Style="{StaticResource SettingsCard}" Margin="0,0,0,8" Padding="14,10">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel>
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="12.5"/>
+                                                        <Border Background="{DynamicResource AccentSoft}" CornerRadius="4" Padding="6,1" Margin="8,0,0,0" VerticalAlignment="Center">
+                                                            <TextBlock Text="{Binding CategoryTitle}" Foreground="{DynamicResource AccentHover}" FontSize="9.5" FontWeight="SemiBold"/>
+                                                        </Border>
+                                                    </StackPanel>
+                                                    <TextBlock Text="{Binding Description}" Foreground="{DynamicResource Muted}" FontSize="10.5" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                                                </StackPanel>
+                                                <Button Grid.Column="1" Style="{StaticResource OutlineButton}" Content="Открыть →" Padding="10,4" FontSize="10.5"
+                                                        VerticalAlignment="Center" Tag="{Binding CategoryKey}" Click="JumpToCategory_Click"/>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+
+                        <!-- PAGE 0: GENERAL & EXPLORER -->
+                        <StackPanel x:Name="PageGeneral" Visibility="Visible">
+                            <Border Style="{StaticResource SettingsCard}">
+                                <StackPanel>
+                                    <TextBlock Text="Запуск и представление списка" Style="{StaticResource CardHeading}"/>
+                                    <CheckBox x:Name="EditModeBox" Content="Запускать приложение сразу в режиме редактирования (Edit Mode)" Margin="0,3" Checked="SettingControl_Changed" Unchecked="SettingControl_Changed"/>
+                                    <CheckBox x:Name="ThumbnailsBox" Content="Показывать сгенерированные миниатюры текстур .ytd в списке" Margin="0,6,0,3" Checked="SettingControl_Changed" Unchecked="SettingControl_Changed"/>
+                                    <CheckBox x:Name="GroupsBox" Content="Группировать файлы и папки по категориям типов" Margin="0,6,0,3" Checked="SettingControl_Changed" Unchecked="SettingControl_Changed"/>
+                                    <CheckBox x:Name="ShowInspectorBox" Content="Показывать правую панель деталей выбранного файла" Margin="0,6,0,3" Checked="SettingControl_Changed" Unchecked="SettingControl_Changed"/>
+                                    <CheckBox x:Name="HighlightActiveTreePathBox" Content="Подсвечивать и раскрывать активный путь в левом дереве папок" Margin="0,6,0,0" Checked="SettingControl_Changed" Unchecked="SettingControl_Changed"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource SettingsCard}">
+                                <StackPanel>
+                                    <TextBlock Text="Видимые колонки таблицы файлов" Style="{StaticResource CardHeading}"/>
+                                    <TextBlock Text="Колонка «Имя» отображается всегда; дополнительные колонки можно включать здесь или через ПКМ по заголовку." Style="{StaticResource RowHint}" Margin="0,0,0,10"/>
+                                    <UniformGrid Columns="3" Margin="0,2">
+                                        <CheckBox x:Name="ColTypeBox" Content="Тип" Margin="0,3" Checked="SettingControl_Changed" Unchecked="SettingControl_Changed"/>
+                                        <CheckBox x:Name="ColSizeBox" Content="Размер" Margin="0,3" Checked="SettingControl_Changed" Unchecked="SettingControl_Changed"/>
+                                        <CheckBox x:Name="ColPathBox" Content="Путь" Margin="0,3" Checked="SettingControl_Changed" Unchecked="SettingControl_Changed"/>
+                                        <CheckBox x:Name="ColExtBox" Content="Расширение" Margin="0,3" Checked="SettingControl_Changed" Unchecked="SettingControl_Changed"/>
+                                        <CheckBox x:Name="ColAttrBox" Content="Атрибуты" Margin="0,3" Checked="SettingControl_Changed" Unchecked="SettingControl_Changed"/>
+                                        <CheckBox x:Name="ColModifiedBox" Content="Дата изменения" Margin="0,3" Checked="SettingControl_Changed" Unchecked="SettingControl_Changed"/>
+                                    </UniformGrid>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource SettingsCard}">
+                                <StackPanel>
+                                    <TextBlock Text="Подтверждения и конфликты импорта" Style="{StaticResource CardHeading}"/>
+                                    <CheckBox x:Name="ConfirmDeleteBox" Content="Спрашивать подтверждение перед удалением файлов и папок" Margin="0,3" Checked="SettingControl_Changed" Unchecked="SettingControl_Changed"/>
+                                    <CheckBox x:Name="ConfirmNestedBox" Content="Предупреждать при изменении файлов внутри вложенных RPF-архивов" Margin="0,6,0,10" Checked="SettingControl_Changed" Unchecked="SettingControl_Changed"/>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="260"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                        <TextBlock Text="Конфликт имён при перетаскивании" Style="{StaticResource RowTitle}"/>
+                                        <ComboBox x:Name="ImportConflictBox" Grid.Column="1" Width="220" HorizontalAlignment="Left" SelectionChanged="SettingControl_Changed">
+                                            <ComboBoxItem Tag="replace" Content="Заменять существующие"/>
+                                            <ComboBoxItem Tag="skip" Content="Пропускать совпадающие"/>
+                                            <ComboBoxItem Tag="ask" Content="Спрашивать / прерывать"/>
+                                        </ComboBox>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- PAGE 1: APPEARANCE & THEME -->
+                        <StackPanel x:Name="PageAppearance" Visibility="Collapsed">
+                            <Border Style="{StaticResource SettingsCard}">
+                                <StackPanel>
+                                    <TextBlock Text="Тема оформления" Style="{StaticResource CardHeading}"/>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="240"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                        <StackPanel>
+                                            <TextBlock Text="Цветовая схема" Style="{StaticResource RowTitle}"/>
+                                            <TextBlock Text="Применяется ко всем окнам программы после сохранения" Style="{StaticResource RowHint}"/>
+                                        </StackPanel>
+                                        <ComboBox x:Name="ThemeBox" Grid.Column="1" Width="220" HorizontalAlignment="Left" VerticalAlignment="Center" SelectionChanged="ThemeBox_SelectionChanged">
+                                            <ComboBoxItem Tag="Dark" Content="Тёмная (Графит)"/>
+                                            <ComboBoxItem Tag="Light" Content="Светлая"/>
+                                            <ComboBoxItem Tag="System" Content="Как в Windows"/>
+                                        </ComboBox>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource SettingsCard}">
+                                <StackPanel>
+                                    <TextBlock Text="Акцентный цвет интерфейса" Style="{StaticResource CardHeading}"/>
+                                    <StackPanel Orientation="Horizontal" Margin="0,2,0,10">
+                                        <Button Style="{StaticResource AccentSwatch}" Background="#004DE2" Tag="#004DE2" ToolTip="Cobalt Blue · RGB(0, 77, 226)" Click="Swatch_Click"/>
+                                        <Button Style="{StaticResource AccentSwatch}" Background="#10B981" Tag="#10B981" ToolTip="Emerald · RGB(16, 185, 129)" Click="Swatch_Click"/>
+                                        <Button Style="{StaticResource AccentSwatch}" Background="#8B5CF6" Tag="#8B5CF6" ToolTip="Violet · RGB(139, 92, 246)" Click="Swatch_Click"/>
+                                        <Button Style="{StaticResource AccentSwatch}" Background="#F59E0B" Tag="#F59E0B" ToolTip="Amber Gold · RGB(245, 158, 11)" Click="Swatch_Click"/>
+                                        <Button Style="{StaticResource AccentSwatch}" Background="#F43F5E" Tag="#F43F5E" ToolTip="Crimson Rose · RGB(244, 63, 94)" Click="Swatch_Click"/>
+                                        <Button Style="{StaticResource AccentSwatch}" Background="#06B6D4" Tag="#06B6D4" ToolTip="Cyan · RGB(6, 182, 212)" Click="Swatch_Click"/>
+                                        <Button x:Name="CustomRgbSwatchButton" Style="{StaticResource AccentSwatch}" Background="#004DE2"
+                                                ToolTip="Выбрать произвольный цвет в палитре RGB" Click="OpenColorPicker_Click">
+                                            <TextBlock x:Name="CustomSwatchPlusText" Text="+" Foreground="#FFFFFF" FontWeight="Bold" FontSize="13"/>
+                                        </Button>
+                                        <Button Style="{StaticResource OutlineButton}" Content="Палитра RGB…" FontSize="10.5" Padding="10,0" Height="28"
+                                                VerticalAlignment="Center" Click="OpenColorPicker_Click"/>
+                                        <TextBlock x:Name="AccentRgbText" Text="RGB(0, 77, 226)" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource TextSecondary}"
+                                                   VerticalAlignment="Center" Margin="10,0,0,0"/>
+                                    </StackPanel>
+                                    <TextBlock Text="Нажми на цвет или открой полноценную палитру RGB для точного выбора оттенка. Цвет меняется на логотипе [RPF], выделении, кнопках и скроллбарах." Style="{StaticResource RowHint}"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource SettingsCard}">
+                                <StackPanel>
+                                    <TextBlock Text="Плотность списка и шрифт" Style="{StaticResource CardHeading}"/>
+                                    <Grid Margin="0,0,0,12">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="240"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                        <TextBlock Text="Плотность строк в проводнике" Style="{StaticResource RowTitle}"/>
+                                        <ComboBox x:Name="DensityBox" Grid.Column="1" Width="220" HorizontalAlignment="Left" SelectionChanged="SettingControl_Changed">
+                                            <ComboBoxItem Tag="Compact" Content="Компактная (22 px)"/>
+                                            <ComboBoxItem Tag="Standard" Content="Стандартная (26 px)"/>
+                                            <ComboBoxItem Tag="Comfortable" Content="Свободная (32 px)"/>
+                                        </ComboBox>
+                                    </Grid>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="240"/><ColumnDefinition Width="220"/><ColumnDefinition Width="60"/></Grid.ColumnDefinitions>
+                                        <TextBlock Text="Размер шрифта строк (pt)" Style="{StaticResource RowTitle}"/>
+                                        <Slider x:Name="FontSizeSlider" Grid.Column="1" Minimum="11" Maximum="15" TickFrequency="0.5" IsSnapToTickEnabled="True" VerticalAlignment="Center" ValueChanged="SettingSlider_ValueChanged"/>
+                                        <TextBlock x:Name="FontSizeValueText" Grid.Column="2" Text="12.5" FontFamily="Consolas" VerticalAlignment="Center" HorizontalAlignment="Right" Foreground="{DynamicResource TextSecondary}"/>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- PAGE 1B: ANIMATIONS & SMOOTHNESS -->
+                        <StackPanel x:Name="PageAnimations" Visibility="Collapsed">
+                            <Border Style="{StaticResource SettingsCard}">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,10">
+                                        <TextBlock Text="Плавные анимации интерфейса" Style="{StaticResource CardHeading}" Margin="0"/>
+                                        <Border HorizontalAlignment="Right" Background="{DynamicResource ControlFill}" BorderBrush="{DynamicResource Border}"
+                                                BorderThickness="1" CornerRadius="4" Padding="7,2" VerticalAlignment="Center">
+                                            <TextBlock Text="По умолчанию выкл." Foreground="{DynamicResource Muted}" FontSize="9.5" FontWeight="SemiBold"/>
+                                        </Border>
+                                    </Grid>
+                                    <CheckBox x:Name="AnimationsMasterBox" Content="Включить плавные анимации интерфейса" FontWeight="SemiBold"
+                                              Margin="0,2,0,10" Checked="AnimationSetting_Changed" Unchecked="AnimationSetting_Changed"/>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="240"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                        <StackPanel>
+                                            <TextBlock Text="Темп и длительность" Style="{StaticResource RowTitle}"/>
+                                            <TextBlock Text="Масштабирует скорость всех эффектов интерфейса" Style="{StaticResource RowHint}"/>
+                                        </StackPanel>
+                                        <ComboBox x:Name="AnimationSpeedBox" Grid.Column="1" Width="250" HorizontalAlignment="Left" VerticalAlignment="Center"
+                                                  SelectionChanged="AnimationSpeedBox_SelectionChanged">
+                                            <ComboBoxItem Tag="UltraFast" Content="Молниеносная (0.65× · ~90 мс)"/>
+                                            <ComboBoxItem Tag="Fast" Content="Быстрая и плавная (1.0× · ~150 мс)"/>
+                                            <ComboBoxItem Tag="Smooth" Content="Мягкая (1.45× · ~220 мс)"/>
+                                        </ComboBox>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <Border x:Name="AnimationSubOptionsPanel" Style="{StaticResource SettingsCard}">
+                                <StackPanel>
+                                    <TextBlock Text="Категории анимаций" Style="{StaticResource CardHeading}"/>
+                                    <CheckBox x:Name="AnimGroupsBox" Content="Раскрытие и сворачивание категорий файлов (RPF Archive и др.) — плавный слайд и поворот шеврона"
+                                              Margin="0,3" Checked="SettingControl_Changed" Unchecked="SettingControl_Changed"/>
+                                    <CheckBox x:Name="AnimNavigationBox" Content="Навигация, таблица файлов, вкладки корней и хлебные крошки"
+                                              Margin="0,6,0,3" Checked="SettingControl_Changed" Unchecked="SettingControl_Changed"/>
+                                    <CheckBox x:Name="AnimTreeBox" Content="Дерево архивов слева — плавное раскрытие узлов и стрелок"
+                                              Margin="0,6,0,3" Checked="SettingControl_Changed" Unchecked="SettingControl_Changed"/>
+                                    <CheckBox x:Name="AnimWindowsBox" Content="Появление окон, диалогов, оверлея прогресса и панели анимации 3D"
+                                              Margin="0,6,0,3" Checked="SettingControl_Changed" Unchecked="SettingControl_Changed"/>
+                                    <CheckBox x:Name="AnimMenusBox" Content="Контекстные меню, подменю, вкладки настроек и значки"
+                                              Margin="0,6,0,3" Checked="SettingControl_Changed" Unchecked="SettingControl_Changed"/>
+                                    <CheckBox x:Name="AnimMicroBox" Content="Микровзаимодействия: отклик кнопок на нажатие, смена и плавный зум текстуры"
+                                              Margin="0,6,0,0" Checked="SettingControl_Changed" Unchecked="SettingControl_Changed"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border x:Name="AnimDemoCard" Style="{StaticResource SettingsCard}">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,8">
+                                        <TextBlock Text="Интерактивный тест анимаций" Style="{StaticResource CardHeading}" Margin="0"/>
+                                        <Button Style="{StaticResource FlatActionButton}" Content="Проверить переход" HorizontalAlignment="Right"
+                                                Click="TestTransition_Click"/>
+                                    </Grid>
+                                    <TextBlock Text="Включи анимации сверху и нажми на заголовок «RPF Archive (3)», чтобы сразу проверить скорость сворачивания и раскрытия."
+                                               Style="{StaticResource RowHint}" Margin="0,0,0,10"/>
+                                    <Border Background="{DynamicResource CanvasDeep}" BorderBrush="{DynamicResource Border}" BorderThickness="1" CornerRadius="5" Padding="6">
+                                        <Expander x:Name="AnimDemoExpander" IsExpanded="True" local:UiAnimations.SmoothExpander="True">
+                                            <Expander.Style>
+                                                <Style TargetType="Expander">
+                                                    <Setter Property="Template">
+                                                        <Setter.Value>
+                                                            <ControlTemplate TargetType="Expander">
+                                                                <StackPanel>
+                                                                    <Border x:Name="DemoHeaderBar" Background="Transparent" Height="26" Padding="8,0,8,0"
+                                                                            Cursor="Hand" MouseLeftButtonDown="AnimDemoHeader_MouseLeftButtonDown">
+                                                                        <Grid>
+                                                                            <Grid.ColumnDefinitions>
+                                                                                <ColumnDefinition Width="Auto"/>
+                                                                                <ColumnDefinition Width="*"/>
+                                                                                <ColumnDefinition Width="Auto"/>
+                                                                            </Grid.ColumnDefinitions>
+                                                                            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                                                                <TextBlock Text="RPF Archive" Foreground="{DynamicResource GroupHeaderText}" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                                                                <TextBlock Text=" (3)" Foreground="{DynamicResource GroupHeaderText}" FontSize="10.5" FontWeight="Medium" Margin="2,0,0,0" VerticalAlignment="Center" Opacity="0.88"/>
+                                                                            </StackPanel>
+                                                                            <Border Grid.Column="1" Height="1" Background="{DynamicResource Border}" Margin="10,1,10,0" VerticalAlignment="Center"/>
+                                                                            <ToggleButton Grid.Column="2" IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}"
+                                                                                          Width="22" Height="20" Background="Transparent" BorderThickness="0" Cursor="Hand" Focusable="False">
+                                                                                <ToggleButton.Style>
+                                                                                    <Style TargetType="ToggleButton">
+                                                                                        <Setter Property="Template">
+                                                                                            <Setter.Value>
+                                                                                                <ControlTemplate TargetType="ToggleButton">
+                                                                                                    <Border x:Name="ChevPill" Background="Transparent" CornerRadius="4">
+                                                                                                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                                                                    </Border>
+                                                                                                    <ControlTemplate.Triggers>
+                                                                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                                                                            <Setter TargetName="ChevPill" Property="Background" Value="{DynamicResource ControlHover}"/>
+                                                                                                        </Trigger>
+                                                                                                    </ControlTemplate.Triggers>
+                                                                                                </ControlTemplate>
+                                                                                            </Setter.Value>
+                                                                                        </Setter>
+                                                                                    </Style>
+                                                                                </ToggleButton.Style>
+                                                                                <Path x:Name="ChevPath" Data="M 1,6 L 5,2 L 9,6" Stroke="{DynamicResource AccentHover}"
+                                                                                      StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                                                                      RenderTransformOrigin="0.5,0.5">
+                                                                                    <Path.RenderTransform>
+                                                                                        <RotateTransform x:Name="ChevRotate" Angle="0"/>
+                                                                                    </Path.RenderTransform>
+                                                                                </Path>
+                                                                            </ToggleButton>
+                                                                        </Grid>
+                                                                    </Border>
+                                                                    <Border x:Name="ExpandHost" ClipToBounds="True">
+                                                                        <Border.RenderTransform>
+                                                                            <TranslateTransform x:Name="ExpandTranslate" Y="0"/>
+                                                                        </Border.RenderTransform>
+                                                                        <ContentPresenter x:Name="ExpandSite" Content="{TemplateBinding Content}"/>
+                                                                    </Border>
+                                                                </StackPanel>
+                                                                <ControlTemplate.Triggers>
+                                                                    <Trigger SourceName="DemoHeaderBar" Property="IsMouseOver" Value="True">
+                                                                        <Setter TargetName="DemoHeaderBar" Property="Background" Value="{DynamicResource GroupHeaderHover}"/>
+                                                                    </Trigger>
+                                                                </ControlTemplate.Triggers>
+                                                            </ControlTemplate>
+                                                        </Setter.Value>
+                                                    </Setter>
+                                                </Style>
+                                            </Expander.Style>
+                                            <StackPanel Margin="8,2,8,4">
+                                                <Grid Margin="0,3">
+                                                    <TextBlock Text="update.rpf" FontSize="11"/>
+                                                    <TextBlock Text="684 MB" Foreground="{DynamicResource Muted}" FontSize="10.5" HorizontalAlignment="Right"/>
+                                                </Grid>
+                                                <Grid Margin="0,3">
+                                                    <TextBlock Text="x64e.rpf" FontSize="11"/>
+                                                    <TextBlock Text="2.01 GB" Foreground="{DynamicResource Muted}" FontSize="10.5" HorizontalAlignment="Right"/>
+                                                </Grid>
+                                                <Grid Margin="0,3">
+                                                    <TextBlock Text="dlc.rpf" FontSize="11"/>
+                                                    <TextBlock Text="142 MB" Foreground="{DynamicResource Muted}" FontSize="10.5" HorizontalAlignment="Right"/>
+                                                </Grid>
+                                            </StackPanel>
+                                        </Expander>
+                                    </Border>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- PAGE 2: EDITABLE PRESETS MANAGER -->
+                        <StackPanel x:Name="PagePresets" Visibility="Collapsed">
+                            <Border Style="{StaticResource SettingsCard}">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,8">
+                                        <TextBlock Text="Сохранённые пресеты конфигурации" Style="{StaticResource CardHeading}" Margin="0"/>
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                            <Button Style="{StaticResource OutlineButton}" Content="＋ Новый из текущих" FontSize="10.5" Padding="9,4" Click="AddPresetFromCurrent_Click"/>
+                                            <Button Style="{StaticResource OutlineButton}" Content="Сбросить стандартные" FontSize="10.5" Padding="9,4" Margin="6,0,0,0" Click="RestoreDefaultPresets_Click"/>
+                                        </StackPanel>
+                                    </Grid>
+                                    <TextBlock Text="Каждый пресет можно загрузить в форму настроек, переименовать, изменить описание или перезаписать текущими параметрами." Style="{StaticResource RowHint}" Margin="0,0,0,10"/>
+
+                                    <ListBox x:Name="PresetsList" MaxHeight="200" Background="{DynamicResource CanvasDeep}" BorderBrush="{DynamicResource Border}" BorderThickness="1"
+                                             SelectionChanged="PresetsList_SelectionChanged" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                        <ListBox.ItemTemplate>
+                                            <DataTemplate>
+                                                <Grid Margin="4,3">
+                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                                    <Border Width="10" Height="10" CornerRadius="5" Background="{Binding AccentBrush}" VerticalAlignment="Top" Margin="2,4,9,0"/>
+                                                    <StackPanel Grid.Column="1">
+                                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="12"/>
+                                                        <TextBlock Text="{Binding Description}" Foreground="{DynamicResource Muted}" FontSize="10.5" TextTrimming="CharacterEllipsis"/>
+                                                    </StackPanel>
+                                                </Grid>
+                                            </DataTemplate>
+                                        </ListBox.ItemTemplate>
+                                    </ListBox>
+                                </StackPanel>
+                            </Border>
+
+                            <Border x:Name="PresetEditorCard" Style="{StaticResource SettingsCard}">
+                                <StackPanel>
+                                    <TextBlock Text="Детали и редактирование пресета" Style="{StaticResource CardHeading}"/>
+                                    <TextBlock Text="Название профиля" Style="{StaticResource RowHint}" Margin="0,0,0,4"/>
+                                    <TextBox x:Name="PresetNameBox" Height="29" Padding="8,0" VerticalContentAlignment="Center" Margin="0,0,0,10"/>
+
+                                    <TextBlock Text="Подробное описание (что меняет пресет)" Style="{StaticResource RowHint}" Margin="0,0,0,4"/>
+                                    <TextBox x:Name="PresetDescBox" Height="56" Padding="8,6" TextWrapping="Wrap" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" Margin="0,0,0,10"/>
+
+                                    <Border Background="{DynamicResource CanvasDeep}" BorderBrush="{DynamicResource Border}" BorderThickness="1" CornerRadius="5" Padding="10,8" Margin="0,0,0,12">
+                                        <StackPanel>
+                                            <TextBlock Text="ПАРАМЕТРЫ ПРЕСЕТА" Foreground="{DynamicResource Muted}" FontSize="9.5" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                                            <TextBlock x:Name="PresetSummaryDetailsText" Foreground="{DynamicResource TextSecondary}" FontSize="11" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <StackPanel Orientation="Horizontal">
+                                        <Button Style="{StaticResource FlatPrimaryButton}" Content="Загрузить пресет в настройки" Click="ApplySelectedPreset_Click"/>
+                                        <Button Style="{StaticResource FlatActionButton}" Content="Перезаписать текущими настройками" Margin="8,0,0,0" Click="UpdateSelectedPreset_Click"/>
+                                        <Button Style="{StaticResource FlatActionButton}" Content="Удалить" Margin="8,0,0,0" Click="DeleteSelectedPreset_Click"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- PAGE 3: 3D MODEL VIEWER -->
+                        <StackPanel x:Name="PageModelViewer" Visibility="Collapsed">
+                            <Border Style="{StaticResource SettingsCard}">
+                                <StackPanel>
+                                    <TextBlock Text="Состояние сцены при открытии" Style="{StaticResource CardHeading}"/>
+                                    <UniformGrid Columns="2" Margin="0,2">
+                                        <CheckBox x:Name="ModelGridBox" Content="Показывать глобальную сетку (Y = 0)" Margin="0,4" Checked="SettingControl_Changed" Unchecked="SettingControl_Changed"/>
+                                        <CheckBox x:Name="ModelSkeletonBox" Content="Включать 3D скелет (кости)" Margin="0,4" Checked="SettingControl_Changed" Unchecked="SettingControl_Changed"/>
+                                        <CheckBox x:Name="ModelBoundsBox" Content="Показывать габариты (Bounds)" Margin="0,4" Checked="SettingControl_Changed" Unchecked="SettingControl_Changed"/>
+                                        <CheckBox x:Name="ModelWireframeBox" Content="Режим каркаса (Wireframe)" Margin="0,4" Checked="SettingControl_Changed" Unchecked="SettingControl_Changed"/>
+                                    </UniformGrid>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource SettingsCard}">
+                                <StackPanel>
+                                    <TextBlock Text="Студийный свет и фон" Style="{StaticResource CardHeading}"/>
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="240"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                        <TextBlock Text="Пресет освещения" Style="{StaticResource RowTitle}"/>
+                                        <ComboBox x:Name="ModelLightingBox" Grid.Column="1" Width="220" HorizontalAlignment="Left" SelectionChanged="SettingControl_Changed">
+                                            <ComboBoxItem Tag="Studio" Content="Студийный (Soft Rim)"/>
+                                            <ComboBoxItem Tag="InGame" Content="Игровой (Daylight)"/>
+                                        </ComboBox>
+                                    </Grid>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="240"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                        <TextBlock Text="Фон 3D вьюпорта" Style="{StaticResource RowTitle}"/>
+                                        <ComboBox x:Name="ModelBackdropBox" Grid.Column="1" Width="220" HorizontalAlignment="Left" SelectionChanged="SettingControl_Changed">
+                                            <ComboBoxItem Tag="graphite" Content="Тёмный графит"/>
+                                            <ComboBoxItem Tag="light" Content="Светлая студия"/>
+                                            <ComboBoxItem Tag="transparent" Content="Прозрачная шашка"/>
+                                        </ComboBox>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource SettingsCard}">
+                                <StackPanel>
+                                    <TextBlock Text="Управление камерой (как в Blender)" Style="{StaticResource CardHeading}"/>
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="240"/><ColumnDefinition Width="220"/><ColumnDefinition Width="60"/></Grid.ColumnDefinitions>
+                                        <TextBlock Text="Чувствительность вращения" Style="{StaticResource RowTitle}"/>
+                                        <Slider x:Name="ModelSensitivitySlider" Grid.Column="1" Minimum="0.4" Maximum="2.5" TickFrequency="0.05" IsSnapToTickEnabled="True" VerticalAlignment="Center" ValueChanged="SettingSlider_ValueChanged"/>
+                                        <TextBlock x:Name="ModelSensitivityText" Grid.Column="2" Text="1.00×" FontFamily="Consolas" VerticalAlignment="Center" HorizontalAlignment="Right" Foreground="{DynamicResource TextSecondary}"/>
+                                    </Grid>
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="240"/><ColumnDefinition Width="220"/><ColumnDefinition Width="60"/></Grid.ColumnDefinitions>
+                                        <TextBlock Text="Скорость масштаба колёсиком" Style="{StaticResource RowTitle}"/>
+                                        <Slider x:Name="ModelZoomSlider" Grid.Column="1" Minimum="0.5" Maximum="2.0" TickFrequency="0.05" IsSnapToTickEnabled="True" VerticalAlignment="Center" ValueChanged="SettingSlider_ValueChanged"/>
+                                        <TextBlock x:Name="ModelZoomText" Grid.Column="2" Text="1.00×" FontFamily="Consolas" VerticalAlignment="Center" HorizontalAlignment="Right" Foreground="{DynamicResource TextSecondary}"/>
+                                    </Grid>
+                                    <CheckBox x:Name="ModelInvertYBox" Content="Инвертировать вертикальное вращение (ось Y)" Margin="0,2" Checked="SettingControl_Changed" Unchecked="SettingControl_Changed"/>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- PAGE 4: TEXTURE VIEWER & DDS -->
+                        <StackPanel x:Name="PageTextureViewer" Visibility="Collapsed">
+                            <Border Style="{StaticResource SettingsCard}">
+                                <StackPanel>
+                                    <TextBlock Text="Кодирование PNG/JPG → DDS (Rust texenc)" Style="{StaticResource CardHeading}"/>
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="250"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                        <TextBlock Text="Формат при импорте/замене PNG" Style="{StaticResource RowTitle}"/>
+                                        <ComboBox x:Name="TexFormatBox" Grid.Column="1" Width="230" HorizontalAlignment="Left" SelectionChanged="SettingControl_Changed">
+                                            <ComboBoxItem Tag="Preserve" Content="Сохранять формат заменяемой"/>
+                                            <ComboBoxItem Tag="DXT1" Content="DXT1 (без полупрозрачности)"/>
+                                            <ComboBoxItem Tag="DXT3" Content="DXT3 (резкая альфа)"/>
+                                            <ComboBoxItem Tag="DXT5" Content="DXT5 (плавная альфа)"/>
+                                            <ComboBoxItem Tag="BC7" Content="BC7 (макс. качество, режим 5/6)"/>
+                                            <ComboBoxItem Tag="A8R8G8B8" Content="A8R8G8B8 (без сжатия)"/>
+                                        </ComboBox>
+                                    </Grid>
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="250"/><ColumnDefinition Width="220"/><ColumnDefinition Width="60"/></Grid.ColumnDefinitions>
+                                        <TextBlock Text="Максимум mip-уровней" Style="{StaticResource RowTitle}"/>
+                                        <Slider x:Name="TexMipsSlider" Grid.Column="1" Minimum="1" Maximum="12" TickFrequency="1" IsSnapToTickEnabled="True" VerticalAlignment="Center" ValueChanged="SettingSlider_ValueChanged"/>
+                                        <TextBlock x:Name="TexMipsText" Grid.Column="2" Text="9" FontFamily="Consolas" VerticalAlignment="Center" HorizontalAlignment="Right" Foreground="{DynamicResource TextSecondary}"/>
+                                    </Grid>
+                                    <CheckBox x:Name="TexPotBox" Content="Автоматически подгонять размер до степени двойки (POT)" Margin="0,2" Checked="SettingControl_Changed" Unchecked="SettingControl_Changed"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource SettingsCard}">
+                                <StackPanel>
+                                    <TextBlock Text="Просмотр и экспорт текстур" Style="{StaticResource CardHeading}"/>
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="250"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                        <TextBlock Text="Предпочитаемый формат экспорта" Style="{StaticResource RowTitle}"/>
+                                        <ComboBox x:Name="TexExportBox" Grid.Column="1" Width="200" HorizontalAlignment="Left" SelectionChanged="SettingControl_Changed">
+                                            <ComboBoxItem Tag="PNG" Content="PNG (изображение)"/>
+                                            <ComboBoxItem Tag="DDS" Content="DDS (оригинал с мипами)"/>
+                                        </ComboBox>
+                                    </Grid>
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="250"/><ColumnDefinition Width="220"/><ColumnDefinition Width="60"/></Grid.ColumnDefinitions>
+                                        <TextBlock Text="Шаг зума (Ctrl + колесо)" Style="{StaticResource RowTitle}"/>
+                                        <Slider x:Name="TexZoomStepSlider" Grid.Column="1" Minimum="1.05" Maximum="1.40" TickFrequency="0.05" IsSnapToTickEnabled="True" VerticalAlignment="Center" ValueChanged="SettingSlider_ValueChanged"/>
+                                        <TextBlock x:Name="TexZoomStepText" Grid.Column="2" Text="1.15×" FontFamily="Consolas" VerticalAlignment="Center" HorizontalAlignment="Right" Foreground="{DynamicResource TextSecondary}"/>
+                                    </Grid>
+                                    <CheckBox x:Name="TexCheckerBox" Content="Показывать прозрачный шашечный фон под текстурой" Margin="0,2" Checked="SettingControl_Changed" Unchecked="SettingControl_Changed"/>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- PAGE 5: RUST ENGINE & PERFORMANCE -->
+                        <StackPanel x:Name="PageRust" Visibility="Collapsed">
+                            <Border Style="{StaticResource SettingsCard}">
+                                <StackPanel>
+                                    <TextBlock Text="Нативное ядро rpf_native.dll" Style="{StaticResource CardHeading}"/>
+                                    <CheckBox x:Name="RustMasterBox" Content="Использовать нативный Rust-движок (общее включение)" FontWeight="SemiBold" Margin="0,2,0,10" Checked="SettingControl_Changed" Unchecked="SettingControl_Changed"/>
+                                    <Border Background="{DynamicResource CanvasDeep}" CornerRadius="4" Padding="10,8" Margin="0,0,0,10">
+                                        <StackPanel>
+                                            <CheckBox x:Name="RustWriteBox" Content="Запись, замена и дефрагментация RPF7 в памяти (включая вложенные OPEN RPF) — ~10–20×" Margin="0,4" Checked="SettingControl_Changed" Unchecked="SettingControl_Changed"/>
+                                            <CheckBox x:Name="RustTextureBox" Content="Декодирование и сжатие текстур (DXT1 / DXT3 / DXT5 / BC4 / BC5 / BC7) — ~7–33×" Margin="0,4" Checked="SettingControl_Changed" Unchecked="SettingControl_Changed"/>
+                                            <CheckBox x:Name="RustMeshBox" Content="Расчёт 3D нормалей и упаковка вершин YDD/YDR — ~18×" Margin="0,4" Checked="SettingControl_Changed" Unchecked="SettingControl_Changed"/>
+                                            <CheckBox x:Name="RustSearchBox" Content="Бинарный AVX2 SIMD-поиск по файлам — ~2×" Margin="0,4" Checked="SettingControl_Changed" Unchecked="SettingControl_Changed"/>
+                                        </StackPanel>
+                                    </Border>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="250"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                        <TextBlock Text="Профиль нагрузки на ПК" Style="{StaticResource RowTitle}"/>
+                                        <ComboBox x:Name="RustProfileBox" Grid.Column="1" Width="220" HorizontalAlignment="Left" SelectionChanged="SettingControl_Changed">
+                                            <ComboBoxItem Tag="Eco" Content="Тихий (меньше потоков, без MSAA в 3D)"/>
+                                            <ComboBoxItem Tag="Balanced" Content="Сбалансированный (до 4 потоков)"/>
+                                            <ComboBoxItem Tag="Max" Content="Максимальное ускорение"/>
+                                        </ComboBox>
+                                    </Grid>
+                                    <TextBlock Text="Архивы с шифрованием NG/AES или смешанные многоархивные транзакции автоматически передаются безопасному rpfcli.exe." Style="{StaticResource RowHint}" Margin="0,10,0,0"/>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- PAGE 6: GTA V PATHS & TOOLS -->
+                        <StackPanel x:Name="PagePaths" Visibility="Collapsed">
+                            <Border Style="{StaticResource SettingsCard}">
+                                <StackPanel>
+                                    <TextBlock Text="Установка Grand Theft Auto V" Style="{StaticResource CardHeading}"/>
+                                    <TextBlock Text="Папка GTA V (для ключей дешифровки NG/AES и запуска ресурсов)" Style="{StaticResource RowHint}" Margin="0,0,0,6"/>
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                        <TextBox x:Name="GtaPathBox" Height="30" Padding="8,0" VerticalContentAlignment="Center" TextChanged="SettingControl_Changed"/>
+                                        <Button Grid.Column="1" Style="{StaticResource OutlineButton}" Content="Обзор…" Margin="8,0,0,0" Padding="10,4" Click="BrowseGtaPath_Click"/>
+                                        <Button Grid.Column="2" Style="{StaticResource OutlineButton}" Content="Автопоиск" Margin="6,0,0,0" Padding="10,4" Click="AutoDetectGta_Click"/>
+                                    </Grid>
+                                    <CheckBox x:Name="GtaGen9Box" Content="Использовать профиль GTA V Enhanced (Gen9 / GTA5_Enhanced.exe)" Margin="0,2" Checked="SettingControl_Changed" Unchecked="SettingControl_Changed"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource SettingsCard}">
+                                <StackPanel>
+                                    <TextBlock Text="Дополнительные рабочие каталоги" Style="{StaticResource CardHeading}"/>
+                                    <TextBlock Text="Папка mods (для команды «Копировать в mods»)" Style="{StaticResource RowHint}" Margin="0,0,0,5"/>
+                                    <Grid Margin="0,0,0,12">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                        <TextBox x:Name="ModsPathBox" Height="30" Padding="8,0" VerticalContentAlignment="Center" TextChanged="SettingControl_Changed"/>
+                                        <Button Grid.Column="1" Style="{StaticResource OutlineButton}" Content="Обзор…" Margin="8,0,0,0" Padding="10,4" Click="BrowseModsPath_Click"/>
+                                    </Grid>
+                                    <TextBlock Text="Папка вывода Texture Lab по умолчанию" Style="{StaticResource RowHint}" Margin="0,0,0,5"/>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                        <TextBox x:Name="TextureLabOutBox" Height="30" Padding="8,0" VerticalContentAlignment="Center" TextChanged="SettingControl_Changed"/>
+                                        <Button Grid.Column="1" Style="{StaticResource OutlineButton}" Content="Обзор…" Margin="8,0,0,0" Padding="10,4" Click="BrowseTextureLabOut_Click"/>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- PAGE 7: SEARCH & EXCLUSIONS -->
+                        <StackPanel x:Name="PageSearch" Visibility="Collapsed">
+                            <Border Style="{StaticResource SettingsCard}">
+                                <StackPanel>
+                                    <TextBlock Text="Параметры поиска" Style="{StaticResource CardHeading}"/>
+                                    <CheckBox x:Name="SearchAllRootsBox" Content="Искать сразу по всем открытым корням при глобальном поиске" Margin="0,2,0,8" Checked="SettingControl_Changed" Unchecked="SettingControl_Changed"/>
+                                    <CheckBox x:Name="BinSearchReverseBox" Content="Искать также обратный порядок байтов (Reverse endianness) в Binary Search" Margin="0,2,0,10" Checked="SettingControl_Changed" Unchecked="SettingControl_Changed"/>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="260"/><ColumnDefinition Width="120"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                        <TextBlock Text="Лимит совпадений Binary Search" Style="{StaticResource RowTitle}"/>
+                                        <TextBox x:Name="BinSearchLimitBox" Grid.Column="1" Height="28" Padding="8,0" VerticalContentAlignment="Center" TextChanged="SettingControl_Changed"/>
+                                        <TextBlock Grid.Column="2" Text="от 100 до 100 000" Style="{StaticResource RowHint}" Margin="10,0" VerticalAlignment="Center"/>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource SettingsCard}">
+                                <StackPanel>
+                                    <TextBlock Text="Исключённые пути и шаблоны при рекурсивном поиске" Style="{StaticResource CardHeading}"/>
+                                    <Grid Margin="0,0,0,8">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                        <TextBox x:Name="NewExcludeBox" Height="28" Padding="8,0" VerticalContentAlignment="Center"/>
+                                        <Button Grid.Column="1" Style="{StaticResource OutlineButton}" Content="＋ Добавить" Margin="8,0,0,0" Padding="10,4" Click="AddExclude_Click"/>
+                                        <Button Grid.Column="2" Style="{StaticResource OutlineButton}" Content="Удалить" Margin="6,0,0,0" Padding="10,4" Click="RemoveExclude_Click"/>
+                                    </Grid>
+                                    <ListBox x:Name="ExcludesList" Height="130" Background="{DynamicResource CanvasDeep}" BorderBrush="{DynamicResource Border}" BorderThickness="1"/>
+                                    <Button Style="{StaticResource OutlineButton}" Content="Очистить историю поисковых запросов" HorizontalAlignment="Left" Margin="0,10,0,0" Padding="10,5" Click="ClearSearchHistory_Click"/>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- PAGE 8: CACHE, LOGS & BACKUP -->
+                        <StackPanel x:Name="PageCache" Visibility="Collapsed">
+                            <Border Style="{StaticResource SettingsCard}">
+                                <StackPanel>
+                                    <TextBlock Text="Временный кэш превью и распакованных файлов" Style="{StaticResource CardHeading}"/>
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="260"/><ColumnDefinition Width="120"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                        <TextBlock Text="Максимальный размер (МБ)" Style="{StaticResource RowTitle}"/>
+                                        <TextBox x:Name="CacheLimitBox" Grid.Column="1" Height="28" Padding="8,0" VerticalContentAlignment="Center" TextChanged="SettingControl_Changed"/>
+                                        <TextBlock Grid.Column="2" Text="от 64 до 65 536" Style="{StaticResource RowHint}" Margin="10,0" VerticalAlignment="Center"/>
+                                    </Grid>
+                                    <Grid Margin="0,0,0,12">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="260"/><ColumnDefinition Width="120"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                        <TextBlock Text="Срок хранения неиспользуемого (дни)" Style="{StaticResource RowTitle}"/>
+                                        <TextBox x:Name="CacheAgeBox" Grid.Column="1" Height="28" Padding="8,0" VerticalContentAlignment="Center" TextChanged="SettingControl_Changed"/>
+                                        <TextBlock Grid.Column="2" Text="от 1 до 365" Style="{StaticResource RowHint}" Margin="10,0" VerticalAlignment="Center"/>
+                                    </Grid>
+                                    <TextBlock x:Name="CacheStatusText" Foreground="{DynamicResource TextSecondary}" FontSize="11.5" Margin="0,0,0,10" TextWrapping="Wrap"/>
+                                    <StackPanel Orientation="Horizontal">
+                                        <Button Content="Очистить кэш сейчас" Style="{StaticResource OutlineButton}" Padding="10,5" Click="ClearCache_Click"/>
+                                        <Button Content="Открыть папку кэша" Style="{StaticResource OutlineButton}" Padding="10,5" Margin="8,0,0,0" Click="OpenCacheFolder_Click"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource SettingsCard}">
+                                <StackPanel>
+                                    <TextBlock Text="Диагностика и журнал ошибок" Style="{StaticResource CardHeading}"/>
+                                    <CheckBox x:Name="EnableDebugConsoleBox" Content="Включить Debug консоль в меню «Инструменты» и подробный журнал" Margin="0,0,0,4" Checked="SettingControl_Changed" Unchecked="SettingControl_Changed"/>
+                                    <TextBlock Text="По умолчанию отключено: в .log записываются только ошибки в %TEMP%\RpfExplorerWpf\logs." Style="{StaticResource RowHint}" Margin="22,0,0,10"/>
+                                    <StackPanel Orientation="Horizontal">
+                                        <Button Content="Открыть папку профиля" Style="{StaticResource OutlineButton}" Padding="10,5" Click="OpenSettingsFolder_Click"/>
+                                        <Button Content="Открыть лог ошибок…" Style="{StaticResource OutlineButton}" Padding="10,5" Margin="8,0,0,0" Click="OpenLogFile_Click"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource SettingsCard}">
+                                <StackPanel>
+                                    <TextBlock Text="Профиль конфигурации и полный сброс" Style="{StaticResource CardHeading}"/>
+                                    <TextBlock Text="Экспорт/импорт настроек, цветов, пресетов и клавиш в JSON или возврат всех параметров к заводским." Style="{StaticResource RowHint}" Margin="0,0,0,10"/>
+                                    <StackPanel Orientation="Horizontal">
+                                        <Button Content="Экспорт JSON…" Style="{StaticResource OutlineButton}" Padding="11,5" Click="ExportSettings_Click"/>
+                                        <Button Content="Импорт JSON…" Style="{StaticResource OutlineButton}" Padding="11,5" Margin="8,0,0,0" Click="ImportSettings_Click"/>
+                                        <Button Content="Сбросить все настройки" Style="{StaticResource OutlineButton}" Padding="11,5" Margin="8,0,0,0" Click="ResetAll_Click"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- PAGE 9: KEY BINDINGS -->
+                        <StackPanel x:Name="PageKeyBindings" Visibility="Collapsed">
+                            <Border Style="{StaticResource SettingsCard}" Padding="12">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                        <TextBox x:Name="BindingsFilterBox" Height="28" Padding="8,0" VerticalContentAlignment="Center" TextChanged="BindingsFilterBox_TextChanged"/>
+                                        <Button Grid.Column="1" x:Name="CaptureButton" Content="Назначить клавишу" Style="{StaticResource OutlineButton}" IsEnabled="False" Click="Capture_Click" Margin="8,0,0,0" Padding="10,4"/>
+                                        <Button Grid.Column="2" Content="Сбросить все клавиши" Style="{StaticResource OutlineButton}" Click="ResetBindings_Click" Margin="8,0,0,0" Padding="10,4"/>
+                                    </Grid>
+                                    <ListView x:Name="BindingsList" Height="420" SelectedValuePath="Command" SelectionChanged="BindingsList_SelectionChanged">
+                                        <ListView.View>
+                                            <GridView>
+                                                <GridViewColumn Header="Команда" DisplayMemberBinding="{Binding DisplayName}" Width="330"/>
+                                                <GridViewColumn Header="Сочетание" DisplayMemberBinding="{Binding Gesture}" Width="190"/>
+                                            </GridView>
+                                        </ListView.View>
+                                    </ListView>
+                                    <TextBlock x:Name="BindingStatusText" Margin="0,8,0,0" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                    </Grid>
+                </ScrollViewer>
+            </Grid>
+
+            <!-- PANE 3: RIGHT INSPECTOR (LIVE PREVIEW, PRESETS BUTTON, DIAGNOSTICS) -->
+            <Border Grid.Column="2" Background="{DynamicResource CanvasDeep}" BorderBrush="{DynamicResource Border}" BorderThickness="1,0,0,0">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel Margin="12,12,12,16">
+                        <TextBlock Text="ЖИВОЕ ПРЕВЬЮ" Style="{StaticResource FluentSectionLabel}" Margin="2,0,0,8"/>
+
+                        <!-- Mini Preview Shell -->
+                        <Border x:Name="PreviewCanvas" Background="{DynamicResource Canvas}" BorderBrush="{DynamicResource Border}" BorderThickness="1" CornerRadius="6" Padding="10" Margin="0,0,0,10">
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                    <Border x:Name="PreviewLogoBadge" Background="{DynamicResource Accent}" CornerRadius="3" Padding="5,1.5">
+                                        <TextBlock x:Name="PreviewLogoText" Text="RPF" FontSize="9" FontWeight="Bold" Foreground="#FFFFFF"/>
+                                    </Border>
+                                    <TextBlock x:Name="PreviewAppName" Text="Explorer" FontSize="11" FontWeight="SemiBold" Margin="6,0,0,0" VerticalAlignment="Center"/>
+                                    <Border x:Name="PreviewModePill" Background="{DynamicResource AccentSoft}" CornerRadius="3" Padding="5,1" Margin="8,0,0,0" VerticalAlignment="Center">
+                                        <TextBlock x:Name="PreviewModeText" Text="EDIT" FontSize="8.5" FontWeight="Bold" Foreground="{DynamicResource AccentHover}"/>
+                                    </Border>
+                                </StackPanel>
+
+                                <TextBlock x:Name="PreviewGroupTitle" Text="Файлы (2)" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource GroupHeaderText}" Margin="0,2,0,4"/>
+
+                                <Border x:Name="PreviewRow1" Background="{DynamicResource AccentSelection}" CornerRadius="4" Padding="6,4" Margin="0,0,0,2">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                        <Border x:Name="PreviewThumbBadge" Width="16" Height="16" Background="{DynamicResource Accent}" CornerRadius="2" Margin="0,0,6,0" VerticalAlignment="Center">
+                                            <TextBlock Text="TX" FontSize="7.5" Foreground="#FFFFFF" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        </Border>
+                                        <TextBlock x:Name="PreviewRow1Text" Grid.Column="1" Text="mp_m_freemode.ytd" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock x:Name="PreviewRow1Size" Grid.Column="2" Text="4.2 MB" FontSize="10" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Margin="6,0,0,0"/>
+                                    </Grid>
+                                </Border>
+
+                                <Border x:Name="PreviewRow2" Background="Transparent" CornerRadius="4" Padding="6,4">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                        <TextBlock x:Name="PreviewRow2Text" Text="jbib_diff_001_a.ydd" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Grid.Column="1" Text="812 KB" FontSize="10" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Margin="6,0,0,0"/>
+                                    </Grid>
+                                </Border>
+                                <Border BorderBrush="{DynamicResource Border}" BorderThickness="0,1,0,0" Margin="0,7,0,0" Padding="2,5,2,0">
+                                    <TextBlock x:Name="PreviewAnimStatusText" Text="Анимации: Выкл" FontSize="9.5" Foreground="{DynamicResource Muted}"/>
+                                </Border>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Single Presets Entry Button -->
+                        <Button Style="{StaticResource OutlineButton}" Content="Пресеты и профили…" FontSize="11" Padding="10,6" Margin="0,0,0,14"
+                                Click="OpenPresetsPage_Click"/>
+
+                        <!-- System Diagnostics -->
+                        <TextBlock Text="ДИАГНОСТИКА СИСТЕМЫ" Style="{StaticResource FluentSectionLabel}" Margin="2,0,0,8"/>
+                        <Border Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Border}" BorderThickness="1" CornerRadius="6" Padding="12,10">
+                            <StackPanel>
+                                <Grid Margin="0,0,0,5">
+                                    <TextBlock Text="Rust (rpf_native)" Foreground="{DynamicResource Muted}" FontSize="11"/>
+                                    <TextBlock x:Name="DiagRustText" HorizontalAlignment="Right" FontWeight="SemiBold" FontSize="11"/>
+                                </Grid>
+                                <Grid Margin="0,0,0,5">
+                                    <TextBlock Text="CPU / Потоки Rust" Foreground="{DynamicResource Muted}" FontSize="11"/>
+                                    <TextBlock x:Name="DiagCpuText" HorizontalAlignment="Right" FontSize="11"/>
+                                </Grid>
+                                <Grid Margin="0,0,0,5">
+                                    <TextBlock Text="Память процесса" Foreground="{DynamicResource Muted}" FontSize="11"/>
+                                    <TextBlock x:Name="DiagRamText" HorizontalAlignment="Right" FontSize="11"/>
+                                </Grid>
+                                <Grid Margin="0,0,0,5">
+                                    <TextBlock Text="Утилиты (CLI / Fix)" Foreground="{DynamicResource Muted}" FontSize="11"/>
+                                    <TextBlock x:Name="DiagToolsText" HorizontalAlignment="Right" FontSize="11"/>
+                                </Grid>
+                                <Grid Margin="0,0,0,5">
+                                    <TextBlock Text="Папка GTA V" Foreground="{DynamicResource Muted}" FontSize="11"/>
+                                    <TextBlock x:Name="DiagGtaText" HorizontalAlignment="Right" FontSize="11"/>
+                                </Grid>
+                                <Grid>
+                                    <TextBlock Text="Размер кэша" Foreground="{DynamicResource Muted}" FontSize="11"/>
+                                    <TextBlock x:Name="DiagCacheText" Text="подсчёт…" HorizontalAlignment="Right" FontSize="11"/>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+        </Grid>
+
+        <!-- BOTTOM ACTION BAR (FLAT 2 BUTTONS) -->
+        <Border Grid.Row="2" Background="{DynamicResource CanvasDeep}" BorderBrush="{DynamicResource Border}" BorderThickness="0,1,0,0" Padding="14,0">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="StatusText" VerticalAlignment="Center" Foreground="{DynamicResource Muted}" FontSize="11" TextTrimming="CharacterEllipsis"/>
+                <Button Grid.Column="1" Content="Отменить" Style="{StaticResource FlatActionButton}" Click="Close_Click" IsCancel="True" Margin="8,0,0,0"/>
+                <Button Grid.Column="2" Content="Применить" Style="{StaticResource FlatPrimaryButton}" Click="Apply_Click" IsDefault="True" Margin="8,0,0,0"/>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>
