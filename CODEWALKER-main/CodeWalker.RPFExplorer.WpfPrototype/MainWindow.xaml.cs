@@ -1786,6 +1786,9 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             const string IconReplace = CtxIconReplace;
             const string IconPaste = CtxIconPaste;
 
+            if (FileList.SelectedItems.Count == 1 && FileList.SelectedItem is FileRow infoRow && !infoRow.IsContainer && !infoRow.IsArchive)
+                menu.Items.Add(MakeItem("Информация о файле…", ShowInfo_Click, PathIcon(CtxIconInfo, "AccentHover")));
+
             var selected = SelectedRows();
             if (selected.Count == 0)
             {
@@ -1815,6 +1818,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             if (singleIsRpf)
             {
                 menu.Items.Add(MakeItem("Открыть", OpenSelected_Click, PathIcon(IconOpen, "AccentHover"), "Enter"));
+                menu.Items.Add(MakeItem("Информация об архиве…", ShowInfo_Click, PathIcon(CtxIconInfo, "AccentHover")));
                 menu.Items.Add(new Separator());
                 menu.Items.Add(MakeItem("Экспортировать", ExtractSelected_Click, PathIcon(IconExport)));
                 menu.Items.Add(MakeItem("Экспортировать всё из архива", ExtractAllFromSelectedArchive_Click, PathIcon(IconExportAll, "AccentHover")));
@@ -3721,6 +3725,9 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
 
         private void FileList_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
+            if (ArchiveInfoButton != null)
+                ArchiveInfoButton.ToolTip = FileList.SelectedItems.Count == 1 && FileList.SelectedItem is FileRow { IsContainer: false, IsArchive: false }
+                    ? "Информация о файле" : "Информация об архиве";
             if (!(FileList.SelectedItem is FileRow file))
             {
                 ClearInspectorPreview();
@@ -5306,7 +5313,73 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
 
         private async void ShowInfo_Click(object sender, RoutedEventArgs e)
         {
+            if (FileList.SelectedItems.Count == 1 && FileList.SelectedItem is FileRow file)
+            {
+                if (file.IsArchive && file.Node != null)
+                {
+                    await ShowArchiveInfoForNodeAsync(file.Node);
+                    return;
+                }
+                if (!file.IsContainer && !file.IsArchive)
+                {
+                    ShowFileInfo(file);
+                    return;
+                }
+            }
             await ShowArchiveInfoForNodeAsync(currentNode);
+        }
+
+        private void ShowFileInfo(FileRow row)
+        {
+            var result = row.GlobalSearchResult;
+            var physical = row.Node?.IsPhysicalFile == true ? row.Node.SourcePath
+                : string.Equals(result?.Type, "physical", StringComparison.OrdinalIgnoreCase) ? result.Path : null;
+            var archive = result?.Archive ?? currentArchivePath;
+            var selector = result?.Path ?? row.Path;
+            var extension = Path.GetExtension(row.Name).ToLowerInvariant();
+            var fields = new List<FileMetadataField> { new("Тип", row.Type), new("Размер", $"{row.Size} · {row.SizeBytes:N0} байт") };
+            if (!string.IsNullOrWhiteSpace(row.Attributes)) fields.Add(new("Атрибуты", row.Attributes));
+            if (row.Node?.LastWriteTimeUtc is DateTime modified)
+                fields.Add(new("Изменён", modified.ToLocalTime().ToString("G")));
+            if (physical == null)
+            {
+                if (row.Node?.LastWriteTimeUtc == null)
+                    fields.Add(new("Изменён", "Дата записи в RPF недоступна"));
+                if (!string.IsNullOrWhiteSpace(archive)) fields.Add(new("Архив", archive));
+            }
+
+            var dialog = new ArchiveInfoWindow(row.Name, row.ExtensionLabel, physical ?? selector, physical, fields, async token =>
+            {
+                if (physical != null)
+                    return await Task.Run<IReadOnlyList<FileMetadataField>>(() =>
+                    {
+                        var metadata = new List<FileMetadataField>();
+                        if (row.Node?.LastWriteTimeUtc == null)
+                            metadata.Add(new("Изменён", new FileInfo(physical).LastWriteTime.ToString("G")));
+                        metadata.AddRange(FileMetadata.Read(physical, token));
+                        return metadata;
+                    }, token);
+                if (string.IsNullOrWhiteSpace(archive) || string.IsNullOrWhiteSpace(selector) ||
+                    (row.Attributes != "Resource" && row.Node?.Type != "resource" &&
+                     result?.Type != "resource" && !FileMetadata.IsImage(extension))) return Array.Empty<FileMetadataField>();
+                if (row.SizeBytes > FileMetadata.MaxInspectionBytes)
+                    return new[] { new FileMetadataField("Подробности", "Файл превышает предел разбора 128 МиБ") };
+                var temporary = Directory.CreateTempSubdirectory("rpf-walker-file-info-");
+                try
+                {
+                    var extracted = await backend.ExtractForPreviewAsync(archive, selector, temporary.FullName, token);
+                    if (string.IsNullOrWhiteSpace(extracted) || !File.Exists(extracted))
+                        return new[] { new FileMetadataField("Подробности", "Не удалось прочитать запись в архиве") };
+                    return await Task.Run(() => FileMetadata.Read(extracted, token), token);
+                }
+                finally
+                {
+                    try { temporary.Delete(recursive: true); }
+                    catch (IOException) { }
+                    catch (UnauthorizedAccessException) { }
+                }
+            }) { Owner = this };
+            dialog.ShowDialog();
         }
 
         private void TreeCopyName_Click(object sender, RoutedEventArgs e)

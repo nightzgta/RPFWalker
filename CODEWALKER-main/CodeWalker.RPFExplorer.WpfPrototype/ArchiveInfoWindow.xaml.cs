@@ -1,6 +1,10 @@
 using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -9,37 +13,79 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
 {
     public partial class ArchiveInfoWindow : Window
     {
-        private readonly RpfArchiveInfo info;
+        private readonly string revealPath;
 
         internal ArchiveInfoWindow(RpfArchiveInfo info, string formattedSize, bool isNestedArchive = false)
         {
             InitializeComponent();
-            this.info = info ?? new RpfArchiveInfo();
+            info ??= new RpfArchiveInfo();
 
-            ArchiveNameText.Text = string.IsNullOrWhiteSpace(this.info.Name)
-                ? Path.GetFileName(this.info.Path ?? "archive.rpf")
-                : this.info.Name;
+            ArchiveNameText.Text = string.IsNullOrWhiteSpace(info.Name)
+                ? Path.GetFileName(info.Path ?? "archive.rpf")
+                : info.Name;
 
-            var versionLabel = DecodeVersionLabel(this.info.Version);
+            var versionLabel = DecodeVersionLabel(info.Version);
             VersionText.Text = versionLabel;
-            VersionPill.ToolTip = $"Raw magic/version: {this.info.Version} (0x{this.info.Version:X8})";
+            VersionPill.ToolTip = $"Raw magic/version: {info.Version} (0x{info.Version:X8})";
 
-            var enc = string.IsNullOrWhiteSpace(this.info.Encryption) ? "UNKNOWN" : this.info.Encryption.Trim().ToUpperInvariant();
+            var enc = string.IsNullOrWhiteSpace(info.Encryption) ? "UNKNOWN" : info.Encryption.Trim().ToUpperInvariant();
             EncryptionText.Text = enc;
             ApplyEncryptionStyle(enc);
 
             SizeValueText.Text = formattedSize ?? "0 B";
-            SizeValueText.ToolTip = $"{this.info.FileSize:N0} байт";
-            FilesValueText.Text = this.info.GrandTotalFiles.ToString("N0");
-            FoldersValueText.Text = this.info.GrandTotalFolders.ToString("N0");
-            NestedRpfValueText.Text = this.info.GrandTotalRpf.ToString("N0");
-            ResourcesValueText.Text = this.info.ResourceCount.ToString("N0");
-            RootEntriesValueText.Text = this.info.EntryCount.ToString("N0");
+            SizeValueText.ToolTip = $"{info.FileSize:N0} байт";
+            FilesValueText.Text = info.GrandTotalFiles.ToString("N0");
+            FoldersValueText.Text = info.GrandTotalFolders.ToString("N0");
+            NestedRpfValueText.Text = info.GrandTotalRpf.ToString("N0");
+            ResourcesValueText.Text = info.ResourceCount.ToString("N0");
+            RootEntriesValueText.Text = info.EntryCount.ToString("N0");
 
-            ArchivePathBox.Text = this.info.Path ?? string.Empty;
-            var canReveal = !isNestedArchive && !string.IsNullOrWhiteSpace(this.info.Path) && File.Exists(this.info.Path);
-            RevealExplorerButton.Visibility = canReveal ? Visibility.Visible : Visibility.Collapsed;
-            RevealExplorerButton.IsEnabled = canReveal;
+            ArchivePathBox.Text = info.Path ?? string.Empty;
+            revealPath = isNestedArchive ? null : info.Path;
+            RevealExplorerButton.Visibility = File.Exists(revealPath) ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        internal ArchiveInfoWindow(string name, string extension, string path, string physicalPath,
+            IEnumerable<FileMetadataField> basic, Func<CancellationToken, Task<IReadOnlyList<FileMetadataField>>> load)
+        {
+            InitializeComponent();
+            Title = "Информация о файле";
+            ArchiveNameText.Text = name;
+            ArchiveNameText.ToolTip = name;
+            VersionText.Text = string.IsNullOrEmpty(extension) ? "ФАЙЛ" : extension;
+            EncryptionPill.Visibility = Visibility.Collapsed;
+            ArchiveStats.Visibility = Visibility.Collapsed;
+            FileStatsPanel.Visibility = Visibility.Visible;
+            PathLabel.Text = "ПУТЬ К ФАЙЛУ";
+            ArchivePathBox.Text = path;
+            revealPath = physicalPath;
+            RevealExplorerButton.Visibility = File.Exists(revealPath) ? Visibility.Visible : Visibility.Collapsed;
+            var fields = new ObservableCollection<FileMetadataField>(basic);
+            FileStats.ItemsSource = fields;
+            var loading = new FileMetadataField("Метаданные", "Чтение…");
+            fields.Add(loading);
+            Loaded += async (_, _) =>
+            {
+                if (!fields.Contains(loading)) return;
+                using var cancellation = new CancellationTokenSource();
+                void CancelLoad(object sender, EventArgs args) => cancellation.Cancel();
+                Closed += CancelLoad;
+                try
+                {
+                    var details = await load(cancellation.Token);
+                    if (cancellation.IsCancellationRequested) return;
+                    fields.Remove(loading);
+                    foreach (var detail in details) fields.Add(detail);
+                }
+                catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+                catch (Exception ex)
+                {
+                    AppLog.Write("FILE METADATA ERROR: " + ex.Message);
+                    if (!cancellation.IsCancellationRequested)
+                        fields[fields.IndexOf(loading)] = new FileMetadataField("Метаданные", "Не удалось прочитать содержимое");
+                }
+                finally { Closed -= CancelLoad; }
+            };
         }
 
         private static string DecodeVersionLabel(long version)
@@ -110,15 +156,15 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
 
         private void CopyPath_Click(object sender, RoutedEventArgs e)
         {
-            if (string.IsNullOrWhiteSpace(info.Path)) return;
-            Clipboard.SetText(info.Path);
+            if (string.IsNullOrWhiteSpace(ArchivePathBox.Text)) return;
+            Clipboard.SetText(ArchivePathBox.Text);
             CopyPathButton.Content = "Скопировано ✓";
         }
 
         private void RevealExplorer_Click(object sender, RoutedEventArgs e)
         {
-            if (string.IsNullOrWhiteSpace(info.Path) || !File.Exists(info.Path)) return;
-            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{info.Path}\"") { UseShellExecute = true });
+            if (!File.Exists(revealPath)) return;
+            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{revealPath}\"") { UseShellExecute = true });
         }
 
         private void Close_Click(object sender, RoutedEventArgs e) => Close();
