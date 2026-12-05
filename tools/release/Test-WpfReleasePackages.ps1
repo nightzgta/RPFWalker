@@ -21,8 +21,8 @@ foreach ($file in @($setup[0]) + $portableArchives) {
 }
 
 $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\RpfExplorer'
-$shortcutDir = Join-Path ([Environment]::GetFolderPath('Programs')) 'RPF Explorer'
-$desktopShortcut = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'RPF Explorer.lnk'
+$shortcutDir = Join-Path ([Environment]::GetFolderPath('Programs')) 'RPF Walker'
+$desktopShortcut = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'RPF Walker.lnk'
 $progId = 'RpfExplorer.GameFile'
 $progIdKey = "HKCU:\Software\Classes\$progId"
 $capabilities = 'HKCU:\Software\RpfExplorer\Capabilities\FileAssociations'
@@ -30,7 +30,7 @@ $checkedExtensions = '.rpf', '.ydd', '.ytd', '.ypt'
 if ((Test-Path -LiteralPath $key) -or (Test-Path -LiteralPath $shortcutDir) -or
     (Test-Path -LiteralPath $desktopShortcut) -or
     (Test-Path -LiteralPath $progIdKey) -or (Test-Path -LiteralPath $capabilities)) {
-    throw 'This installation test requires a Windows user account without an existing RPF Explorer installation.'
+    throw 'This installation test requires a Windows user account without an existing RPF Walker installation.'
 }
 $previousDefaults = @{}
 $previousUserChoices = @{}
@@ -131,7 +131,7 @@ public static class RpfReleaseWindows
     }
     [IO.File]::Copy($setup[0].FullName, $setupCopy)
     $process = Start-Process -FilePath $setupCopy -ArgumentList @('/S', '/PORTABLE', "/D=$portableExeDir") -Wait -PassThru -WindowStyle Hidden
-    if ($process.ExitCode -ne 0 -or !(Test-Path -LiteralPath (Join-Path $portableExeDir 'RPF Explorer.exe')) -or
+    if ($process.ExitCode -ne 0 -or !(Test-Path -LiteralPath (Join-Path $portableExeDir 'RPF Walker.exe')) -or
         !(Test-Path -LiteralPath (Join-Path $portableExeDir 'uninst.exe')) -or (Test-Path -LiteralPath $key) -or
         (Test-Path -LiteralPath $shortcutDir) -or (Test-Path -LiteralPath $desktopShortcut) -or
         (Test-Path -LiteralPath $progIdKey)) {
@@ -150,7 +150,7 @@ public static class RpfReleaseWindows
     Write-Host 'PASS both Setup modes refuse a Git project folder.'
 
     $misplacedUninstaller = Join-Path $repository 'uninst.exe'
-    $projectFile = Join-Path $repository 'RPF Explorer.exe'
+    $projectFile = Join-Path $repository 'RPF Walker.exe'
     [IO.File]::Copy((Join-Path $portableDir 'uninst.exe'), $misplacedUninstaller)
     [IO.File]::WriteAllText($projectFile, 'Project file with the same name as a packaged file.')
     Start-Process -FilePath $misplacedUninstaller -ArgumentList '/S' -Wait -WindowStyle Hidden
@@ -186,8 +186,8 @@ public static class RpfReleaseWindows
         Write-Host "PASS Setup upgrades in the registered folder and preserves user files."
     }
     $shell = New-Object -ComObject WScript.Shell
-    $expectedTarget = Join-Path $installDir 'RPF Explorer.exe'
-    foreach ($shortcut in @($desktopShortcut, (Join-Path $shortcutDir 'RPF Explorer.lnk'))) {
+    $expectedTarget = Join-Path $installDir 'RPF Walker.exe'
+    foreach ($shortcut in @($desktopShortcut, (Join-Path $shortcutDir 'RPF Walker.lnk'))) {
         if (!(Test-Path -LiteralPath $shortcut -PathType Leaf) -or
             $shell.CreateShortcut($shortcut).TargetPath -ne $expectedTarget) {
             throw "Setup did not create an Explorer shortcut at $shortcut."
@@ -198,14 +198,14 @@ public static class RpfReleaseWindows
     }
     Write-Host 'PASS Setup creates Desktop and Start menu shortcuts automatically.'
     $registeredCommand = (Get-Item -LiteralPath "$progIdKey\shell\open\command").GetValue('')
-    if ($registeredCommand -ne ('"' + (Join-Path $installDir 'RPF Explorer.exe') + '" "%1"')) {
+    if ($registeredCommand -ne ('"' + (Join-Path $installDir 'RPF Walker.exe') + '" "%1"')) {
         throw 'The file association command does not quote the executable and document paths.'
     }
     foreach ($extension in $checkedExtensions) {
         $openWith = Get-Item -LiteralPath "HKCU:\Software\Classes\$extension\OpenWithProgids"
         if ($progId -notin $openWith.GetValueNames() -or
             (Get-ItemPropertyValue -LiteralPath $capabilities -Name $extension) -ne $progId) {
-            throw "Setup did not register $extension with RPF Explorer."
+            throw "Setup did not register $extension with RPF Walker."
         }
         $defaultNow = (Get-Item -LiteralPath "Registry::HKEY_CLASSES_ROOT\$extension").GetValue('')
         $choiceNow = (Get-Item -LiteralPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\$extension\UserChoice" -ErrorAction SilentlyContinue)?.GetValue('ProgId')
@@ -216,15 +216,15 @@ public static class RpfReleaseWindows
     }
     Write-Host "PASS Setup file registration for $($checkedExtensions -join ', ')."
     foreach ($fixture in $AssociationFixtures) {
-        Test-RegisteredFileLaunch (Join-Path $installDir 'RPF Explorer.exe') $fixture
+        Test-RegisteredFileLaunch (Join-Path $installDir 'RPF Walker.exe') $fixture
     }
     if ($AssociationFixtures.Count -gt 0) {
-        Test-RegisteredFileLaunch (Join-Path $portableExeDir 'RPF Explorer.exe') $AssociationFixtures[0]
+        Test-RegisteredFileLaunch (Join-Path $portableExeDir 'RPF Walker.exe') $AssociationFixtures[0]
     }
 
     $files = @(Get-ChildItem -LiteralPath $portableDir -File -Recurse)
     $rootFiles = @(Get-ChildItem -LiteralPath $portableDir -File | Select-Object -ExpandProperty Name | Sort-Object)
-    if (($rootFiles -join '|') -ne 'RPF Explorer.exe|uninst.exe') {
+    if (($rootFiles -join '|') -ne 'RPF Walker.exe|uninst.exe') {
         throw "Unexpected Portable root files: $($rootFiles -join ', ')"
     }
     foreach ($dir in 'Assets', 'Keys', 'System') {
@@ -277,7 +277,7 @@ public static class RpfReleaseWindows
         if ($remaining.Count -ne 1 -or $remaining[0].FullName -ne $portableUserFile -or
             (Get-ItemPropertyValue -LiteralPath $key -Name InstallLocation) -ne $installDir -or
             !(Test-Path -LiteralPath $desktopShortcut -PathType Leaf) -or
-            !(Test-Path -LiteralPath (Join-Path $shortcutDir 'RPF Explorer.lnk') -PathType Leaf) -or
+            !(Test-Path -LiteralPath (Join-Path $shortcutDir 'RPF Walker.lnk') -PathType Leaf) -or
             !(Test-Path -LiteralPath $progIdKey)) {
             throw 'Portable uninstall left package files or affected the separate installation.'
         }
@@ -296,7 +296,7 @@ public static class RpfReleaseWindows
     if ((Test-Path -LiteralPath $key) -or (Test-Path -LiteralPath $shortcutDir) -or
         (Test-Path -LiteralPath $desktopShortcut) -or
         (Test-Path -LiteralPath $progIdKey) -or (Test-Path -LiteralPath $capabilities) -or
-        (Test-Path -LiteralPath (Join-Path $installDir 'RPF Explorer.exe')) -or
+        (Test-Path -LiteralPath (Join-Path $installDir 'RPF Walker.exe')) -or
         !(Test-Path -LiteralPath $userFile -PathType Leaf)) {
         throw 'Uninstall did not remove the application cleanly or preserve the user file.'
     }

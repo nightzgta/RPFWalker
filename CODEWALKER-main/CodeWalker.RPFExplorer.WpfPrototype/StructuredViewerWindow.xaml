@@ -164,8 +164,8 @@
                                     <StackPanel x:Name="YptControlsPanel" Visibility="Collapsed">
                                         <WrapPanel Orientation="Horizontal">
                                             <ToggleButton x:Name="YptParticlesToggle" Style="{StaticResource TogglePillButton}" Content="Частицы 3D" IsChecked="True" Padding="8,3" FontSize="10.5" Margin="0,0,5,5" Click="ViewportOption_Changed"/>
-                                            <ToggleButton x:Name="YptDomainToggle" Style="{StaticResource TogglePillButton}" Content="Область" IsChecked="True" Padding="8,3" FontSize="10.5" Margin="0,0,5,5" Click="ViewportOption_Changed"/>
-                                            <ToggleButton x:Name="YptOriginToggle" Style="{StaticResource TogglePillButton}" Content="Источник" IsChecked="True" Padding="8,3" FontSize="10.5" Margin="0,0,5,5" Click="ViewportOption_Changed"/>
+                                            <ToggleButton x:Name="YptDomainToggle" Style="{StaticResource TogglePillButton}" Content="Область" Padding="8,3" FontSize="10.5" Margin="0,0,5,5" Click="ViewportOption_Changed"/>
+                                            <ToggleButton x:Name="YptOriginToggle" Style="{StaticResource TogglePillButton}" Content="Источник" Padding="8,3" FontSize="10.5" Margin="0,0,5,5" Click="ViewportOption_Changed"/>
                                         </WrapPanel>
                                         <WrapPanel x:Name="YptEmittersPanel" Orientation="Horizontal"/>
                                     </StackPanel>

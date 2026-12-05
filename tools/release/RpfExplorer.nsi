@@ -11,9 +11,9 @@ SetCompressorDictSize 32
 !include "FileAssociations.nsh"
 !include "LegacyArchiveTools.nsh"
 
-!define APP_NAME "RPF Explorer"
+!define APP_NAME "RPF Walker"
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\RpfExplorer"
-!define DEFAULT_DIR "$LOCALAPPDATA\Programs\RPF Explorer"
+!define DEFAULT_DIR "$LOCALAPPDATA\Programs\RPF Walker"
 
 Name "${APP_NAME} ${VERSION}"
 OutFile "${SETUP_FILE}"
@@ -24,11 +24,11 @@ VIAddVersionKey "ProductName" "${APP_NAME}"
 VIAddVersionKey "FileDescription" "${APP_NAME} Setup and Portable"
 VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "ProductVersion" "${VERSION}"
-VIAddVersionKey "LegalCopyright" "RPF Explorer contributors"
+VIAddVersionKey "LegalCopyright" "RPF Walker contributors"
 
 !define MUI_ICON "${APP_ICON}"
 !define MUI_UNICON "${APP_ICON}"
-!define MUI_FINISHPAGE_RUN "$INSTDIR\RPF Explorer.exe"
+!define MUI_FINISHPAGE_RUN "$INSTDIR\RPF Walker.exe"
 !define MUI_FINISHPAGE_RUN_NOTCHECKED
 !insertmacro MUI_PAGE_WELCOME
 Page Custom ShowPackageMode SavePackageMode
@@ -52,10 +52,10 @@ LangString PreviewAssetsLabel ${LANG_RUSSIAN} "Дополнительные мо
 LangString PreviewAssetsLabel ${LANG_ENGLISH} "Optional PED models, animations and attachments for use without GTA V"
 LangString ModeConflict ${LANG_RUSSIAN} "Выберите отдельную папку для Portable."
 LangString ModeConflict ${LANG_ENGLISH} "Choose a separate folder for the Portable copy."
-LangString RepositoryConflict ${LANG_RUSSIAN} "Выбрана папка проекта Git. Используйте отдельную папку для RPF Explorer."
-LangString RepositoryConflict ${LANG_ENGLISH} "This is a Git project folder. Use a separate folder for RPF Explorer."
-LangString RemovalError ${LANG_RUSSIAN} "Не удалось удалить все файлы. Закройте RPF Explorer и повторите удаление."
-LangString RemovalError ${LANG_ENGLISH} "Some files could not be removed. Close RPF Explorer and try again."
+LangString RepositoryConflict ${LANG_RUSSIAN} "Выбрана папка проекта Git. Используйте отдельную папку для RPF Walker."
+LangString RepositoryConflict ${LANG_ENGLISH} "This is a Git project folder. Use a separate folder for RPF Walker."
+LangString RemovalError ${LANG_RUSSIAN} "Не удалось удалить все файлы. Закройте RPF Walker и повторите удаление."
+LangString RemovalError ${LANG_ENGLISH} "Some files could not be removed. Close RPF Walker and try again."
 
 !macro RejectRepository
     ${If} ${FileExists} "$INSTDIR\.git"
@@ -83,7 +83,7 @@ Var PortableTarget
 
 Function .onInit
     ${IfNot} ${RunningX64}
-        MessageBox MB_ICONSTOP "RPF Explorer requires 64-bit Windows." /SD IDOK
+        MessageBox MB_ICONSTOP "RPF Walker requires 64-bit Windows." /SD IDOK
         SetErrorLevel 1
         Abort
     ${EndIf}
@@ -91,7 +91,7 @@ Function .onInit
     StrCpy $PortableMode 0
     StrCpy $IncludePreviewAssets 0
     StrCpy $InstallTarget "$INSTDIR"
-    StrCpy $PortableTarget "$EXEDIR\RPF Explorer Portable"
+    StrCpy $PortableTarget "$EXEDIR\RPF Walker Portable"
     ${GetParameters} $0
     ${GetOptions} $0 "/PORTABLE" $1
     ${IfNot} ${Errors}
@@ -189,7 +189,7 @@ Function .onVerifyInstDir
     ${EndIf}
 FunctionEnd
 
-Section "RPF Explorer"
+Section "RPF Walker"
     !insertmacro RejectRepository
     ${If} $PortableMode == 1
         ReadRegStr $0 HKCU "${UNINSTALL_KEY}" "InstallLocation"
@@ -228,13 +228,19 @@ Section "RPF Explorer"
     ${If} $PortableMode == 1
         Goto extractionComplete
     ${EndIf}
-    CreateDirectory "$SMPROGRAMS\RPF Explorer"
-    CreateShortcut "$SMPROGRAMS\RPF Explorer\RPF Explorer.lnk" "$INSTDIR\RPF Explorer.exe"
-    CreateShortcut "$SMPROGRAMS\RPF Explorer\Uninstall.lnk" "$INSTDIR\uninst.exe"
-    CreateShortcut "$DESKTOP\RPF Explorer.lnk" "$INSTDIR\RPF Explorer.exe"
+    CreateDirectory "$SMPROGRAMS\RPF Walker"
+    CreateShortcut "$SMPROGRAMS\RPF Walker\RPF Walker.lnk" "$INSTDIR\RPF Walker.exe"
+    CreateShortcut "$SMPROGRAMS\RPF Walker\Uninstall.lnk" "$INSTDIR\uninst.exe"
+    CreateShortcut "$DESKTOP\RPF Walker.lnk" "$INSTDIR\RPF Walker.exe"
 
     ReadRegStr $0 HKCU "${UNINSTALL_KEY}" "InstallLocation"
     ${If} $0 == "$INSTDIR"
+        Delete "$DESKTOP\RPF Explorer.lnk"
+        Delete "$SMPROGRAMS\RPF Explorer\RPF Explorer.lnk"
+        Delete "$SMPROGRAMS\RPF Explorer\Uninstall.lnk"
+        RMDir "$SMPROGRAMS\RPF Explorer"
+        DeleteRegValue HKCU "Software\RegisteredApplications" "RPF Explorer"
+        DeleteRegKey HKCU "Software\Classes\Applications\RPF Explorer.exe"
         !insertmacro RemoveLegacyArchiveTools
         !include "${OLD_LAYOUT_FILES}"
         ${If} $IncludePreviewAssets == 0
@@ -245,7 +251,7 @@ Section "RPF Explorer"
 
     WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "${APP_NAME}"
     WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "${VERSION}"
-    WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayIcon" "$INSTDIR\RPF Explorer.exe"
+    WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayIcon" "$INSTDIR\RPF Walker.exe"
     WriteRegStr HKCU "${UNINSTALL_KEY}" "InstallLocation" "$INSTDIR"
     WriteRegStr HKCU "${UNINSTALL_KEY}" "UninstallString" '"$INSTDIR\uninst.exe"'
     WriteRegStr HKCU "${UNINSTALL_KEY}" "QuietUninstallString" '"$INSTDIR\uninst.exe" /S'
@@ -272,10 +278,10 @@ Section "Uninstall"
         GetFullPathName $1 "$INSTDIR"
         ${If} $0 == $1
             !insertmacro UnregisterRpfExplorerFileTypes
-            Delete "$DESKTOP\RPF Explorer.lnk"
-            Delete "$SMPROGRAMS\RPF Explorer\RPF Explorer.lnk"
-            Delete "$SMPROGRAMS\RPF Explorer\Uninstall.lnk"
-            RMDir "$SMPROGRAMS\RPF Explorer"
+            Delete "$DESKTOP\RPF Walker.lnk"
+            Delete "$SMPROGRAMS\RPF Walker\RPF Walker.lnk"
+            Delete "$SMPROGRAMS\RPF Walker\Uninstall.lnk"
+            RMDir "$SMPROGRAMS\RPF Walker"
             DeleteRegKey HKCU "${UNINSTALL_KEY}"
         ${EndIf}
     ${EndIf}

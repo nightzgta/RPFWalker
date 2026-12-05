@@ -1,5 +1,5 @@
 !define RPF_PROGID "RpfExplorer.GameFile"
-!define RPF_APP_KEY "Software\Classes\Applications\RPF Explorer.exe"
+!define RPF_APP_KEY "Software\Classes\Applications\RPF Walker.exe"
 !define RPF_CAPABILITIES "Software\RpfExplorer\Capabilities"
 
 !macro RpfGameExtensions handler
@@ -60,21 +60,21 @@
 !macroend
 
 !macro RegisterRpfExplorerFileTypes
-    WriteRegStr HKCU "Software\Classes\${RPF_PROGID}" "" "RPF Explorer game file"
-    WriteRegStr HKCU "Software\Classes\${RPF_PROGID}\DefaultIcon" "" '"$INSTDIR\RPF Explorer.exe",0'
-    WriteRegStr HKCU "Software\Classes\${RPF_PROGID}\shell\open\command" "" '"$INSTDIR\RPF Explorer.exe" "%1"'
-    WriteRegStr HKCU "${RPF_APP_KEY}" "FriendlyAppName" "RPF Explorer"
-    WriteRegStr HKCU "${RPF_APP_KEY}\shell\open\command" "" '"$INSTDIR\RPF Explorer.exe" "%1"'
-    WriteRegStr HKCU "${RPF_CAPABILITIES}" "ApplicationName" "RPF Explorer"
+    WriteRegStr HKCU "Software\Classes\${RPF_PROGID}" "" "RPF Walker game file"
+    WriteRegStr HKCU "Software\Classes\${RPF_PROGID}\DefaultIcon" "" '"$INSTDIR\RPF Walker.exe",0'
+    WriteRegStr HKCU "Software\Classes\${RPF_PROGID}\shell\open\command" "" '"$INSTDIR\RPF Walker.exe" "%1"'
+    WriteRegStr HKCU "${RPF_APP_KEY}" "FriendlyAppName" "RPF Walker"
+    WriteRegStr HKCU "${RPF_APP_KEY}\shell\open\command" "" '"$INSTDIR\RPF Walker.exe" "%1"'
+    WriteRegStr HKCU "${RPF_CAPABILITIES}" "ApplicationName" "RPF Walker"
     WriteRegStr HKCU "${RPF_CAPABILITIES}" "ApplicationDescription" "Viewer and editor for GTA V archives and game files."
     !insertmacro RpfGameExtensions RegisterRpfExtension
-    WriteRegStr HKCU "Software\RegisteredApplications" "RPF Explorer" "${RPF_CAPABILITIES}"
+    WriteRegStr HKCU "Software\RegisteredApplications" "RPF Walker" "${RPF_CAPABILITIES}"
     System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
 !macroend
 
 !macro UnregisterRpfExplorerFileTypes
     !insertmacro RpfGameExtensions UnregisterRpfExtension
-    DeleteRegValue HKCU "Software\RegisteredApplications" "RPF Explorer"
+    DeleteRegValue HKCU "Software\RegisteredApplications" "RPF Walker"
     DeleteRegKey HKCU "${RPF_CAPABILITIES}"
     DeleteRegKey /ifempty HKCU "Software\RpfExplorer"
     DeleteRegKey HKCU "${RPF_APP_KEY}"

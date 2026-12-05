@@ -1273,8 +1273,8 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             var guidesScene = StructuredSceneBuilder.BuildYptGuidesScene(
                 desc,
                 disabledYptEmitters,
-                YptDomainToggle?.IsChecked != false,
-                YptOriginToggle?.IsChecked != false);
+                YptDomainToggle?.IsChecked == true,
+                YptOriginToggle?.IsChecked == true);
             renderer.SetScene(guidesScene, preserveCamera);
             RenderYptParticlesFrame(selected, desc);
         }

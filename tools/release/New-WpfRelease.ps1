@@ -17,14 +17,14 @@ $Obfuscar = (Resolve-Path -LiteralPath $Obfuscar).Path
 if ($SevenZip) { $SevenZip = (Resolve-Path -LiteralPath $SevenZip).Path }
 if (!$OutputDirectory) { $OutputDirectory = Join-Path $repo "portable\$version" }
 $output = [IO.Directory]::CreateDirectory($OutputDirectory).FullName
-$baseName = "RPF-Explorer-$version-win-x64"
+$baseName = "RPF-Walker-$version-win-x64"
 
 $build = Join-Path $repo 'BUILD-WPF'
 if (!$SkipBuild) {
     if ((Test-Path -LiteralPath $build) -and (Resolve-Path -LiteralPath $build).Path -ne $build) {
         throw "Unexpected build directory: $build"
     }
-    if (Get-Process -Name 'RPF Explorer' -ErrorAction SilentlyContinue | Where-Object Path -EQ (Join-Path $build 'RPF Explorer.exe')) {
+    if (Get-Process -Name 'RPF Walker' -ErrorAction SilentlyContinue | Where-Object Path -EQ (Join-Path $build 'RPF Walker.exe')) {
         throw "Close the BUILD-WPF copy before rebuilding."
     }
     Push-Location $repo
@@ -41,13 +41,15 @@ $system = [IO.Directory]::CreateDirectory((Join-Path $payload 'System')).FullNam
 $protected = [IO.Directory]::CreateDirectory((Join-Path $stage 'protected')).FullName
 $oldLayoutFiles = [Collections.Generic.List[string]]::new()
 $oldLayoutFiles.AddRange([string[]]@('createdump.exe', 'Uninstall.exe',
-    'backpack-data\dlc-template.rpf', 'backpack-data\majestic-backpacks.json'))
+    'backpack-data\dlc-template.rpf', 'backpack-data\majestic-backpacks.json',
+    'RPF Explorer.exe', 'RPF Explorer.dll', 'RPF Explorer.deps.json', 'RPF Explorer.runtimeconfig.json',
+    'System\RPF Explorer.dll', 'System\RPF Explorer.deps.json', 'System\RPF Explorer.runtimeconfig.json'))
 $fileTypesToOmit = @('.cs', '.fs', '.vb', '.rs', '.cpp', '.c', '.h', '.hpp', '.py', '.xaml', '.pdb', '.map',
     '.log', '.tmp', '.bak', '.sln', '.csproj', '.fsproj', '.iss', '.nsi', '.nsh', '.user', '.suo')
 foreach ($file in Get-ChildItem -LiteralPath $build -Recurse -File) {
     $relative = [IO.Path]::GetRelativePath($build, $file.FullName)
     if ($relative -match '^(archive-fix-cli|onyx-rpf-utility|Legacy-WinForms|backpack-data|backpack-templates)\\' -or
-        $relative -in @('RPF Explorer.exe', 'createdump.exe', 'Uninstall.exe', 'uninst.exe')) { continue }
+        $relative -in @('RPF Walker.exe', 'createdump.exe', 'Uninstall.exe', 'uninst.exe')) { continue }
     if ($file.Extension -in $fileTypesToOmit -or $file.Name -match '^(SharpDX.*|HtmlAgilityPack)\.xml$') { continue }
     if ($relative -match '^(?!ru\\|en\\)[a-z]{2}(?:-[a-z]{2,8})?\\[^\\]+\.resources\.dll$') { continue }
     $targetRelative = switch -Regex ($relative) {
@@ -70,7 +72,7 @@ foreach ($file in Get-ChildItem -LiteralPath $build -Recurse -File) {
     [IO.File]::Copy($file.FullName, $target)
 }
 
-foreach ($name in @('System\RPF Explorer.dll', 'System\rpfcli.exe', 'System\rpfcli.dll',
+foreach ($name in @('System\RPF Walker.dll', 'System\rpfcli.exe', 'System\rpfcli.dll',
     'System\CodeWalker.ModelConverter.exe', 'System\CodeWalker.ModelConverter.dll', 'System\rpf_native.dll', 'System\coreclr.dll',
     'Keys\gtav_ng_encrypt_luts.dat', 'Assets\ThirdPartyNotices\Magick.NET.txt')) {
     if (!(Test-Path -LiteralPath (Join-Path $payload $name) -PathType Leaf)) { throw "Missing $name in publish output." }
@@ -86,7 +88,7 @@ $config = $config.Replace('__INPUT__', [Security.SecurityElement]::Escape($syste
 [IO.File]::WriteAllText($configPath, $config)
 & $Obfuscar $configPath
 if ($LASTEXITCODE -ne 0) { throw "Obfuscation failed ($LASTEXITCODE)." }
-foreach ($name in @('RPF Explorer.dll', 'rpfcli.dll', 'CodeWalker.ModelConverter.dll')) {
+foreach ($name in @('RPF Walker.dll', 'rpfcli.dll', 'CodeWalker.ModelConverter.dll')) {
     $before = Join-Path $system $name
     $after = Join-Path $protected $name
     if (!(Test-Path -LiteralPath $after -PathType Leaf) -or
@@ -104,8 +106,8 @@ $hostProperties = ($hostJson -join [Environment]::NewLine | ConvertFrom-Json).Pr
 $hostModel = Join-Path (Split-Path -Parent $hostProperties.MSBuildSDKsPath) 'Microsoft.NET.HostModel.dll'
 [Reflection.Assembly]::LoadFrom($hostModel) | Out-Null
 [Microsoft.NET.HostModel.AppHost.HostWriter]::CreateAppHost(
-    $hostProperties.AppHostSourcePath, (Join-Path $payload 'RPF Explorer.exe'), 'System\RPF Explorer.dll',
-    $true, (Join-Path $system 'RPF Explorer.dll'), $false, $false, $null)
+    $hostProperties.AppHostSourcePath, (Join-Path $payload 'RPF Walker.exe'), 'System\RPF Walker.dll',
+    $true, (Join-Path $system 'RPF Walker.dll'), $false, $false, $null)
 
 function Get-DirectoryRemovalCommands([string[]]$paths) {
     $directories = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)

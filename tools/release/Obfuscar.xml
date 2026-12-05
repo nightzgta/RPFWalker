@@ -10,7 +10,7 @@
   <Var name="SkipGenerated" value="true" />
   <Var name="HideStrings" value="true" />
   <AssemblySearchPath path="__INPUT__" />
-  <Module file="$(InPath)\RPF Explorer.dll">
+  <Module file="$(InPath)\RPF Walker.dll">
     <!-- Preserve compiled XAML, data binding, native entry points and test hooks. -->
     <SkipType name="*" skipMethods="true" skipFields="true" skipProperties="true" skipEvents="true" />
     <ForceMethod type="CodeWalker.RpfExplorer.WpfPrototype.WeaponPedAnimationController"
