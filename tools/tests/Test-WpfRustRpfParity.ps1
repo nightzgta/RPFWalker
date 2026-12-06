@@ -287,7 +287,7 @@ public static class Program
                 throw new InvalidOperationException($"Raw SHA256 mismatch for {c.Label} ({selector}): CLI={refRawHash} Rust={rustRawHash}");
 
             // Check in-memory TryExtractEntryBytes parity too
-            object[] memArgs = { c.Archive, selector, true, gtaFolder, false, null, null };
+            object[] memArgs = { c.Archive, selector, true, gtaFolder, false, null, null, CancellationToken.None };
             var memOk = (bool)tryExtractBytesMethod.Invoke(null, memArgs);
             if (!memOk) throw new InvalidOperationException($"TryExtractEntryBytes failed for {c.Label}: {memArgs[6]}");
             var memHash = Sha256Hex((byte[])memArgs[5]);
