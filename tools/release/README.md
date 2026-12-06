@@ -1,7 +1,7 @@
 # Выпуск новой версии RPF Walker
 
 1. Обновите `Version` и `FileVersion` в проекте `CodeWalker.RPFExplorer.WpfPrototype.csproj`. Например, `1.0.1` и `1.0.1.0`.
-2. Запустите из корня проекта в PowerShell 7. Укажите пути к NSIS, Obfuscar и 7-Zip на машине сборки. Скрипту также нужны .NET 10 SDK, Rust, MSVC Build Tools и Windows SDK.
+2. Запустите из корня проекта в PowerShell 7. Укажите пути к NSIS, Obfuscar и 7-Zip на машине сборки. Скрипту также нужны .NET 10 SDK, Rust, MSVC Build Tools и Windows SDK. Для дистрибутива подготовьте данные в `CODEWALKER-main/PortableAssets` согласно `build_wpf.bat`. Таблицы ArchiveFix для Rust берутся из `gta-v-archive-fix-main/Cryptokeys`.
 
    ```powershell
    ./tools/release/New-WpfRelease.ps1 -MakeNsis 'C:\Tools\NSIS\makensis.exe' `

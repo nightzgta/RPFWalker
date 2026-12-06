@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFrameworks>net48;net10.0-windows</TargetFrameworks>
+    <TargetFramework>net10.0-windows</TargetFramework>
     <AssemblyName>rpfcli</AssemblyName>
     <RootNamespace>CodeWalker.Cli</RootNamespace>
     <LangVersion>latest</LangVersion>
@@ -14,7 +14,7 @@
     <ProjectReference Include="..\CodeWalker.Core\CodeWalker.Core.csproj" />
   </ItemGroup>
 
-  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0-windows'">
+  <ItemGroup>
     <Compile Include="..\ModernArchiveTools\NativeArchiveFix.cs" Link="NativeArchiveFix.cs" />
   </ItemGroup>
 
