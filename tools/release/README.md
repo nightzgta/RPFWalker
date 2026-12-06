@@ -5,14 +5,14 @@
 
    ```powershell
    ./tools/release/New-WpfRelease.ps1 -MakeNsis 'C:\Tools\NSIS\makensis.exe' `
-     -Obfuscar 'C:\Tools\Obfuscar\obfuscar.console.exe' -SevenZip 'C:\Program Files\7-Zip\7z.exe' -IncludeZip
+     -Obfuscar 'C:\Tools\Obfuscar\obfuscar.console.exe' -SevenZip 'C:\Program Files\7-Zip\7z.exe' -IncludeZip -GtaFolder 'D:\GTAV'
    ```
 
-3. Проверьте собранный пакет. `-PreviousSetup` дополнительно проверяет обновление поверх старой установки. Тест использует временные папки и регистрацию для текущего пользователя, поэтому запускайте его в Windows-профиле без установленного RPF Walker.
+3. Проверьте собранный пакет. Укажите папку GTA V Legacy с `GTA5.exe` и зашифрованным `x64a.rpf` для проверки загрузки ключей в Setup и Portable. `-PreviousSetup` дополнительно проверяет обновление поверх старой установки. Тест использует временные папки и регистрацию для текущего пользователя, поэтому запускайте его в Windows-профиле без установленного RPF Walker.
 
    ```powershell
-   ./tools/release/Test-WpfReleasePackages.ps1 -ReleaseDirectory './portable/1.0.1' `
-     -PreviousSetup './portable/1.0.0-compact/RPF-Explorer-1.0.0-win-x64-Setup.exe'
+   ./tools/release/Test-WpfReleasePackages.ps1 -ReleaseDirectory './portable/1.0.3' -GtaFolder 'D:\GTAV' `
+     -PreviousSetup './portable/1.0.2/RPF-Walker-1.0.2-win-x64-Setup.exe'
    ```
 
 4. Прикрепите готовые `Setup.exe`, `Portable.zip`, `Portable.7z` и `SHA256SUMS.txt` из `portable/<версия>` к GitHub Release. Текст релиза берите из сгенерированного `RELEASE-NOTES.md`.

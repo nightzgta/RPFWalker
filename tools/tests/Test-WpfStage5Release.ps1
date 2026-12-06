@@ -219,6 +219,7 @@ internal static class Program
             {
                 try
                 {
+                    await VerifyFirstNgArchiveOpenAsync(wpfAsm, ngRpf);
                     VerifyPortableResolution(wpfAsm, portableDir);
                     VerifyGamePreviewAssets(wpfAsm, gtaFolder);
                     VerifyRasterConversion(wpfAsm, portableDir, workDir);
@@ -513,6 +514,28 @@ internal static class Program
         }
 
         Console.WriteLine("PASS portable OPEN / AES / NG browse, decrypt & MainWindow open (.NET 10)");
+    }
+
+    private static async Task VerifyFirstNgArchiveOpenAsync(Assembly wpfAsm, string ngRpf)
+    {
+        var windowType = wpfAsm.GetType("CodeWalker.RpfExplorer.WpfPrototype.MainWindow");
+        var window = (Window)Activator.CreateInstance(windowType);
+        window.Show();
+        try
+        {
+            var openArchive = windowType.GetMethod("OpenArchiveForBenchmarkAsync", AllInstance);
+            await (Task)openArchive.Invoke(window, new object[] { ngRpf });
+            await WaitForIdleAsync(Dispatcher.CurrentDispatcher);
+            var archiveContents = (ListView)window.FindName("FileList");
+            if (!archiveContents.Items.Cast<object>().Any(row =>
+                string.Equals((string)row.GetType().GetProperty("Name").GetValue(row), "textures", StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidOperationException("The first NG archive open did not show the textures folder.");
+        }
+        finally
+        {
+            window.Close();
+        }
+        Console.WriteLine("PASS WPF opens an NG archive from a fresh settings directory.");
     }
 
     private static async Task VerifyImportCancelRollbackReopenAsync(Assembly wpfAsm, string workDir)
