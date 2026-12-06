@@ -137,6 +137,14 @@ float4 PSMain(PSInput input) : SV_TARGET {
     float3 n = normalize(input.normal);
     float3 viewDir = normalize(cameraPos.xyz - input.worldPosition);
     if (dot(n, viewDir) < 0) n = -n;
+    int displayMode = (int)cameraPos.w;
+    if (displayMode == 4) return float4(0.39f, 0.65f, 1.0f, 1.0f);
+    if (displayMode == 5) return float4(float3(0.77f, 0.79f, 0.83f) * (0.32f + 0.68f * saturate(dot(n, viewDir))), 1.0f);
+    if (displayMode == 1) return float4(diffuseMap.Sample(diffuseSampler, input.uv).rgb, 1.0f);
+    if (displayMode == 3) {
+        float alpha = diffuseMap.Sample(diffuseSampler, input.uv).a;
+        return float4(alpha, alpha, alpha, 1.0f);
+    }
     if (materialFlags.x > .5) {
         float3 dp1 = ddx(input.worldPosition);
         float3 dp2 = ddy(input.worldPosition);
@@ -157,6 +165,7 @@ float4 PSMain(PSInput input) : SV_TARGET {
         }
     }
 
+    if (displayMode == 2) return float4(n * 0.5f + 0.5f, 1.0f);
     float4 albedo = diffuseMap.Sample(diffuseSampler, input.uv);
     if (samplerFlags.w > 0.5f && samplerFlags.w < 1.5f) {
         albedo = float4(0.10f, 0.13f, 0.17f, 0.24f);
@@ -407,6 +416,7 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
         private readonly Dictionary<string, Matrix4x4> partGroupTransforms = new Dictionary<string, Matrix4x4>(StringComparer.OrdinalIgnoreCase);
         private (byte R, byte G, byte B)? customPaintRgb;
         private string activeLod = "High";
+        private int materialDisplayMode;
         private bool isPropOrientationCorrected;
         private bool hasPedMounted;
         private float yaw = DefaultYawRadians;
@@ -936,6 +946,7 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
         }
         public void SetLod(string value) { activeLod = string.IsNullOrWhiteSpace(value) ? "High" : value; RequestFrame(); }
         public void SetWireframe(bool value) { wireframe = value; RequestFrame(); }
+        public void SetMaterialDisplayMode(int value) { materialDisplayMode = value; RequestFrame(); }
         public void ToggleCameraLight() { cameraLight = !cameraLight; RequestFrame(); }
         public void SetLighting(float direct, float ambient) { lightIntensity = Math.Clamp(direct, 0, 4); ambientIntensity = Math.Clamp(ambient, 0, 2); RequestFrame(); }
         public void SetTransparentBackground(bool value) { transparentBackground = value; RequestFrame(); }
@@ -2397,8 +2408,9 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
                 {
                     var mesh = sortedDrawOrder[i];
                     if (mesh.IsHitboxMesh && !showHitboxes && anyNonHitbox) continue;
+                    var meshLod = mesh.IsPedMesh || mesh.IsHitboxMesh ? "High" : activeLod;
                     if (!mesh.Visible || mesh.VertexBuffer == null || mesh.IndexBuffer == null ||
-                        !string.Equals(mesh.LodName, activeLod, StringComparison.OrdinalIgnoreCase) ||
+                        !string.Equals(mesh.LodName, meshLod, StringComparison.OrdinalIgnoreCase) ||
                         (!string.IsNullOrWhiteSpace(materialFilter) && !string.Equals(mesh.Material, materialFilter, StringComparison.OrdinalIgnoreCase)))
                     {
                         continue;
@@ -2462,7 +2474,7 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
                         RimColor = new Vector4(rimRgb, 0f),
                         HemiSky = new Vector4(skyRgb, ambientIntensity),
                         HemiGround = new Vector4(groundRgb, 0f),
-                        CameraPos = new Vector4(cameraPosition, 0f),
+                        CameraPos = new Vector4(cameraPosition, materialDisplayMode),
                         Flags = new Vector4(mesh.NormalView != null ? 1 : 0, mesh.SpecView != null ? 1 : 0, Math.Clamp(mesh.EmissiveStrength, 0, 4) * .35f, mesh.IsCutout ? 1 : 0),
                         Effects = new Vector4(mesh.EnvironmentView != null ? .24f : 0, mesh.IsTransparent ? 1 : 0, isHair ? 1f : 0f, mesh.IsDecal ? 1 : 0),
                         Samplers = new Vector4(mesh.DetailView != null ? 1 : 0, mesh.MaskView != null ? 1 : 0, mesh.EnvironmentView != null ? 1 : 0, glassMode),

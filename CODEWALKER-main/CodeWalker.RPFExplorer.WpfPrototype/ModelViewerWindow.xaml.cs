@@ -153,6 +153,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             renderer.SetSkeleton(skeletonVisible);
             renderer.SetBounds(appSettings.ModelShowBounds);
             renderer.SetWireframe(wireframe);
+            MaterialModePicker.SelectedIndex = wireframe ? 4 : 0;
 
             ApplyLightingPreset(string.IsNullOrWhiteSpace(appSettings.ModelLightingPreset) ? "Studio" : appSettings.ModelLightingPreset);
             UpdatePedUiState();
@@ -374,6 +375,16 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
 
         private void PopulateSceneTree(NativeModelScene scene, ParsedScenePackage parsed)
         {
+            var oldLod = (LodPicker.SelectedItem as LodOption)?.Name;
+            var levels = scene.Meshes.Where(mesh => !mesh.IsHitboxMesh && !mesh.IsPedMesh)
+                .GroupBy(mesh => mesh.LodName ?? "High", StringComparer.OrdinalIgnoreCase)
+                .OrderBy(group => group.Key.ToUpperInvariant() switch { "HIGH" => 0, "MED" or "MEDIUM" => 1, "LOW" => 2, "VLOW" => 3, _ => 4 })
+                .Select(group => new LodOption(group.Key, $"{group.Key} · {group.Sum(mesh => (long)(mesh.Indices?.Length ?? 0) / 3):N0} △"))
+                .ToArray();
+            LodPicker.ItemsSource = levels;
+            LodPicker.SelectedItem = levels.FirstOrDefault(level => level.Name == oldLod) ?? levels.FirstOrDefault();
+            LodPicker.IsEnabled = levels.Length > 0;
+            if (levels.Length == 0) renderer?.SetLod("High");
             GeometryTreeItem.Items.Clear();
             if (PedTreeItem != null) PedTreeItem.Items.Clear();
 
@@ -450,6 +461,24 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 ToggleAllGeometryButton.Visibility = modelCount > 15 ? Visibility.Visible : Visibility.Collapsed;
                 UpdateToggleAllGeometryButtonLabel();
             }
+        }
+
+        private sealed record LodOption(string Name, string Label)
+        {
+            public override string ToString() => Label;
+        }
+
+        private void LodPicker_Changed(object sender, SelectionChangedEventArgs e)
+        {
+            if (LodPicker.SelectedItem is LodOption level) renderer?.SetLod(level.Name);
+        }
+
+        private void MaterialModePicker_Changed(object sender, SelectionChangedEventArgs e)
+        {
+            if (renderer == null || MaterialModePicker.SelectedIndex < 0) return;
+            wireframe = MaterialModePicker.SelectedIndex == 4;
+            renderer.SetWireframe(wireframe);
+            renderer.SetMaterialDisplayMode(MaterialModePicker.SelectedIndex);
         }
 
         private void UpdateToggleAllGeometryButtonLabel()
@@ -1042,7 +1071,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             else if (e.Key == Key.F || e.Key == Key.W)
             {
                 wireframe = !wireframe;
-                renderer?.SetWireframe(wireframe);
+                MaterialModePicker.SelectedIndex = wireframe ? 4 : 0;
             }
             else return;
             e.Handled = true;

@@ -66,7 +66,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         private readonly List<StructuredSceneBuilder.MloRoomData> ytypMloRooms = new List<StructuredSceneBuilder.MloRoomData>();
         private readonly List<StructuredSceneBuilder.MloPortalData> ytypMloPortals = new List<StructuredSceneBuilder.MloPortalData>();
         private readonly HashSet<string> disabledYmapLods = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        private readonly HashSet<string> disabledYptEmitters = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<int> disabledYptEmitters = new();
         private readonly DispatcherTimer previewTimer;
         private PtfxPreviewEngine ptfxEngine;
         private YcdPreviewEngine ycdEngine;
@@ -78,6 +78,11 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         private int lastRenderedYcdClipIndex = -1;
         private bool playing;
         private double previewTime;
+        private int[] yptEmitterCounts = Array.Empty<int>();
+        private readonly List<TextBlock> yptStatistics = new();
+        private int? yptSolo;
+        private HashSet<int> yptSoloMask;
+        private long lastYptUiUpdate;
         private StructuredRow typedRow;
         private string parsedXmlText;
         private bool suppressViewportRedraw;
@@ -121,10 +126,14 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             renderer.FirstFrameRendered += _ => firstFrameTcs.TrySetResult(true);
 
             previewTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
+            var lastPreviewTick = System.Diagnostics.Stopwatch.GetTimestamp();
             previewTimer.Tick += (_, __) =>
             {
+                var now = System.Diagnostics.Stopwatch.GetTimestamp();
+                var elapsed = Math.Min(0.25, System.Diagnostics.Stopwatch.GetElapsedTime(lastPreviewTick, now).TotalSeconds);
+                lastPreviewTick = now;
                 if (!playing) return;
-                previewTime += 0.033;
+                previewTime += extension == ".ypt" ? elapsed : 0.033;
                 if (extension == ".ypt")
                 {
                     RenderYptParticlesFrame();
@@ -1015,7 +1024,11 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             var effectName = effectRow?.Name ?? string.Empty;
             if (string.Equals(lastYptEmitterEffectName, effectName, StringComparison.OrdinalIgnoreCase)) return;
             lastYptEmitterEffectName = effectName;
+            previewTime = 0;
             disabledYptEmitters.Clear();
+            yptSolo = null;
+            yptSoloMask = null;
+            yptStatistics.Clear();
             YptEmittersPanel.Children.Clear();
 
             if (ptfxEngine == null || string.IsNullOrWhiteSpace(effectName) || !ptfxEngine.Effects.TryGetValue(effectName, out var desc) || desc.Emitters.Count == 0)
@@ -1023,9 +1036,12 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 return;
             }
 
+            yptEmitterCounts = new int[desc.Emitters.Count];
             var style = (Style)FindResource("TogglePillButton");
-            foreach (var em in desc.Emitters)
+            for (var index = 0; index < desc.Emitters.Count; index++)
             {
+                var em = desc.Emitters[index];
+                var layerIndex = index;
                 var emName = em.Name;
                 var pill = new ToggleButton
                 {
@@ -1035,19 +1051,36 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                     Padding = new Thickness(7, 2, 7, 2),
                     FontSize = 10,
                     Margin = new Thickness(0, 0, 4, 4),
-                    Tag = emName,
                     ToolTip = $"Включить / выключить эмиттер {emName}" + (string.IsNullOrWhiteSpace(em.TextureName) ? "" : $" ({em.TextureName})")
                 };
-                pill.Click += (s, _) =>
+                pill.Click += (_, _) =>
                 {
-                    if (s is ToggleButton tb && tb.Tag is string key)
-                    {
-                        if (tb.IsChecked == true) disabledYptEmitters.Remove(key);
-                        else disabledYptEmitters.Add(key);
-                        DrawVisualization(preserveCamera: true);
-                    }
+                    if (pill.IsChecked == true) disabledYptEmitters.Remove(layerIndex);
+                    else disabledYptEmitters.Add(layerIndex);
+                    DrawVisualization(preserveCamera: true);
                 };
-                YptEmittersPanel.Children.Add(pill);
+                var solo = new ToggleButton
+                {
+                    Style = style, Content = "S", FontSize = 9, Padding = new Thickness(5, 2, 5, 2),
+                    Margin = new Thickness(0, 0, 8, 4), ToolTip = "Solo · " + emName, Tag = layerIndex
+                };
+                solo.Click += (_, _) =>
+                {
+                    yptSolo = solo.IsChecked == true ? layerIndex : null;
+                    yptSoloMask = yptSolo == null ? null : Enumerable.Range(0, desc.Emitters.Count).Where(i => i != layerIndex).ToHashSet();
+                    foreach (var panel in YptEmittersPanel.Children.OfType<StackPanel>())
+                        if (panel.Children[1] is ToggleButton { Tag: int otherIndex } other) other.IsChecked = otherIndex == yptSolo;
+                    DrawVisualization(preserveCamera: true);
+                };
+                var stats = new TextBlock { FontSize = 9, Margin = new Thickness(2, 0, 0, 4), VerticalAlignment = VerticalAlignment.Center };
+                stats.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+                stats.ToolTip = $"Время жизни {em.LifeMin:0.##}–{em.LifeMax:0.##} с";
+                yptStatistics.Add(stats);
+                var line = new StackPanel { Orientation = Orientation.Horizontal };
+                line.Children.Add(pill);
+                line.Children.Add(solo);
+                line.Children.Add(stats);
+                YptEmittersPanel.Children.Add(line);
             }
         }
 
@@ -1272,10 +1305,11 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
 
             var guidesScene = StructuredSceneBuilder.BuildYptGuidesScene(
                 desc,
-                disabledYptEmitters,
+                yptSoloMask ?? disabledYptEmitters,
                 YptDomainToggle?.IsChecked == true,
                 YptOriginToggle?.IsChecked == true);
             renderer.SetScene(guidesScene, preserveCamera);
+            lastYptUiUpdate = 0;
             RenderYptParticlesFrame(selected, desc);
         }
 
@@ -1291,11 +1325,19 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
 
             var showParticles = YptParticlesToggle?.IsChecked != false;
             if (ptfxEngine != null &&
-                ptfxEngine.BuildFrame(selected.Name, previewTime, disabledYptEmitters, showParticles, out var batches, out var activeCount))
+                ptfxEngine.BuildFrame(selected.Name, previewTime, yptSoloMask ?? disabledYptEmitters, showParticles, out var batches, out var activeCount, yptEmitterCounts))
             {
                 renderer.SetParticleBatches(batches);
-                var emCount = explicitDesc?.Emitters.Count ?? (ptfxEngine.Effects.TryGetValue(selected.Name, out var d) ? d.Emitters.Count : 0);
-                ViewportHint.Text = $"PTFX 3D · {selected.Name} · эмиттеров {emCount} · частиц {activeCount} · ЛКМ: орбита";
+                var tick = Environment.TickCount64;
+                if (!playing || tick - lastYptUiUpdate >= 125)
+                {
+                    lastYptUiUpdate = tick;
+                    var desc = explicitDesc ?? (ptfxEngine.Effects.TryGetValue(selected.Name, out var effect) ? effect : null);
+                    var activeEmitters = yptEmitterCounts.Count(count => count > 0);
+                    ViewportHint.Text = $"PTFX 3D · {selected.Name} · активных эмиттеров {activeEmitters}/{desc?.Emitters.Count ?? 0} · частиц {activeCount}";
+                    for (var i = 0; i < yptStatistics.Count; i++)
+                        yptStatistics[i].Text = i < yptEmitterCounts.Length ? yptEmitterCounts[i].ToString() : "0";
+                }
                 return;
             }
 

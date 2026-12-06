@@ -262,6 +262,15 @@
                         <StackPanel x:Name="PageGeneral" Visibility="Visible">
                             <Border Style="{StaticResource SettingsCard}">
                                 <StackPanel>
+                                    <TextBlock Text="Обновления" Style="{StaticResource CardHeading}"/>
+                                    <TextBlock x:Name="UpdateCheckStatus" Text="Проверка версии и загрузка Setup или ZIP через GitHub Releases."
+                                               Style="{StaticResource RowHint}" TextWrapping="Wrap" Margin="0,0,0,9"/>
+                                    <Button x:Name="CheckUpdatesButton" Content="Проверить обновления" HorizontalAlignment="Left"
+                                            Style="{StaticResource OutlineButton}" Padding="11,5" Click="CheckUpdates_Click"/>
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource SettingsCard}">
+                                <StackPanel>
                                     <TextBlock Text="Запуск и представление списка" Style="{StaticResource CardHeading}"/>
                                     <CheckBox x:Name="EditModeBox" Content="Запускать приложение сразу в режиме редактирования (Edit Mode)" Margin="0,3" Checked="SettingControl_Changed" Unchecked="SettingControl_Changed"/>
                                     <CheckBox x:Name="ThumbnailsBox" Content="Показывать сгенерированные миниатюры текстур .ytd в списке" Margin="0,6,0,3" Checked="SettingControl_Changed" Unchecked="SettingControl_Changed"/>
