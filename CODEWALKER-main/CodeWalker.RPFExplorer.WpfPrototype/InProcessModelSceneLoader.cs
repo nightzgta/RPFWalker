@@ -47,11 +47,12 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             string sceneDirectory,
             out bool cacheHit,
             CancellationToken cancellationToken = default,
-            string preferredYtdPath = null)
+            string preferredYtdPath = null,
+            Func<byte[]> readArchiveModel = null)
         {
             if (string.IsNullOrWhiteSpace(extractedPath)) throw new ArgumentNullException(nameof(extractedPath));
             var fullPath = Path.GetFullPath(extractedPath);
-            if (!File.Exists(fullPath)) throw new FileNotFoundException("Файл модели не найден.", fullPath);
+            if (readArchiveModel == null && !File.Exists(fullPath)) throw new FileNotFoundException("Файл модели не найден.", fullPath);
 
             var hasPreferredYtd = !string.IsNullOrWhiteSpace(preferredYtdPath) && File.Exists(preferredYtdPath);
             var fullPreferredYtd = hasPreferredYtd ? Path.GetFullPath(preferredYtdPath) : null;
@@ -78,7 +79,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             }
 
             cacheHit = false;
-            var built = BuildScene(fullPath, sceneDirectory, cancellationToken, fullPreferredYtd);
+            var built = BuildScene(fullPath, sceneDirectory, cancellationToken, fullPreferredYtd, readArchiveModel);
 
             lock (cacheLock)
             {
@@ -170,13 +171,16 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             }
         }
 
-        private static NativeModelScene BuildScene(string fullPath, string sceneDirectory, CancellationToken cancellationToken, string preferredYtdPath = null)
+        private static NativeModelScene BuildScene(string fullPath, string sceneDirectory, CancellationToken cancellationToken, string preferredYtdPath, Func<byte[]> readArchiveModel)
         {
             cancellationToken.ThrowIfCancellationRequested();
             EnsureKnownVehicleShadersInJenkIndex();
             var name = Path.GetFileName(fullPath);
             var lower = name.ToLowerInvariant();
-            var data = File.ReadAllBytes(fullPath);
+            var resourceWatch = System.Diagnostics.Stopwatch.StartNew();
+            var data = readArchiveModel?.Invoke() ?? File.ReadAllBytes(fullPath);
+            var readMs = resourceWatch.Elapsed.TotalMilliseconds;
+            resourceWatch.Restart();
             RpfResourceFileEntry entry;
             if (data.Length >= 16 && BitConverter.ToUInt32(data, 0) == 0x37435352)
             {
@@ -194,8 +198,12 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             entry.NameHash = JenkHash.GenHash(lower);
             entry.ShortNameHash = JenkHash.GenHash(Path.GetFileNameWithoutExtension(lower) ?? lower);
 
+            var unpackMs = resourceWatch.Elapsed.TotalMilliseconds;
+            resourceWatch.Restart();
             var adapter = new ModelViewerSceneAdapter(null, null, null);
             var session = adapter.Open(entry, data);
+            var parseMs = resourceWatch.Elapsed.TotalMilliseconds;
+            resourceWatch.Restart();
             var propCorrection = session.UsePreviewOrientationCorrection || ModelTextureMatcher.NeedsPropOrientationCorrection(name);
 
             Texture diffuseTexture = null;
@@ -756,6 +764,8 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             scene.NativeSkeletonTemplate = skeleton;
             scene.IsWeapon = DetectWeaponModel(fullPath, scene.Bones);
 
+            AppLog.Write(FormattableString.Invariant(
+                $"[MODEL_VIEWER] {name} resourceReadMs={readMs:F1} resourceUnpackMs={unpackMs:F1} resourceParseMs={parseMs:F1} sceneBuildMs={resourceWatch.Elapsed.TotalMilliseconds:F1}"));
             return scene;
         }
 

@@ -87,7 +87,40 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             cancellationToken.ThrowIfCancellationRequested();
 
             var normalizedGender = string.Equals(gender, "female", StringComparison.OrdinalIgnoreCase) ? "female" : "male";
-            var bundle = GetOrLoadPedBundle(normalizedGender, cancellationToken);
+            return ComposeWithPed(userScene, modelFileName, GetOrLoadPedBundle(normalizedGender, cancellationToken), cancellationToken);
+        }
+
+        internal static (NativeModelScene Scene, Skeleton Skeleton) CreateAnimationPreviewPed(string ped, CancellationToken token)
+        {
+            var bundle = GetOrLoadPedBundle(ped, token);
+            var skeleton = bundle.SourceSkeleton?.Clone();
+            if (bundle.Meshes.Count == 0 || skeleton == null) return (null, null);
+
+            var scene = ComposeWithPed(new NativeModelScene(), null, bundle, token);
+            var levels = scene.Meshes.GroupBy(mesh => mesh.ComponentName ?? string.Empty)
+                .ToDictionary(group => group.Key, group => group.Min(mesh => LodRank(mesh.LodName)));
+            // The animation viewer displays a single LOD. Don't animate or upload hidden variants.
+            scene.Meshes.RemoveAll(mesh => LodRank(mesh.LodName) != levels[mesh.ComponentName ?? string.Empty]);
+            foreach (var mesh in scene.Meshes) mesh.LodName = "High";
+            scene.VertexCount = scene.Meshes.Sum(mesh => mesh.Positions?.Length ?? 0);
+            scene.TriangleCount = scene.Meshes.Sum(mesh => (mesh.Indices?.Length ?? 0) / 3);
+            return (scene, skeleton);
+
+            static int LodRank(string lod) => lod?.ToUpperInvariant() switch
+            {
+                null or "HIGH" => 0,
+                "MED" or "MEDIUM" => 1,
+                "LOW" => 2,
+                "VLOW" => 3,
+                _ => 4
+            };
+        }
+
+        internal static Skeleton GetAnimationSkeleton(string ped, CancellationToken token)
+            => GetOrLoadPedBundle(ped, token).SourceSkeleton?.Clone();
+
+        private static NativeModelScene ComposeWithPed(NativeModelScene userScene, string modelFileName, CachedPedBundle bundle, CancellationToken cancellationToken)
+        {
             if (bundle.Meshes.Count == 0) throw new FileNotFoundException("Для просмотра на PED укажите папку GTA V в настройках или установите дополнительные ресурсы через Setup.");
             var replacedSlot = DetectComponentSlot(modelFileName);
 
@@ -243,6 +276,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 });
             }
 
+            CenterPedAtOrigin(combined);
             return combined;
         }
 
@@ -305,7 +339,26 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 });
             }
 
+            CenterPedAtOrigin(combined);
             return combined;
+        }
+
+        private static void CenterPedAtOrigin(NativeModelScene scene)
+        {
+            var center = scene.Bones.FirstOrDefault(bone => bone.Name == "SKEL_Spine2")
+                ?? scene.Bones.FirstOrDefault(bone => bone.Name == "SKEL_Spine3")
+                ?? scene.Bones.FirstOrDefault(bone => bone.Name == "SKEL_Pelvis");
+            if (center == null) return;
+
+            var offset = -center.Position;
+            scene.PedPlacementOffset = offset;
+            foreach (var mesh in scene.Meshes)
+            {
+                if (scene.IsWeapon && !mesh.IsPedMesh || mesh.Positions == null) continue;
+                // Keep cached meshes and the GTA bind positions used by skinning intact.
+                mesh.Positions = Array.ConvertAll(mesh.Positions, position => position + offset);
+            }
+            foreach (var bone in scene.Bones) bone.Position += offset;
         }
 
         public static Skeleton GetPedSkeletonClone(string gender, CancellationToken cancellationToken = default)
@@ -347,21 +400,31 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             lock (CacheLock)
             {
                 if (BundleCache.TryGetValue(cacheKey, out var raceWinner)) return raceWinner;
-                if (built.Meshes.Count != 0) BundleCache[cacheKey] = built;
+                if (built.Meshes.Count != 0)
+                {
+                    if (gender.StartsWith("player_", StringComparison.Ordinal))
+                    {
+                        foreach (var key in BundleCache.Keys.Where(key => key.StartsWith("player_", StringComparison.Ordinal)).ToArray())
+                            BundleCache.Remove(key);
+                    }
+                    BundleCache[cacheKey] = built;
+                }
                 return built;
             }
         }
 
         private static CachedPedBundle LoadPedBundleFromDisk(string gender, string game, bool gen9, CancellationToken cancellationToken)
         {
-            var pedFolderName = string.Equals(gender, "female", StringComparison.OrdinalIgnoreCase)
-                ? "mp_f_freemode_01"
-                : "mp_m_freemode_01";
+            var protagonist = gender is "player_zero" or "player_one" or "player_two";
+            var pedFolderName = protagonist ? gender : gender == "female" ? "mp_f_freemode_01" : "mp_m_freemode_01";
             var pedRoot = ResolvePedDirectory(pedFolderName);
             const string gameArchive = "x64v.rpf";
-            var selector = Path.Combine(@"models\cdimages\streamedpeds_mp.rpf", pedFolderName);
+            var pedArchive = protagonist ? "streamedpeds_players.rpf" : "streamedpeds_mp.rpf";
+            var selector = Path.Combine(@"models\cdimages", pedArchive, pedFolderName);
             var gameFolder = GamePreviewAssets.Browse(game, gen9, gameArchive, selector);
-            var fromGame = gameFolder?.Files.Any(entry => entry.Name.Equals("head_000_r.ydd", StringComparison.OrdinalIgnoreCase)) == true;
+            var fromGame = gameFolder?.Files.Any(entry =>
+                entry.Name.Equals("head_000_r.ydd", StringComparison.OrdinalIgnoreCase) ||
+                protagonist && entry.Name.Equals("head_000_u.ydd", StringComparison.OrdinalIgnoreCase)) == true;
             PedManifest manifest;
             if (fromGame)
             {
@@ -438,6 +501,19 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             }
 
             var bundle = new CachedPedBundle();
+            if (protagonist && fromGame)
+            {
+                var skeletonPath = GamePreviewAssets.Extract(game, gen9, gameArchive,
+                    Path.Combine(gameArchive, @"models\cdimages", pedArchive, pedFolderName + ".yft"), cancellationToken);
+                if (File.Exists(skeletonPath))
+                {
+                    var entry = CreateEntry(skeletonPath, out var data);
+                    var yft = new YftFile();
+                    yft.Load(data, entry);
+                    SetBundleSkeleton(bundle, yft.Fragment?.Drawable?.Skeleton);
+                }
+            }
+
             var registeredTextures = new Dictionary<Texture, string>(ReferenceEqualityComparer.Instance);
             var invalidChars = Path.GetInvalidFileNameChars();
             var adapter = new ModelViewerSceneAdapter(null, null, null);
@@ -480,27 +556,8 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
 
                 if (bundle.Bones.Count == 0)
                 {
-                    var skeleton = session.Meshes.Select(m => m.OwnerDrawable?.Skeleton).FirstOrDefault(s => s?.Bones?.Items != null);
-                    var bones = skeleton?.Bones?.Items;
-                    if (bones != null)
-                    {
-                        skeleton.ResetBoneTransforms();
-                        bundle.SourceSkeleton = skeleton.Clone();
-                        foreach (var bone in bones)
-                        {
-                            var p = bone.AnimTransform.TranslationVector;
-                            if (!string.IsNullOrWhiteSpace(bone.Name) && !bundle.BoneAnimTransforms.ContainsKey(bone.Name))
-                            {
-                                bundle.BoneAnimTransforms[bone.Name] = bone.AnimTransform;
-                            }
-                            bundle.Bones.Add(new NativeBone
-                            {
-                                Name = bone.Name ?? "Bone",
-                                ParentIndex = bone.ParentIndex,
-                                Position = ToYUp(p)
-                            });
-                        }
-                    }
+                    var skeleton = session.Meshes.Select(m => m.OwnerDrawable?.Skeleton).FirstOrDefault(candidate => candidate?.Bones?.Items != null);
+                    SetBundleSkeleton(bundle, skeleton);
                 }
 
                 var compName = modelItem.Component ?? "ped";
@@ -705,6 +762,25 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             }
 
             return bundle;
+        }
+
+        private static void SetBundleSkeleton(CachedPedBundle bundle, Skeleton skeleton)
+        {
+            if (skeleton?.Bones?.Items is not { Length: > 0 } bones) return;
+            skeleton.ResetBoneTransforms();
+            bundle.SourceSkeleton = skeleton.Clone();
+            foreach (var bone in bones)
+            {
+                var transform = bone.AnimTransform;
+                if (!string.IsNullOrWhiteSpace(bone.Name)) bundle.BoneAnimTransforms.TryAdd(bone.Name, transform);
+                bundle.Bones.Add(new NativeBone
+                {
+                    Name = bone.Name ?? "Bone",
+                    ParentIndex = bone.ParentIndex,
+                    Tag = bone.Tag,
+                    Position = ToYUp(transform.TranslationVector)
+                });
+            }
         }
 
         private static string ResolvePedDirectory(string pedFolderName)

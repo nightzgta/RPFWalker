@@ -357,8 +357,7 @@
                               SelectionMode="Extended"
                               VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.IsVirtualizingWhenGrouping="True"
                               VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel" ScrollViewer.CanContentScroll="True"
-                              ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto"
-                              SizeChanged="FileList_SizeChanged"
+                              ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollBarVisibility="Auto"
                               ItemContainerStyle="{StaticResource FileRow}" SelectionChanged="FileList_SelectionChanged"
                               MouseDoubleClick="FileList_MouseDoubleClick" PreviewMouseLeftButtonDown="FileList_PreviewMouseLeftButtonDown"
                               PreviewMouseRightButtonDown="FileList_PreviewMouseRightButtonDown" MouseMove="FileList_MouseMove" GridViewColumnHeader.Click="FileListHeader_Click">
@@ -465,9 +464,10 @@
                                 <GridView.ColumnHeaderContainerStyle>
                                     <Style TargetType="GridViewColumnHeader" BasedOn="{StaticResource {x:Type GridViewColumnHeader}}">
                                         <Setter Property="ContextMenu" Value="{StaticResource ColumnHeaderContextMenu}"/>
+                                        <EventSetter Event="Loaded" Handler="FileListColumnHeader_Loaded"/>
                                     </Style>
                                 </GridView.ColumnHeaderContainerStyle>
-                                <GridViewColumn x:Name="NameColumn" Width="290">
+                                <GridViewColumn x:Name="NameColumn">
                                     <GridViewColumn.Header>
                                         <GridViewColumnHeader x:Name="NameColumnHeader" Tag="Name">
                                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
@@ -480,36 +480,38 @@
                                     </GridViewColumn.Header>
                                     <GridViewColumn.CellTemplate>
                                         <DataTemplate>
-                                            <Grid VerticalAlignment="Center">
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="Auto"/>
-                                                    <ColumnDefinition Width="*"/>
-                                                </Grid.ColumnDefinitions>
-                                                <Grid Grid.Column="0" Width="20" Height="20" Margin="0,0,8,0" VerticalAlignment="Center">
-                                                    <Border x:Name="TextureFrame" Visibility="Collapsed"
-                                                            Background="{StaticResource TextureCheckerBrush}"
-                                                            BorderBrush="{DynamicResource Border}" BorderThickness="1" CornerRadius="3"/>
-                                                    <Image x:Name="FileIcon" Source="{Binding Icon}" Width="15" Height="15"
-                                                           Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"
-                                                           SnapsToDevicePixels="True"/>
-                                                    <Image x:Name="YtdThumbnail" Source="{Binding TextureThumbnail}" Visibility="Collapsed"
-                                                           Width="18" Height="18" Stretch="UniformToFill" Margin="1"
-                                                           RenderOptions.BitmapScalingMode="HighQuality" Loaded="YtdThumbnail_Loaded"
-                                                           DataContextChanged="YtdThumbnail_DataContextChanged"/>
+                                            <local:FileListMeasuredCell ColumnKey="Name" WidthNeeded="FileListCell_WidthNeeded">
+                                                <Grid VerticalAlignment="Center">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                        <ColumnDefinition Width="*"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <Grid Grid.Column="0" Width="20" Height="20" Margin="0,0,8,0" VerticalAlignment="Center">
+                                                        <Border x:Name="TextureFrame" Visibility="Collapsed"
+                                                                Background="{StaticResource TextureCheckerBrush}"
+                                                                BorderBrush="{DynamicResource Border}" BorderThickness="1" CornerRadius="3"/>
+                                                        <Image x:Name="FileIcon" Source="{Binding Icon}" Width="15" Height="15"
+                                                               Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                               SnapsToDevicePixels="True"/>
+                                                        <Image x:Name="YtdThumbnail" Source="{Binding TextureThumbnail}" Visibility="Collapsed"
+                                                               Width="18" Height="18" Stretch="UniformToFill" Margin="1"
+                                                               RenderOptions.BitmapScalingMode="HighQuality" Loaded="YtdThumbnail_Loaded"
+                                                               DataContextChanged="YtdThumbnail_DataContextChanged"/>
+                                                    </Grid>
+                                                    <TextBlock x:Name="FileNameText" Grid.Column="1" Text="{Binding Name}" VerticalAlignment="Center"
+                                                               Foreground="{DynamicResource Text}"/>
+                                                    <TextBox x:Name="InlineRenameBox" Grid.Column="1"
+                                                             Text="{Binding EditingName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                             Visibility="Collapsed" VerticalAlignment="Center" VerticalContentAlignment="Center"
+                                                             Height="22" MinHeight="20" Padding="4,0,4,0" Margin="-3,0,2,0"
+                                                             FontSize="{DynamicResource ExplorerRowFontSize}"
+                                                             Background="{DynamicResource CanvasDeep}" Foreground="{DynamicResource Text}"
+                                                             BorderBrush="{DynamicResource Accent}" BorderThickness="1"
+                                                             PreviewKeyDown="InlineRenameBox_PreviewKeyDown"
+                                                             LostKeyboardFocus="InlineRenameBox_LostKeyboardFocus"
+                                                             IsVisibleChanged="InlineRenameBox_IsVisibleChanged"/>
                                                 </Grid>
-                                                <TextBlock x:Name="FileNameText" Grid.Column="1" Text="{Binding Name}" VerticalAlignment="Center"
-                                                           Foreground="{DynamicResource Text}" TextTrimming="CharacterEllipsis"/>
-                                                <TextBox x:Name="InlineRenameBox" Grid.Column="1"
-                                                         Text="{Binding EditingName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                                         Visibility="Collapsed" VerticalAlignment="Center" VerticalContentAlignment="Center"
-                                                         Height="22" MinHeight="20" Padding="4,0,4,0" Margin="-3,0,2,0"
-                                                         FontSize="{DynamicResource ExplorerRowFontSize}"
-                                                         Background="{DynamicResource CanvasDeep}" Foreground="{DynamicResource Text}"
-                                                         BorderBrush="{DynamicResource Accent}" BorderThickness="1"
-                                                         PreviewKeyDown="InlineRenameBox_PreviewKeyDown"
-                                                         LostKeyboardFocus="InlineRenameBox_LostKeyboardFocus"
-                                                         IsVisibleChanged="InlineRenameBox_IsVisibleChanged"/>
-                                            </Grid>
+                                            </local:FileListMeasuredCell>
                                             <DataTemplate.Triggers>
                                                 <DataTrigger Binding="{Binding IsRenaming}" Value="True">
                                                     <Setter TargetName="FileNameText" Property="Visibility" Value="Collapsed"/>
@@ -531,7 +533,7 @@
                                         </DataTemplate>
                                     </GridViewColumn.CellTemplate>
                                 </GridViewColumn>
-                                <GridViewColumn x:Name="TypeColumn" Width="110">
+                                <GridViewColumn x:Name="TypeColumn">
                                     <GridViewColumn.Header>
                                         <GridViewColumnHeader x:Name="TypeColumnHeader" Tag="Type">
                                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
@@ -544,27 +546,29 @@
                                     </GridViewColumn.Header>
                                     <GridViewColumn.CellTemplate>
                                         <DataTemplate>
-                                            <Grid x:Name="ArchiveTypeCell" HorizontalAlignment="Left" VerticalAlignment="Center"
-                                                  Loaded="ArchiveTypeCell_Loaded" DataContextChanged="ArchiveTypeCell_DataContextChanged">
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="*"/>
-                                                    <ColumnDefinition Width="Auto"/>
-                                                </Grid.ColumnDefinitions>
-                                                <TextBlock Text="{Binding Type}" TextTrimming="CharacterEllipsis"
-                                                           Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center"/>
-                                                <Border x:Name="ArchiveEncryptionBadge" Grid.Column="1" Margin="5,0,0,0"
-                                                        Width="30" Height="14" Padding="2,0" CornerRadius="2"
-                                                        VerticalAlignment="Center" SnapsToDevicePixels="True"
-                                                        Style="{StaticResource FluentBadgeBorder}"
-                                                        Background="{DynamicResource ArchiveEncryptionBlueFill}"
-                                                        BorderBrush="{DynamicResource ArchiveEncryptionBlueBorder}"
-                                                        ToolTip="Шифрование архива">
-                                                    <TextBlock x:Name="ArchiveEncryptionBadgeText" Text="{Binding ArchiveEncryption}"
-                                                               Foreground="{DynamicResource ArchiveEncryptionBlue}"
-                                                               FontFamily="Consolas" FontSize="10" FontWeight="Normal"
-                                                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                                </Border>
-                                            </Grid>
+                                            <local:FileListMeasuredCell ColumnKey="Type" WidthNeeded="FileListCell_WidthNeeded">
+                                                <Grid x:Name="ArchiveTypeCell" HorizontalAlignment="Left" VerticalAlignment="Center"
+                                                      Loaded="ArchiveTypeCell_Loaded" DataContextChanged="ArchiveTypeCell_DataContextChanged">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Text="{Binding Type}"
+                                                               Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center"/>
+                                                    <Border x:Name="ArchiveEncryptionBadge" Grid.Column="1" Margin="5,0,0,0"
+                                                            Width="30" Height="14" Padding="2,0" CornerRadius="2"
+                                                            VerticalAlignment="Center" SnapsToDevicePixels="True"
+                                                            Style="{StaticResource FluentBadgeBorder}"
+                                                            Background="{DynamicResource ArchiveEncryptionBlueFill}"
+                                                            BorderBrush="{DynamicResource ArchiveEncryptionBlueBorder}"
+                                                            ToolTip="Шифрование архива">
+                                                        <TextBlock x:Name="ArchiveEncryptionBadgeText" Text="{Binding ArchiveEncryption}"
+                                                                   Foreground="{DynamicResource ArchiveEncryptionBlue}"
+                                                                   FontFamily="Consolas" FontSize="10" FontWeight="Normal"
+                                                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                    </Border>
+                                                </Grid>
+                                            </local:FileListMeasuredCell>
                                             <DataTemplate.Triggers>
                                                 <DataTrigger Binding="{Binding ArchiveEncryption}" Value="{x:Null}">
                                                     <Setter TargetName="ArchiveEncryptionBadge" Property="Visibility" Value="Collapsed"/>
@@ -578,7 +582,7 @@
                                         </DataTemplate>
                                     </GridViewColumn.CellTemplate>
                                 </GridViewColumn>
-                                <GridViewColumn x:Name="SizeColumn" Width="90" DisplayMemberBinding="{Binding Size}">
+                                <GridViewColumn x:Name="SizeColumn">
                                     <GridViewColumn.Header>
                                         <GridViewColumnHeader x:Name="SizeColumnHeader" Tag="SizeBytes">
                                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
@@ -589,8 +593,15 @@
                                             </StackPanel>
                                         </GridViewColumnHeader>
                                     </GridViewColumn.Header>
+                                    <GridViewColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <local:FileListMeasuredCell ColumnKey="Size" WidthNeeded="FileListCell_WidthNeeded">
+                                                <TextBlock Text="{Binding Size}" VerticalAlignment="Center"/>
+                                            </local:FileListMeasuredCell>
+                                        </DataTemplate>
+                                    </GridViewColumn.CellTemplate>
                                 </GridViewColumn>
-                                <GridViewColumn x:Name="PathColumn" Width="320">
+                                <GridViewColumn x:Name="PathColumn">
                                     <GridViewColumn.Header>
                                         <GridViewColumnHeader x:Name="PathColumnHeader" Tag="Path">
                                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
@@ -603,11 +614,13 @@
                                     </GridViewColumn.Header>
                                     <GridViewColumn.CellTemplate>
                                         <DataTemplate>
-                                            <TextBlock Text="{Binding Path}" ToolTip="{Binding Path}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
+                                            <local:FileListMeasuredCell ColumnKey="Path" WidthNeeded="FileListCell_WidthNeeded">
+                                                <TextBlock Text="{Binding Path}" ToolTip="{Binding Path}" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
+                                            </local:FileListMeasuredCell>
                                         </DataTemplate>
                                     </GridViewColumn.CellTemplate>
                                 </GridViewColumn>
-                                <GridViewColumn x:Name="ExtensionColumn" Width="96">
+                                <GridViewColumn x:Name="ExtensionColumn">
                                     <GridViewColumn.Header>
                                         <GridViewColumnHeader x:Name="ExtensionColumnHeader" Tag="ExtensionLabel">
                                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
@@ -620,11 +633,13 @@
                                     </GridViewColumn.Header>
                                     <GridViewColumn.CellTemplate>
                                         <DataTemplate>
-                                            <TextBlock Text="{Binding ExtensionLabel}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
+                                            <local:FileListMeasuredCell ColumnKey="Extension" WidthNeeded="FileListCell_WidthNeeded">
+                                                <TextBlock Text="{Binding ExtensionLabel}" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
+                                            </local:FileListMeasuredCell>
                                         </DataTemplate>
                                     </GridViewColumn.CellTemplate>
                                 </GridViewColumn>
-                                <GridViewColumn x:Name="AttributesColumn" Width="165">
+                                <GridViewColumn x:Name="AttributesColumn">
                                     <GridViewColumn.Header>
                                         <GridViewColumnHeader x:Name="AttributesColumnHeader" Tag="Attributes">
                                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
@@ -637,11 +652,13 @@
                                     </GridViewColumn.Header>
                                     <GridViewColumn.CellTemplate>
                                         <DataTemplate>
-                                            <TextBlock Text="{Binding Attributes}" ToolTip="{Binding Attributes}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center"/>
+                                            <local:FileListMeasuredCell ColumnKey="Attributes" WidthNeeded="FileListCell_WidthNeeded">
+                                                <TextBlock Text="{Binding Attributes}" ToolTip="{Binding Attributes}" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center"/>
+                                            </local:FileListMeasuredCell>
                                         </DataTemplate>
                                     </GridViewColumn.CellTemplate>
                                 </GridViewColumn>
-                                <GridViewColumn x:Name="ModifiedColumn" Width="135">
+                                <GridViewColumn x:Name="ModifiedColumn">
                                     <GridViewColumn.Header>
                                         <GridViewColumnHeader x:Name="ModifiedColumnHeader" Tag="ModifiedTicks">
                                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
@@ -654,7 +671,9 @@
                                     </GridViewColumn.Header>
                                     <GridViewColumn.CellTemplate>
                                         <DataTemplate>
-                                            <TextBlock Text="{Binding ModifiedText}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
+                                            <local:FileListMeasuredCell ColumnKey="Modified" WidthNeeded="FileListCell_WidthNeeded">
+                                                <TextBlock Text="{Binding ModifiedText}" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
+                                            </local:FileListMeasuredCell>
                                         </DataTemplate>
                                     </GridViewColumn.CellTemplate>
                                 </GridViewColumn>

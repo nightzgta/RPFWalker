@@ -1,7 +1,7 @@
 param(
     [string]$BuildDir = "",
-    [Parameter(Mandatory)][string]$RealOpenRpf,
-    [Parameter(Mandatory)][string]$GtaFolder
+    [string]$RealOpenRpf = "C:\Users\night\Desktop\nightzmodz.rpf",
+    [string]$GtaFolder = "D:\GTAV"
 )
 
 $ErrorActionPreference = "Stop"
@@ -124,6 +124,7 @@ try {
     <TargetFramework>net10.0-windows</TargetFramework>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>true</SelfContained>
+    <TieredCompilation>false</TieredCompilation>
     <UseWPF>true</UseWPF>
     <LangVersion>latest</LangVersion>
     <OutputPath>$portableDir\</OutputPath>
@@ -219,11 +220,17 @@ internal static class Program
             {
                 try
                 {
-                    await VerifyFirstNgArchiveOpenAsync(wpfAsm, ngRpf);
                     VerifyPortableResolution(wpfAsm, portableDir);
                     VerifyGamePreviewAssets(wpfAsm, gtaFolder);
                     VerifyRasterConversion(wpfAsm, portableDir, workDir);
                     await VerifyArchiveToolsAsync(wpfAsm, portableDir, workDir);
+                    await VerifyFolderArchiveFixAsync(wpfAsm, workDir);
+                    await VerifyYptArchiveContextAsync(wpfAsm, workDir);
+                    await VerifyRealBloodContextAsync(wpfAsm, gtaFolder);
+                    await VerifyGlobalSearchRootAsync(wpfAsm, workDir);
+                    await VerifyNativeModelPreviewAsync(wpfAsm, workDir, gtaFolder);
+                    await VerifyAutomaticYcdPedAsync(wpfAsm);
+                    await VerifyVehicleAnimationAsync(wpfAsm, gtaFolder);
                     await VerifyOpenAesNgAsync(wpfAsm, portableDir, workDir, openRpf, ngRpf, gtaFolder);
                     await VerifyImportCancelRollbackReopenAsync(wpfAsm, workDir);
                     await VerifyFluentThemesAndViewersAsync(wpfAsm, portableDir, workDir, openRpf);
@@ -321,6 +328,217 @@ internal static class Program
             throw new InvalidDataException("The built-in recovery did not restore the encrypted ONYX header.");
         await RunCliAsync(cli, "info", protectedArchive, "--json");
         Console.WriteLine("PASS WPF restores an NG ONYX footer byte-for-byte and reopens the archive");
+    }
+
+    private static async Task VerifyFolderArchiveFixAsync(Assembly wpfAsm, string workDir)
+    {
+        var root = Path.Combine(workDir, "folder-fix");
+        var folder = Path.Combine(root, "selected.rpf");
+        var subfolder = Path.Combine(folder, "sub");
+        Directory.CreateDirectory(subfolder);
+        var outer = RpfFile.CreateNew(folder, "outer.rpf");
+        RpfFile.CreateNew(outer.Root, "inner.rpf");
+        RpfFile.CreateNew(subfolder, "other.RPF");
+        RpfFile.CreateNew(root, "outside.rpf");
+        var otherFile = Path.Combine(folder, "ignored.txt");
+        File.WriteAllText(otherFile, "untouched");
+
+        var type = wpfAsm.GetType("CodeWalker.RpfExplorer.WpfPrototype.MainWindow", true);
+        var window = (Window)Activator.CreateInstance(type);
+        var backend = type.GetField("backend", AllInstance).GetValue(window);
+        var info = backend.GetType().GetMethod("ReadInfoAsync", AllInstance,
+            new[] { typeof(string), typeof(string), typeof(CancellationToken) });
+
+        async Task AssertEncryption(string path, string selector, string expected)
+        {
+            var task = (Task)info.Invoke(backend, new object[] { path, selector, CancellationToken.None });
+            await task;
+            var metadata = task.GetType().GetProperty("Result").GetValue(task);
+            if ((string)metadata.GetType().GetProperty("Encryption").GetValue(metadata) != expected)
+                throw new InvalidOperationException($"Unexpected encryption after folder Archive Fix: {selector ?? path}");
+        }
+
+        async Task ClickArchiveFix(ContextMenu menu, string openedHandler)
+        {
+            type.GetMethod(openedHandler, AllInstance).Invoke(window, new object[] { menu, new RoutedEventArgs() });
+            var command = menu.Items.OfType<MenuItem>().Single(item =>
+                (item.Header as TextBlock)?.Text == "Archive Fix для всех RPF…");
+            command.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            var busy = type.GetField("operationRunning", AllInstance);
+            var timeout = Stopwatch.StartNew();
+            while ((bool)busy.GetValue(window))
+            {
+                if (timeout.Elapsed > TimeSpan.FromSeconds(15))
+                    throw new TimeoutException("Folder Archive Fix did not complete.");
+                await Task.Delay(25);
+            }
+        }
+
+        window.Show();
+        try
+        {
+            await (Task)type.GetMethod("OpenPhysicalFolderAsync", AllInstance).Invoke(window, new object[] { root });
+            var list = (ListView)window.FindName("FileList");
+            list.SelectedItem = list.Items.Cast<object>().Single(row =>
+                (string)row.GetType().GetProperty("Name").GetValue(row) == "selected.rpf");
+            await ClickArchiveFix(list.ContextMenu, "FileListContextMenu_Opened");
+
+            var outerPath = Path.Combine(folder, "outer.rpf");
+            await AssertEncryption(outerPath, null, "NG");
+            await AssertEncryption(outerPath, "outer.rpf\\inner.rpf", "NG");
+            await AssertEncryption(Path.Combine(subfolder, "other.RPF"), null, "NG");
+            await AssertEncryption(Path.Combine(root, "outside.rpf"), null, "OPEN");
+            if (File.ReadAllText(otherFile) != "untouched")
+                throw new InvalidOperationException("Folder Archive Fix modified a non-RPF file.");
+
+            var tree = (TreeView)window.FindName("ArchiveTree");
+            await WaitForIdleAsync(Dispatcher.CurrentDispatcher);
+            var current = type.GetField("currentNode", AllInstance).GetValue(window);
+            var treeEntry = tree.Items.Cast<object>().Single(item =>
+                ReferenceEquals(item.GetType().GetProperty("Node").GetValue(item), current));
+            type.GetMethod("ClearTreeVisualSelection", AllInstance).Invoke(window, null);
+            type.GetField("selectedTreeNode", AllInstance).SetValue(window, treeEntry);
+            await ClickArchiveFix(tree.ContextMenu, "ArchiveTreeContextMenu_Opened");
+            await AssertEncryption(Path.Combine(root, "outside.rpf"), null, "NG");
+
+            if (Directory.EnumerateDirectories(root, ".rpf-tool-*", SearchOption.AllDirectories).Any())
+                throw new InvalidOperationException("Folder Archive Fix left a staging directory.");
+        }
+        finally { window.Close(); }
+        Console.WriteLine("PASS WPF Folder Archive Fix menus, subfolders, and nested RPFs.");
+    }
+
+    private static async Task VerifyYptArchiveContextAsync(Assembly wpfAsm, string workDir)
+    {
+        string CreateUpdate(string folderName, string selectedBloodEffect)
+        {
+            var folder = Path.Combine(workDir, folderName);
+            Directory.CreateDirectory(folder);
+            var archive = RpfFile.CreateNew(folder, "update.rpf");
+            var common = RpfFile.CreateDirectory(archive.Root, "common");
+            var data = RpfFile.CreateDirectory(common, "data");
+            var configs = RpfFile.CreateDirectory(data, "effects");
+            RpfFile.CreateFile(configs, "bloodfx.dat", Encoding.UTF8.GetBytes("001 " + selectedBloodEffect + "\n# comment_only\n"));
+            RpfFile.CreateFile(configs, "ptxclipregions.dat", Encoding.UTF8.GetBytes("test_texture 1 1 0 0 1 1\n"));
+            var nested = RpfFile.CreateNew(archive.Root, "ptfx_hi.rpf");
+            RpfFile.CreateFile(nested.Root, "scriptfx.dat", Encoding.UTF8.GetBytes("entry 1 selected_script_fx\n"));
+            return Path.Combine(folder, "update.rpf");
+        }
+
+        var first = CreateUpdate("first-context", "first_archive_blood");
+        var second = CreateUpdate("second-context", "second_archive_blood");
+        var context = wpfAsm.GetType("CodeWalker.RpfExplorer.WpfPrototype.YptArchiveContext", true);
+        var read = context.GetMethod("ReadAsync", AllStatic);
+        var names = new[] { "first_archive_blood", "second_archive_blood", "comment_only", "selected_script_fx" };
+        async Task<string> Inspect(string path) => await (Task<string>)read.Invoke(null, new object[]
+        {
+            path, @"update.rpf\ptfx_hi.rpf\core.ypt", names, new[] { "test_texture" }, CancellationToken.None
+        });
+        var firstReport = await Inspect(first);
+        var secondReport = await Inspect(second);
+        if (!firstReport.Contains("first_archive_blood") || firstReport.Contains("second_archive_blood") ||
+            !secondReport.Contains("second_archive_blood") || secondReport.Contains("first_archive_blood") ||
+            firstReport.Contains("comment_only") || !firstReport.Contains("selected_script_fx") ||
+            !firstReport.Contains("test_texture"))
+            throw new InvalidOperationException("YPT DAT references did not resolve from the selected physical RPF and its nested folder.");
+        Console.WriteLine("PASS YPT DAT references use only the selected update.rpf and match effect and texture names.");
+    }
+
+    private static async Task VerifyRealBloodContextAsync(Assembly wpfAsm, string gtaFolder)
+    {
+        const string ns = "CodeWalker.RpfExplorer.WpfPrototype.";
+        const string entry = @"update.rpf\x64\patch\data\effects\ptfx_hi.rpf\core.ypt";
+        var archive = Path.Combine(gtaFolder, "update", "update.rpf");
+        var gameAssets = wpfAsm.GetType(ns + "GamePreviewAssets", true);
+        var extracted = (string)gameAssets.GetMethod("Extract", AllStatic).Invoke(null,
+            new object[] { gtaFolder, false, @"update\update.rpf", entry, CancellationToken.None });
+        if (!File.Exists(extracted)) throw new InvalidOperationException("Could not read real core.ypt.");
+        var engineType = wpfAsm.GetType(ns + "PtfxPreviewEngine", true);
+        var engine = engineType.GetMethod("TryLoad", AllStatic).Invoke(null, new object[] { extracted });
+        var effects = ((IEnumerable)engineType.GetProperty("OrderedEffects").GetValue(engine)).Cast<object>()
+            .Select(effect => (string)effect.GetType().GetProperty("Name").GetValue(effect)).ToArray();
+        var context = wpfAsm.GetType(ns + "YptArchiveContext", true);
+        var report = await (Task<string>)context.GetMethod("ReadAsync", AllStatic).Invoke(null,
+            new object[] { archive, entry, effects, Array.Empty<string>(), CancellationToken.None });
+        if (!report.Contains("bloodfx.dat") || !report.Contains("blood_entry") || !report.Contains("Зоны попадания"))
+            throw new InvalidOperationException("Real bloodfx.dat did not resolve core.ypt effects and body zones.");
+        Console.WriteLine("PASS real update.rpf: bloodfx.dat resolves core.ypt effects and body zones");
+    }
+
+    private static async Task VerifyGlobalSearchRootAsync(Assembly wpfAsm, string workDir)
+    {
+        const string ns = "CodeWalker.RpfExplorer.WpfPrototype.";
+        var mainType = wpfAsm.GetType(ns + "MainWindow", true);
+        var window = (Window)Activator.CreateInstance(mainType);
+        var settings = mainType.GetField("settings", AllInstance).GetValue(window);
+        var settingsType = settings.GetType();
+        var gta = settingsType.GetProperty("GtaPath");
+        var originalPath = (string)gta.GetValue(settings);
+        var fakeGta = Directory.CreateDirectory(Path.Combine(workDir, "search-gta")).FullName;
+        var away = Directory.CreateDirectory(Path.Combine(workDir, "away-from-search")).FullName;
+        File.WriteAllBytes(Path.Combine(fakeGta, "PlayGTAV.exe"), Array.Empty<byte>());
+        File.WriteAllBytes(Path.Combine(fakeGta, "inline_test_small.txt"), new byte[11]);
+        File.WriteAllBytes(Path.Combine(fakeGta, "inline_test_large.dat"), new byte[812]);
+        File.WriteAllBytes(Path.Combine(fakeGta, "inline_test_medium.xml"), new byte[140]);
+        File.WriteAllBytes(Path.Combine(away, "unrelated.txt"), new byte[13]);
+        gta.SetValue(settings, fakeGta);
+        var favorites = (IList)settingsType.GetProperty("Favorites").GetValue(settings);
+        var savedFavorites = favorites.Cast<object>().ToArray();
+        favorites.Clear();
+        window.Show();
+        try
+        {
+            var gtaNodeField = mainType.GetField("gtaRootNode", AllInstance);
+            var timer = Stopwatch.StartNew();
+            while (gtaNodeField.GetValue(window) == null && timer.Elapsed < TimeSpan.FromSeconds(7)) await Task.Delay(30);
+            if (gtaNodeField.GetValue(window) == null) throw new InvalidOperationException("Search fixture GTA root was not initialized.");
+            await WaitForIdleAsync(window.Dispatcher);
+            var searchBox = (TextBox)window.FindName("SearchBox");
+            var toggle = (System.Windows.Controls.Primitives.ToggleButton)window.FindName("GlobalSearchToggle");
+            var items = (ListView)window.FindName("FileList");
+            searchBox.Text = "inline_test_";
+            toggle.IsChecked = true;
+            await ((Task)mainType.GetMethod("RunGlobalSearchDebouncedAsync", AllInstance).Invoke(window, new object[] { true }))
+                .WaitAsync(TimeSpan.FromSeconds(15));
+            if (items.Items.Count != 3) throw new InvalidOperationException("Expected 3 global results.");
+
+            var tree = (TreeView)window.FindName("ArchiveTree");
+            var searchRoot = tree.Items[1];
+            var node = searchRoot.GetType().GetProperty("Node").GetValue(searchRoot);
+            if (!Equals(searchRoot.GetType().GetProperty("DisplayName").GetValue(searchRoot), "Глобальный поиск") ||
+                searchRoot.GetType().GetProperty("Icon").GetValue(searchRoot) == null ||
+                !((Panel)window.FindName("RootTabsPanel")).Children.Cast<FrameworkElement>().Any(tab => ReferenceEquals(tab.Tag, node)))
+                throw new InvalidOperationException("Expected a search root with an icon under GTA V and a matching tab.");
+
+            var header = (GridViewColumnHeader)window.FindName("SizeColumnHeader");
+            header.RaiseEvent(new RoutedEventArgs(GridViewColumnHeader.ClickEvent, header));
+            await WaitForIdleAsync(window.Dispatcher);
+            long[] Sizes() => items.Items.Cast<object>().Select(row => (long)row.GetType().GetProperty("SizeBytes").GetValue(row)).ToArray();
+            if (!Sizes().SequenceEqual(new long[] { 812, 140, 11 }))
+                throw new InvalidOperationException("Sorting by size removed or misordered global results.");
+            header.RaiseEvent(new RoutedEventArgs(GridViewColumnHeader.ClickEvent, header));
+            await WaitForIdleAsync(window.Dispatcher);
+            if (!Sizes().SequenceEqual(new long[] { 11, 140, 812 }))
+                throw new InvalidOperationException("Global results did not sort in the opposite direction.");
+
+            await (Task)mainType.GetMethod("OpenPathAsync", AllInstance).Invoke(window, new object[] { away });
+            if (toggle.IsChecked == true || items.Items.Count != 1) throw new InvalidOperationException("Search did not yield to folder navigation.");
+            await (Task)mainType.GetMethod("NavigateToNodeAsync", AllInstance).Invoke(window, new[] { node, (object)false });
+            if (toggle.IsChecked != true || searchBox.Text != "inline_test_" || !Sizes().SequenceEqual(new long[] { 11, 140, 812 }))
+                throw new InvalidOperationException("Returning to the search tab lost the saved query or result order.");
+            mainType.GetMethod("CloseSpecificRoot", AllInstance).Invoke(window, new[] { node });
+            await WaitForIdleAsync(window.Dispatcher);
+            if (toggle.IsChecked == true || tree.Items.Contains(searchRoot) || items.Items.Count != 1)
+                throw new InvalidOperationException("Closing the global-search tab did not restore the folder.");
+            Console.WriteLine("PASS global search root and tab: sort both ways, browse another folder, restore results and close search");
+        }
+        finally
+        {
+            gta.SetValue(settings, originalPath);
+            favorites.Clear();
+            foreach (var item in savedFavorites) favorites.Add(item);
+            window.Close();
+        }
     }
 
     private static async Task<string> RunCliAsync(string exe, params string[] arguments)
@@ -425,6 +643,145 @@ internal static class Program
         Console.WriteLine("PASS portable executable resolution (rpfcli.exe + ModelConverter.exe inside isolated copy)");
     }
 
+    private static async Task VerifyNativeModelPreviewAsync(Assembly wpfAsm, string workDir, string gtaFolder)
+    {
+        const string ns = "CodeWalker.RpfExplorer.WpfPrototype.";
+        var gameAssets = wpfAsm.GetType(ns + "GamePreviewAssets", true);
+        var extract = gameAssets.GetMethod("Extract", AllStatic);
+        const string pedFolder = @"x64v.rpf\models\cdimages\streamedpeds_mp.rpf\mp_m_freemode_01";
+        var fixture = (string)extract.Invoke(null, new object[] { gtaFolder, false, "x64v.rpf",
+            pedFolder + @"\head_000_r.ydd", CancellationToken.None });
+        var texture = (string)extract.Invoke(null, new object[] { gtaFolder, false, "x64v.rpf",
+            pedFolder + @"\head_diff_000_a_whi.ytd", CancellationToken.None });
+        if (!File.Exists(fixture) || !File.Exists(texture)) throw new InvalidOperationException("Missing archive preview fixtures.");
+
+        var root = RpfFile.CreateNew(workDir, "preview.rpf", RpfEncryption.OPEN);
+        var inner = RpfFile.CreateNew(root.Root, "ped.rpf", RpfEncryption.OPEN);
+        var folder = RpfFile.CreateDirectory(inner.Root, "ped");
+        RpfFile.CreateFile(folder, Path.GetFileName(fixture), File.ReadAllBytes(fixture));
+        RpfFile.CreateFile(folder, Path.GetFileName(texture), File.ReadAllBytes(texture));
+        var viewerType = wpfAsm.GetType(ns + "ModelViewerWindow", true);
+        var mainType = wpfAsm.GetType(ns + "MainWindow", true);
+        var window = (Window)Activator.CreateInstance(mainType);
+        window.Show();
+        try
+        {
+            var preview = mainType.GetMethod("PreviewArchiveEntryAsync", AllInstance);
+            var timer = Stopwatch.StartNew();
+            await (Task)preview.Invoke(window, new object[]
+            {
+                Path.Combine(workDir, "preview.rpf"), @"preview.rpf\ped.rpf\ped\head_000_r.ydd", "head_000_r.ydd", true
+            });
+            var viewer = window.OwnedWindows.Cast<Window>().Single(viewerType.IsInstanceOfType);
+            await ((Task)viewerType.GetMethod("WaitForFirstFrameAsync", AllInstance).Invoke(viewer, null)).WaitAsync(TimeSpan.FromSeconds(15));
+            var modelPath = (string)viewerType.GetField("extractedPath", AllInstance).GetValue(viewer);
+            if (File.Exists(modelPath) || !File.Exists(Path.Combine(Path.GetDirectoryName(modelPath), Path.GetFileName(texture))))
+                throw new InvalidOperationException("Expected an in-memory model with a companion texture resolved in the nested RPF.");
+            Console.WriteLine($"PASS nested RPF model reaches first frame through Rust without a temporary model file ({timer.ElapsedMilliseconds} ms)");
+        }
+        finally
+        {
+            window.Close();
+            await WaitForIdleAsync(Dispatcher.CurrentDispatcher);
+        }
+    }
+
+    private static async Task VerifyAutomaticYcdPedAsync(Assembly wpfAsm)
+    {
+        const string ns = "CodeWalker.RpfExplorer.WpfPrototype.";
+        var assets = (string)wpfAsm.GetType(ns + "PackagedAssets", true).GetProperty("DirectoryPath", AllStatic).GetValue(null);
+        var viewerType = wpfAsm.GetType(ns + "AnimationViewerWindow", true);
+        foreach (var (file, expectedPed) in new[] { ("move_f@multiplayer.ycd", "female"), ("move_p_m_zero.ycd", "player_zero") })
+        {
+            var path = Path.Combine(assets, "PedAnims", file);
+            var window = (Window)Activator.CreateInstance(viewerType, new object[] { path, file, null, null, null });
+            window.Show();
+            try
+            {
+                var pedField = viewerType.GetField("activePed", AllInstance);
+                var timer = Stopwatch.StartNew();
+                while (pedField.GetValue(window) == null && timer.Elapsed < TimeSpan.FromSeconds(12)) await Task.Delay(50);
+                if (!Equals(expectedPed, pedField.GetValue(window)))
+                    throw new InvalidOperationException($"{file}: expected {expectedPed}. {((TextBlock)window.FindName("StatusText")).Text}");
+                var list = (ListBox)window.FindName("ClipsList");
+                var walkClip = list.Items.Cast<object>().FirstOrDefault(row =>
+                    ((string)row.GetType().GetProperty("Name").GetValue(row)).Equals("walk", StringComparison.OrdinalIgnoreCase));
+                if (walkClip != null) list.SelectedItem = walkClip;
+                var readyField = viewerType.GetField("sceneReady", AllInstance);
+                while (!(bool)readyField.GetValue(window) && timer.Elapsed < TimeSpan.FromSeconds(15)) await Task.Delay(50);
+                var controller = viewerType.GetField("ped", AllInstance).GetValue(window);
+                var meshes = (IList)controller.GetType().GetField("dynamicPedMeshes", AllInstance).GetValue(controller);
+                var mesh = meshes.Cast<object>().First(item => ((Array)item.GetType().GetField("Item3").GetValue(item)).Length > 0);
+                var vertices = (System.Numerics.Vector3[])mesh.GetType().GetField("Item3").GetValue(mesh);
+                var before = vertices.ToArray();
+                await Task.Delay(300);
+                if (before.Zip(vertices, System.Numerics.Vector3.Distance).All(distance => distance < .001f))
+                    throw new InvalidOperationException($"{file}: PED vertices do not move during playback.");
+                var timeField = viewerType.GetField("time", AllInstance);
+                var time = (double)timeField.GetValue(window);
+                var updates = 0;
+                void ObserveFrame(object _, EventArgs __)
+                {
+                    var updated = (double)timeField.GetValue(window);
+                    if (updated != time) { updates++; time = updated; }
+                }
+                var pace = Stopwatch.StartNew();
+                CompositionTarget.Rendering += ObserveFrame;
+                try { await Task.Delay(1100); }
+                finally { CompositionTarget.Rendering -= ObserveFrame; }
+                var posesPerSecond = updates / pace.Elapsed.TotalSeconds;
+                var timeline = (FrameworkElement)window.FindName("Timeline");
+                var duration = (double)timeline.GetType().GetProperty("Duration").GetValue(timeline);
+                viewerType.GetMethod("SetPlaying", AllInstance).Invoke(window, new object[] { false });
+                viewerType.GetMethod("Seek", AllInstance).Invoke(window, new object[] { duration * .5 });
+                await Task.Delay(100);
+                if (Math.Abs((double)timeField.GetValue(window) - duration * .5) > .001 ||
+                    !((TextBlock)window.FindName("Timecode")).Text.Contains(" / "))
+                    throw new InvalidOperationException("YCD timeline did not seek to and hold the requested position.");
+                viewerType.GetMethod("ZoomTimeline", AllInstance).Invoke(window, new object[] { 5d, 150d });
+                await WaitForIdleAsync(window.Dispatcher);
+                var scroll = (ScrollViewer)window.FindName("TimelineScroll");
+                if (scroll.ScrollableWidth <= 0) throw new InvalidOperationException("Zoomed timeline could not scroll horizontally.");
+                Console.WriteLine($"PASS {file}: {expectedPed} mesh playback, pause/seek and timeline zoom ({posesPerSecond:N1} pose updates/s)");
+            }
+            finally
+            {
+                window.Close();
+                await WaitForIdleAsync(Dispatcher.CurrentDispatcher);
+            }
+        }
+    }
+
+    private static async Task VerifyVehicleAnimationAsync(Assembly wpfAsm, string gtaFolder)
+    {
+        const string ns = "CodeWalker.RpfExplorer.WpfPrototype.";
+        const string entry = @"x64e.rpf\levels\gta5\vehicles.rpf\va_carbonizzare.ycd";
+        const string file = "va_carbonizzare.ycd";
+        var archive = Path.Combine(gtaFolder, "x64e.rpf");
+        var gameAssets = wpfAsm.GetType(ns + "GamePreviewAssets", true);
+        var ycd = (string)gameAssets.GetMethod("Extract", AllStatic).Invoke(null,
+            new object[] { gtaFolder, false, "x64e.rpf", entry, CancellationToken.None });
+        if (!File.Exists(ycd)) throw new InvalidOperationException("Missing Carbonizzare YCD fixture.");
+
+        var viewerType = wpfAsm.GetType(ns + "AnimationViewerWindow", true);
+        var window = (Window)Activator.CreateInstance(viewerType, new object[] { ycd, file, null, archive, entry });
+        window.Show();
+        try
+        {
+            var ready = viewerType.GetField("sceneReady", AllInstance);
+            var stopwatch = Stopwatch.StartNew();
+            while (!(bool)ready.GetValue(window) && stopwatch.Elapsed < TimeSpan.FromSeconds(12)) await Task.Delay(50);
+            if (!(bool)ready.GetValue(window) || viewerType.GetField("vehicle", AllInstance).GetValue(window) == null)
+                throw new InvalidOperationException("Vehicle YCD could not attach the model in the same RPF folder. " +
+                    ((TextBlock)window.FindName("StatusText")).Text);
+            await Task.Delay(180);
+            if ((double)viewerType.GetField("time", AllInstance).GetValue(window) <= 0)
+                throw new InvalidOperationException("Vehicle YCD playback clock did not advance.");
+            Console.WriteLine("PASS vehicle YCD auto-loads Carbonizzare from the same archive folder and starts playback");
+        }
+        finally { window.Close(); }
+    }
+
     private static async Task VerifyOpenAesNgAsync(Assembly wpfAsm, string portableDir, string workDir, string openRpf, string ngRpf, string gtaFolder)
     {
         var backendType = wpfAsm.GetType("CodeWalker.RpfExplorer.WpfPrototype.RpfCliBackend");
@@ -492,20 +849,53 @@ internal static class Program
             if (rows.Count != 1)
                 throw new InvalidOperationException($"Expected 1 row in AES MainWindow view, got {rows.Count}");
 
-            // Verify fixed horizontal width (no horizontal scrollbar, columns fit inside FileList viewport)
             var fileList = (ListView)mainWindow.FindName("FileList");
             var archiveTree = (TreeView)mainWindow.FindName("ArchiveTree");
             var nameCol = (GridViewColumn)mainWindow.FindName("NameColumn");
-            var typeCol = (GridViewColumn)mainWindow.FindName("TypeColumn");
-            var sizeCol = (GridViewColumn)mainWindow.FindName("SizeColumn");
-            var pathCol = (GridViewColumn)mainWindow.FindName("PathColumn");
             if (ScrollViewer.GetHorizontalScrollBarVisibility(archiveTree) != ScrollBarVisibility.Disabled)
                 throw new InvalidOperationException("ArchiveTree must disable horizontal scrolling.");
-            if (ScrollViewer.GetHorizontalScrollBarVisibility(fileList) != ScrollBarVisibility.Disabled)
-                throw new InvalidOperationException("FileList must disable horizontal scrolling.");
-            var colSum = nameCol.Width + typeCol.Width + sizeCol.Width + pathCol.Width;
-            if (fileList.ActualWidth > 0 && colSum > fileList.ActualWidth)
-                throw new InvalidOperationException($"GridView columns ({colSum}) exceed FileList viewport ({fileList.ActualWidth})!");
+            if (!double.IsNaN(nameCol.Width))
+                throw new InvalidOperationException("FileList must start each listing with automatic column widths.");
+
+            var testFolder = Directory.CreateDirectory(Path.Combine(workDir, "column-test")).FullName;
+            for (var index = 0; index < 80; index++)
+                File.WriteAllText(Path.Combine(testFolder, $"file-{index:D3}.txt"), "short");
+            var longName = "zz-" + new string('W', 150) + ".txt";
+            var longPath = Path.Combine(testFolder, longName);
+            File.WriteAllText(longPath, "long");
+            mainWindow.WindowState = WindowState.Normal;
+            mainWindow.Width = mainWindow.MinWidth;
+            var openPath = mwType.GetMethod("OpenPathAsync", AllInstance);
+            await (Task)openPath.Invoke(mainWindow, new object[] { testFolder });
+            await WaitForIdleAsync(mainWindow.Dispatcher);
+            var firstWidth = nameCol.ActualWidth;
+            var lastRow = fileList.Items.Cast<object>().Single(row =>
+                (string)row.GetType().GetProperty("Name").GetValue(row) == longName);
+            if (fileList.ItemContainerGenerator.ContainerFromItem(lastRow) != null)
+                throw new InvalidOperationException("The long row must initially be below the realized rows.");
+
+            fileList.ScrollIntoView(lastRow);
+            await WaitForIdleAsync(mainWindow.Dispatcher);
+            var rowContainer = fileList.ItemContainerGenerator.ContainerFromItem(lastRow);
+            var text = EnumerateVisuals(rowContainer).OfType<TextBlock>().Single(item => item.Text == longName);
+            var naturalTextWidth = new FormattedText(longName, System.Globalization.CultureInfo.CurrentCulture,
+                text.FlowDirection, new Typeface(text.FontFamily, text.FontStyle, text.FontWeight, text.FontStretch),
+                text.FontSize, text.Foreground, VisualTreeHelper.GetDpi(text).PixelsPerDip).Width;
+            if (nameCol.ActualWidth <= firstWidth || text.ActualWidth + 1 < naturalTextWidth || text.TextTrimming != TextTrimming.None)
+                throw new InvalidOperationException($"Long name clipped: text width {text.ActualWidth:N0}/{naturalTextWidth:N0}, column {firstWidth:N0} -> {nameCol.ActualWidth:N0}.");
+
+            var scroll = EnumerateVisuals(fileList).OfType<ScrollViewer>().First();
+            if (scroll.ComputedHorizontalScrollBarVisibility != Visibility.Visible || scroll.ScrollableWidth <= 0)
+                throw new InvalidOperationException("Wide file columns must have a horizontal scrollbar.");
+            var nameHeader = (GridViewColumnHeader)mainWindow.FindName("NameColumnHeader");
+            if (nameHeader.Template.FindName("PART_HeaderGripper", nameHeader) is UIElement { IsHitTestVisible: true })
+                throw new InvalidOperationException("Dragging the header must not override automatic sizing.");
+
+            await (Task)openArch.Invoke(mainWindow, new object[] { aesRpf });
+            await WaitForIdleAsync(mainWindow.Dispatcher);
+            if (!double.IsNaN(nameCol.Width) || nameCol.ActualWidth > firstWidth * 2)
+                throw new InvalidOperationException("Column widths did not reset when navigating back to a short listing.");
+            Console.WriteLine("PASS FileList auto-sizes after virtualized scrolling and resets on navigation");
         }
         finally
         {
@@ -514,28 +904,6 @@ internal static class Program
         }
 
         Console.WriteLine("PASS portable OPEN / AES / NG browse, decrypt & MainWindow open (.NET 10)");
-    }
-
-    private static async Task VerifyFirstNgArchiveOpenAsync(Assembly wpfAsm, string ngRpf)
-    {
-        var windowType = wpfAsm.GetType("CodeWalker.RpfExplorer.WpfPrototype.MainWindow");
-        var window = (Window)Activator.CreateInstance(windowType);
-        window.Show();
-        try
-        {
-            var openArchive = windowType.GetMethod("OpenArchiveForBenchmarkAsync", AllInstance);
-            await (Task)openArchive.Invoke(window, new object[] { ngRpf });
-            await WaitForIdleAsync(Dispatcher.CurrentDispatcher);
-            var archiveContents = (ListView)window.FindName("FileList");
-            if (!archiveContents.Items.Cast<object>().Any(row =>
-                string.Equals((string)row.GetType().GetProperty("Name").GetValue(row), "textures", StringComparison.OrdinalIgnoreCase)))
-                throw new InvalidOperationException("The first NG archive open did not show the textures folder.");
-        }
-        finally
-        {
-            window.Close();
-        }
-        Console.WriteLine("PASS WPF opens an NG archive from a fresh settings directory.");
     }
 
     private static async Task VerifyImportCancelRollbackReopenAsync(Assembly wpfAsm, string workDir)

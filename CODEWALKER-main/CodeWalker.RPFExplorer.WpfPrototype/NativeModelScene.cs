@@ -17,6 +17,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         public string DirectoryPath { get; internal set; }
         public bool IsPropOrientationCorrected { get; internal set; }
         public bool HasPedMounted { get; internal set; }
+        public Vector3 PedPlacementOffset { get; internal set; }
         public bool IsFragment { get; internal set; }
         public bool IsVehicleFragment { get; internal set; }
         public bool IsWeapon { get; internal set; }

@@ -14,7 +14,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
-using Vortice.Wpf;
+using CodeWalker.RpfExplorer.WpfPrototype.Rendering;
 using NumericsMatrix4x4 = System.Numerics.Matrix4x4;
 using NumericsVector3 = System.Numerics.Vector3;
 
@@ -27,6 +27,8 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         private readonly string sourcePath;
         private readonly Func<string, Task> saveCallback;
         private readonly Func<Action<string>, CancellationToken, Task<string>> asyncPreparePath;
+        internal Func<CancellationToken, byte[]> ReadArchiveModel { get; init; }
+        internal Func<CancellationToken, Task> PrepareArchiveTextures { get; init; }
         private string sceneDirectory;
         private long fileSizeBytes;
         private readonly string detectedPedSlot;
@@ -122,6 +124,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             }
             nativeViewport = new DrawingSurface();
             renderer = new NativeModelRenderer(nativeViewport, renderOnDemand: true);
+            ViewAxes.AxisSelected += axis => renderer?.AlignToViewAxis(axis);
             this.extractedPath = extractedPath;
             this.displayName = string.IsNullOrWhiteSpace(displayName) ? Path.GetFileName(extractedPath ?? "Model") : displayName;
             this.sourcePath = sourcePath;
@@ -147,9 +150,9 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             gridVisible = appSettings.ModelShowGrid;
             skeletonVisible = appSettings.ModelShowSkeleton;
             wireframe = appSettings.ModelWireframe;
-            if (GridToggleButton != null) GridToggleButton.IsChecked = gridVisible;
-            if (SkeletonToggleButton != null) SkeletonToggleButton.IsChecked = skeletonVisible;
+            GridToggleButton.IsChecked = gridVisible;
             renderer.SetGrid(gridVisible);
+            if (SkeletonToggleButton != null) SkeletonToggleButton.IsChecked = skeletonVisible;
             renderer.SetSkeleton(skeletonVisible);
             renderer.SetBounds(appSettings.ModelShowBounds);
             renderer.SetWireframe(wireframe);
@@ -157,6 +160,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
 
             ApplyLightingPreset(string.IsNullOrWhiteSpace(appSettings.ModelLightingPreset) ? "Studio" : appSettings.ModelLightingPreset);
             UpdatePedUiState();
+            RenderFovSlider.Value = NativeModelRenderer.StudioFovDegrees;
             SetBackdropSelection(string.IsNullOrWhiteSpace(appSettings.ModelBackdrop) ? "graphite" : appSettings.ModelBackdrop);
             Loaded += ModelViewerWindow_Loaded;
             StateChanged += ModelViewerWindow_StateChanged;
@@ -210,37 +214,40 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             var token = loadCancellation?.Token ?? CancellationToken.None;
             try
             {
-                if (asyncPreparePath != null)
-                {
-                    StatusText.Text = "Извлечение модели…";
-                    var preparedPath = await asyncPreparePath(msg =>
-                    {
-                        Dispatcher.BeginInvoke((Action)(() =>
-                        {
-                            if (loadCancellation != null && !loadCancellation.IsCancellationRequested && StatusText != null && !string.IsNullOrWhiteSpace(msg))
-                            {
-                                StatusText.Text = msg;
-                            }
-                        }));
-                    }, token);
-                    token.ThrowIfCancellationRequested();
-                    if (!string.IsNullOrWhiteSpace(preparedPath))
-                    {
-                        extractedPath = preparedPath;
-                        sceneDirectory = Path.Combine(CacheManager.ForSource("ModelViewer", extractedPath), "v7");
-                        fileSizeBytes = File.Exists(extractedPath) ? new FileInfo(extractedPath).Length : 0L;
-                        FooterSizeText.Text = fileSizeBytes > 0 ? FormatSize(fileSizeBytes) : "—";
-                    }
-                }
+                var texturesWatch = Stopwatch.StartNew();
+                if (PrepareArchiveTextures != null) await PrepareArchiveTextures(token);
+                texturesWatch.Stop();
+                if (asyncPreparePath != null && ReadArchiveModel == null) await EnsureLocalModelAsync(token);
 
                 StatusText.Text = "Загрузка модели…";
                 NativeModelRenderer.BeginShaderWarmup();
                 var convertWatch = Stopwatch.StartNew();
                 NativeModelScene loadedScene = null;
                 var convertCacheHit = false;
+                var nativeReadMs = 0d;
+                NativeModelScene LoadScene(bool allowNative)
+                {
+                    return InProcessModelSceneLoader.LoadOrGetCached(extractedPath, sceneDirectory, out convertCacheHit, token,
+                        readArchiveModel: allowNative && ReadArchiveModel != null && !File.Exists(extractedPath) ? () =>
+                        {
+                            var readWatch = Stopwatch.StartNew();
+                            var bytes = ReadArchiveModel(token);
+                            nativeReadMs += readWatch.Elapsed.TotalMilliseconds;
+                            if (bytes != null) SetModelSize(bytes.LongLength);
+                            return bytes;
+                        } : null);
+                }
                 try
                 {
-                    loadedScene = await Task.Run(() => InProcessModelSceneLoader.LoadOrGetCached(extractedPath, sceneDirectory, out convertCacheHit, token), token);
+                    try
+                    {
+                        loadedScene = await Task.Run(() => LoadScene(allowNative: true), token);
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException && ReadArchiveModel != null && !File.Exists(extractedPath))
+                    {
+                        await EnsureLocalModelAsync(token);
+                        loadedScene = await Task.Run(() => LoadScene(allowNative: false), token);
+                    }
                 }
                 catch (OperationCanceledException)
                 {
@@ -249,6 +256,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 catch (Exception inProcEx)
                 {
                     AppLog.Write("[MODEL_VIEWER] in-process load failed, using fallback converter: " + inProcEx.Message);
+                    await EnsureLocalModelAsync(token);
                     var scenePath = Path.Combine(sceneDirectory, "model.rpfscene");
                     var needsExport = await Task.Run(() =>
                     {
@@ -310,6 +318,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                         profile.ConvertCacheHit, profile.ConvertMs, profile.SceneParseMs, profile.GpuUploadMs,
                         profile.FirstFrameMs, profile.FirstFrameDrawMs, profile.TotalToFirstFrameMs,
                         profile.MeshCount, profile.VertexCount, profile.TriangleCount, profile.UniqueTextureCount));
+                    AppLog.Write(FormattableString.Invariant($"[MODEL_VIEWER] archiveReadMs={nativeReadMs:F1} companionTexturesMs={texturesWatch.Elapsed.TotalMilliseconds:F1}"));
                     Dispatcher.BeginInvoke((Action)(() =>
                     {
                         if (loadCancellation == null || loadCancellation.IsCancellationRequested) return;
@@ -322,6 +331,8 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 renderer.SetPreparedScene(parsed.PreparedScene);
                 // Attach after PrepareScene has compiled the shaders off the dispatcher.
                 NativeViewportHost.Content = nativeViewport;
+                ViewAxes.Update(renderer.ViewBasis, renderer.AlignedViewAxis, renderer.IsOrthographic);
+                ViewAxes.Visibility = Visibility.Visible;
                 UpdateFooterMetrics(baseScene);
                 PopulateSceneTree(loadedScene, parsed);
                 ConfigureFragmentAndVehicleUi(loadedScene, token);
@@ -689,6 +700,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                     : Visibility.Collapsed;
             }
             renderer?.SetBackdropMode(mode);
+            UpdateRenderCamera();
         }
 
         private void UpdateBackdropButtons()
@@ -696,39 +708,6 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             if (BackdropGraphiteButton != null) BackdropGraphiteButton.IsChecked = string.Equals(activeBackdropMode, "graphite", StringComparison.OrdinalIgnoreCase);
             if (BackdropLightButton != null) BackdropLightButton.IsChecked = string.Equals(activeBackdropMode, "light", StringComparison.OrdinalIgnoreCase);
             if (BackdropTransparentButton != null) BackdropTransparentButton.IsChecked = string.Equals(activeBackdropMode, "transparent", StringComparison.OrdinalIgnoreCase);
-        }
-
-        private void QuickRenderPngButton_Click(object sender, RoutedEventArgs e)
-        {
-            if (renderer == null || currentScene == null)
-            {
-                StatusText.Text = "Сцена ещё не готова";
-                return;
-            }
-
-            var dialog = new SaveFileDialog
-            {
-                Filter = "PNG image|*.png",
-                FileName = Sanitize(Path.GetFileNameWithoutExtension(displayName)) + "_render.png"
-            };
-            if (dialog.ShowDialog(this) != true) return;
-
-            try
-            {
-                if (renderer.CaptureOffscreenPng(dialog.FileName, 1024, 1024, activeBackdropMode))
-                {
-                    StatusText.Text = "PNG сохранён: " + Path.GetFileName(dialog.FileName);
-                }
-                else
-                {
-                    SaveViewportPng(dialog.FileName);
-                    StatusText.Text = "Кадр сохранён: " + Path.GetFileName(dialog.FileName);
-                }
-            }
-            catch (Exception ex)
-            {
-                StatusText.Text = "PNG error: " + ex.Message;
-            }
         }
 
         internal Task WaitUntilReadyAsync() => sceneReady.Task;
@@ -763,6 +742,27 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                     }
                 }
             }
+        }
+
+        private async Task EnsureLocalModelAsync(CancellationToken token)
+        {
+            if (asyncPreparePath == null || File.Exists(extractedPath)) return;
+            StatusText.Text = "Извлечение модели…";
+            var preparedPath = await asyncPreparePath(null, token);
+            token.ThrowIfCancellationRequested();
+            if (string.IsNullOrEmpty(preparedPath) || !File.Exists(preparedPath))
+                throw new FileNotFoundException("Не удалось извлечь модель.", extractedPath);
+
+            extractedPath = preparedPath;
+            sceneDirectory = Path.Combine(CacheManager.ForSource("ModelViewer", extractedPath), "v7");
+            SetModelSize(new FileInfo(extractedPath).Length);
+        }
+
+        private void SetModelSize(long size)
+        {
+            fileSizeBytes = size;
+            if (Dispatcher.CheckAccess()) FooterSizeText.Text = FormatSize(size);
+            else Dispatcher.BeginInvoke(() => FooterSizeText.Text = FormatSize(size));
         }
 
         private async Task ExportSceneAsync(string scenePath, CancellationToken token)
@@ -835,7 +835,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
 
         private void GridToggleButton_Click(object sender, RoutedEventArgs e)
         {
-            gridVisible = GridToggleButton?.IsChecked == true;
+            gridVisible = GridToggleButton.IsChecked == true;
             renderer?.SetGrid(gridVisible);
         }
 
@@ -966,6 +966,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             animationYcdPath = path;
             try
             {
+                await EnsureLocalModelAsync(loadCancellation?.Token ?? CancellationToken.None);
                 var cache = Path.Combine(sceneDirectory, "animation-v2");
                 Directory.CreateDirectory(cache);
                 var probe = Path.Combine(cache, Path.GetFileName(animationYcdPath) + ".probe");
@@ -1030,6 +1031,8 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         {
             if (renderer == null) return;
             renderer.TickContinuousAnimations();
+            if (ViewAxes.IsVisible) ViewAxes.Update(renderer.ViewBasis, renderer.AlignedViewAxis, renderer.IsOrthographic);
+            if (RenderCameraPanel.IsVisible) RenderFovSlider.IsEnabled = !renderer.IsOrthographic;
             if (weaponPedController != null && pedVisible)
             {
                 weaponPedController.StepAndApply(renderer, weaponRenderStopwatch.Elapsed.TotalSeconds);
@@ -1056,10 +1059,10 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             else if (e.Key == Key.D1 || e.Key == Key.NumPad1) renderer?.SetStandardView("front");
             else if (e.Key == Key.D3 || e.Key == Key.NumPad3) renderer?.SetStandardView("side");
             else if (e.Key == Key.D7 || e.Key == Key.NumPad7) renderer?.SetStandardView("top");
+            else if (e.Key == Key.NumPad5) renderer?.ToggleProjection();
             else if (e.Key == Key.G)
             {
-                gridVisible = !gridVisible;
-                if (GridToggleButton != null) GridToggleButton.IsChecked = gridVisible;
+                GridToggleButton.IsChecked = gridVisible = !gridVisible;
                 renderer?.SetGrid(gridVisible);
             }
             else if (e.Key == Key.B)
@@ -1708,7 +1711,8 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                     loadCancellation?.Token ?? CancellationToken.None);
                 if (!string.IsNullOrEmpty(localYcd) && File.Exists(localYcd))
                 {
-                    new StructuredViewerWindow(localYcd, vehicleTuningPackage.CompanionYcdName) { Owner = this }.Show();
+                    new AnimationViewerWindow(localYcd, vehicleTuningPackage.CompanionYcdName, sourceArchive: vehicleTuningPackage.ArchivePath,
+                        sourceEntry: vehicleTuningPackage.CompanionYcdEntryPath) { Owner = this }.Show();
                 }
             }
             catch (Exception ex)
@@ -2063,6 +2067,8 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 weaponPedController = nextController;
                 renderer.SetPreparedScene(parsed.PreparedScene, preserveCamera: preserveCamera);
                 PopulateSceneTree(nextScene, parsed);
+                SkeletonToggleButton.Visibility = nextScene.Bones.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+                renderer.SetSkeleton(skeletonVisible);
 
                 if (WeaponPedAnimsPanel != null)
                 {
@@ -2083,7 +2089,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                     if (!preserveCamera)
                     {
                         renderer.SetFramingOverride(
-                            new NumericsVector3(0f, 0.94f, 0f),
+                            NumericsVector3.Zero,
                             1.08f,
                             34f * MathF.PI / 180f,
                             10f * MathF.PI / 180f,
@@ -2403,6 +2409,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
 
             try
             {
+                await EnsureLocalModelAsync(token);
                 var localYtd = option.LocalFilePath;
                 if ((string.IsNullOrWhiteSpace(localYtd) || !File.Exists(localYtd)) &&
                     !string.IsNullOrWhiteSpace(option.ArchiveEntryPath) &&

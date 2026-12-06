@@ -1,0 +1,46 @@
+<UserControl x:Class="CodeWalker.RpfExplorer.WpfPrototype.ModelViewAxes"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Width="100" Focusable="False">
+    <UserControl.Resources>
+        <Style x:Key="AxisButton" TargetType="Button">
+            <Setter Property="Width" Value="20"/>
+            <Setter Property="Height" Value="20"/>
+            <Setter Property="FontSize" Value="10"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid Background="Transparent">
+                            <Ellipse x:Name="FocusRing" Stroke="#E4ECFF" StrokeThickness="1" Opacity="0"/>
+                            <Ellipse Margin="{TemplateBinding Padding}"
+                                     Fill="{TemplateBinding Background}" Stroke="{TemplateBinding BorderBrush}"
+                                     StrokeThickness="1.25"/>
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="FocusRing" Property="Opacity" Value=".72"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="FocusRing" Property="Opacity" Value="1"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="FocusRing" Property="Fill" Value="#27FFFFFF"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+    <StackPanel>
+        <Canvas x:Name="AxisCanvas" Width="100" Height="100"/>
+        <Border x:Name="ViewBadge" HorizontalAlignment="Center" Padding="6,2"
+                Background="{DynamicResource OverlaySurface}" BorderBrush="{DynamicResource Border}"
+                BorderThickness="1" CornerRadius="4" IsHitTestVisible="False">
+            <TextBlock x:Name="ViewName" Foreground="{DynamicResource Text}" FontSize="9" FontWeight="SemiBold"/>
+        </Border>
+    </StackPanel>
+</UserControl>

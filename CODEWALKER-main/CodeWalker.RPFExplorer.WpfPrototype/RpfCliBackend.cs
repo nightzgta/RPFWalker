@@ -1268,6 +1268,10 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 if (File.Exists(candidate)) return candidate;
                 candidate = Path.Combine(directory.FullName, "CODEWALKER-main", "CodeWalker.CLI", "bin", "Debug", "net10.0-windows", "rpfcli.exe");
                 if (File.Exists(candidate)) return candidate;
+                candidate = Path.Combine(directory.FullName, "CodeWalker.CLI", "bin", "Debug", "net48", "rpfcli.exe");
+                if (File.Exists(candidate)) return candidate;
+                candidate = Path.Combine(directory.FullName, "CODEWALKER-main", "CodeWalker.CLI", "bin", "Debug", "net48", "rpfcli.exe");
+                if (File.Exists(candidate)) return candidate;
                 directory = directory.Parent;
             }
             return besideApplication;

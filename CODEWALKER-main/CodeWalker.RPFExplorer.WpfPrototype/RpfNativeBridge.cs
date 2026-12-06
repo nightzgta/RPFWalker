@@ -680,7 +680,8 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             string gtaPath,
             bool isGen9,
             out byte[] bytes,
-            out string error)
+            out string error,
+            CancellationToken cancellationToken = default)
         {
             bytes = null;
             error = null;
@@ -689,7 +690,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             if (!InvokeWithKeyRetry(
                 gtaPath,
                 isGen9,
-                CancellationToken.None,
+                cancellationToken,
                 (out IntPtr ptr, out UIntPtr len) => rpf_native_rpf_extract_entry(
                     archivePath ?? string.Empty,
                     entryPath ?? string.Empty,

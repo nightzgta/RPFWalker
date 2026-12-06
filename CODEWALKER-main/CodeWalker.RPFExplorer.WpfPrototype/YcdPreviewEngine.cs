@@ -3,6 +3,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
+using System.Threading;
 using NumericsVector3 = System.Numerics.Vector3;
 
 namespace CodeWalker.RpfExplorer.WpfPrototype
@@ -36,7 +38,9 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         public bool IsVehicleAnimation { get; private set; }
         public string SourcePath { get; private set; } = string.Empty;
 
-        public static YcdPreviewEngine TryLoad(string ycdPath)
+        public static YcdPreviewEngine TryLoad(string ycdPath) => TryLoad(ycdPath, null);
+
+        public static YcdPreviewEngine TryLoad(string ycdPath, string archiveEntry)
         {
             if (string.IsNullOrWhiteSpace(ycdPath) || !File.Exists(ycdPath)) return null;
             try
@@ -72,7 +76,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                     SourcePath = ycdPath
                 };
                 engine.IndexClips(ycd);
-                engine.DetectVehicleAnimation(ycdPath);
+                engine.DetectVehicleAnimation(archiveEntry ?? ycdPath);
                 return engine;
             }
             catch
@@ -84,27 +88,51 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         private void DetectVehicleAnimation(string ycdPath)
         {
             var fileName = Path.GetFileName(ycdPath ?? string.Empty);
-            var pedSkel = FreemodePedService.GetPedSkeletonClone("male");
-            var pedBonesMap = pedSkel?.BonesMap;
-            var totalTracks = 0;
-            var pedMatches = 0;
-            foreach (var c in clips)
-            {
-                var bids = c.PrimaryAnimation?.BoneIds?.data_items;
-                if (bids == null) continue;
-                for (var i = 0; i < bids.Length; i++)
-                {
-                    totalTracks++;
-                    if (pedBonesMap != null && pedBonesMap.ContainsKey(bids[i].BoneId))
-                    {
-                        pedMatches++;
-                    }
-                }
-            }
+            IsVehicleAnimation = fileName.StartsWith("va_", StringComparison.OrdinalIgnoreCase) ||
+                ycdPath.Contains("vehicles.rpf", StringComparison.OrdinalIgnoreCase);
+        }
 
-            var hasVaPrefix = fileName.StartsWith("va_", StringComparison.OrdinalIgnoreCase);
-            var inVehiclesFolder = (ycdPath ?? string.Empty).IndexOf("vehicles.rpf", StringComparison.OrdinalIgnoreCase) >= 0;
-            IsVehicleAnimation = hasVaPrefix || inVehiclesFolder || (totalTracks > 0 && pedMatches == 0);
+        internal string FindCompatiblePed(ClipDescriptor clip, string archiveEntry, CancellationToken token)
+        {
+            var animations = clip.AnimationLayers is { Count: > 0 }
+                ? clip.AnimationLayers.Select(layer => layer.Animation)
+                : Enumerable.Repeat(clip.PrimaryAnimation, 1);
+            var bones = animations.Where(anim => anim?.BoneIds?.data_items != null)
+                .SelectMany(anim => anim.BoneIds.data_items)
+                .Where(track => track.Track <= 2 && track.BoneId != 0)
+                .Select(track => track.BoneId)
+                .Distinct().ToArray();
+            if (bones.Length == 0) return null;
+
+            var clipHint = GetPedHint(clip.Name + "/" + clip.AnimationName);
+            var fileHint = GetPedHint((archiveEntry ?? SourcePath) + "/" + Path.GetFileName(SourcePath));
+            var hint = clipHint?.StartsWith("player_", StringComparison.Ordinal) == true
+                ? clipHint
+                : fileHint?.StartsWith("player_", StringComparison.Ordinal) == true ? fileHint : clipHint ?? fileHint;
+            if (hint != null && Coverage(hint) >= 0.6) return hint;
+
+            var male = Coverage("male");
+            if (male == 1d) return "male";
+            var female = Coverage("female");
+            if (Math.Max(male, female) < 0.6) return null;
+            return female > male ? "female" : "male";
+
+            double Coverage(string ped)
+            {
+                token.ThrowIfCancellationRequested();
+                var map = FreemodePedService.GetAnimationSkeleton(ped, token)?.BonesMap;
+                return map == null ? 0d : bones.Count(map.ContainsKey) / (double)bones.Length;
+            }
+        }
+
+        private static string GetPedHint(string name)
+        {
+            if (Regex.IsMatch(name, @"(?:^|[^a-z0-9])(?:player_zero|p_m_zero|michael)(?:[^a-z0-9]|$)", RegexOptions.IgnoreCase)) return "player_zero";
+            if (Regex.IsMatch(name, @"(?:^|[^a-z0-9])(?:player_one|p_m_one|franklin)(?:[^a-z0-9]|$)", RegexOptions.IgnoreCase)) return "player_one";
+            if (Regex.IsMatch(name, @"(?:^|[^a-z0-9])(?:player_two|p_m_two|trevor)(?:[^a-z0-9]|$)", RegexOptions.IgnoreCase)) return "player_two";
+            if (Regex.IsMatch(name, @"(?:^|[^a-z0-9])(?:mp_f_freemode_01|female|move_f|p_f)(?:[^a-z0-9]|$)", RegexOptions.IgnoreCase)) return "female";
+            if (Regex.IsMatch(name, @"(?:^|[^a-z0-9])(?:mp_m_freemode_01|male|move_m|p_m)(?:[^a-z0-9]|$)", RegexOptions.IgnoreCase)) return "male";
+            return null;
         }
 
         public static bool EvaluateAnimationAtTime(Animation anim, Skeleton skel, float timeSeconds)

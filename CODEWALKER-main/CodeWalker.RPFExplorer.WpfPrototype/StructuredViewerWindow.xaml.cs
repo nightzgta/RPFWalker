@@ -54,11 +54,12 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         private readonly string sourceArchivePath;
         private readonly string sourceEntryPath;
         private readonly Func<string, Task> saveCallback;
-        private NativeModelScene attachedVehicleScene;
-        private Skeleton attachedVehicleSkeleton;
-        private readonly Dictionary<uint, Matrix4x4> attachedVehicleBindInvGta = new Dictionary<uint, Matrix4x4>();
-        private readonly Dictionary<int, uint> attachedVehicleMeshBoneTags = new Dictionary<int, uint>();
-        private bool ycdVehicleDiscoveryAttempted;
+        private YcdVehiclePreview ycdVehiclePreview;
+        private NativeModelScene attachedVehicleScene => ycdVehiclePreview?.Scene;
+        private string activeYcdPed;
+        private WeaponPedAnimationController ycdPedController;
+        private WeaponPedAnimationController.StanceClip ycdPedStance;
+        private CancellationTokenSource ycdSelectionCancellation;
         private readonly NativeModelRenderer renderer;
         private readonly List<StructuredRow> allRows = new List<StructuredRow>();
         private readonly ObservableCollection<StructuredRow> visibleRows = new ObservableCollection<StructuredRow>();
@@ -73,6 +74,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         private string xmlPath;
         private XDocument document;
         private bool xmlLoaded;
+        private bool startInXml;
         private Task xmlLoadTask;
         private bool ycdSceneInitialized;
         private int lastRenderedYcdClipIndex = -1;
@@ -133,19 +135,21 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 var elapsed = Math.Min(0.25, System.Diagnostics.Stopwatch.GetElapsedTime(lastPreviewTick, now).TotalSeconds);
                 lastPreviewTick = now;
                 if (!playing) return;
-                previewTime += extension == ".ypt" ? elapsed : 0.033;
+                previewTime += elapsed;
                 if (extension == ".ypt")
                 {
                     RenderYptParticlesFrame();
                 }
-                else if (extension == ".ycd" && attachedVehicleScene != null)
+                else if (extension == ".ycd")
                 {
-                    RenderVehicleYcdFrame();
+                    if (attachedVehicleScene != null) RenderVehicleYcdFrame();
+                    else if (ycdPedStance != null) ycdPedController?.ApplyYcdPose(renderer, ycdPedStance, (float)previewTime);
                 }
             };
             previewTimer.Start();
             Closed += (_, __) =>
             {
+                ycdSelectionCancellation?.Cancel();
                 streamCts.Cancel();
                 streamCts.Dispose();
                 previewTimer.Stop();
@@ -163,6 +167,8 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             return b;
         }
 
+        internal void ShowXmlEditor() => startInXml = true;
+
         private async Task LoadAsync()
         {
             try
@@ -171,6 +177,12 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 Directory.CreateDirectory(cache);
                 xmlPath = Path.Combine(cache, Path.GetFileName(sourcePath) + ".xml");
                 ItemsList.ItemsSource = visibleRows;
+                if (startInXml)
+                {
+                    await EnsureXmlLoadedAsync(rebuildTreeAndRows: true);
+                    MainTabs.SelectedIndex = 2;
+                    return;
+                }
 
                 if (extension == ".ypt")
                 {
@@ -183,6 +195,12 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                         visibleRows.Clear();
 
                         var effects = ptfxEngine.OrderedEffects;
+                        if (!string.IsNullOrEmpty(sourceArchivePath) && !string.IsNullOrEmpty(sourceEntryPath))
+                        {
+                            YptArchiveContextTab.Visibility = Visibility.Visible;
+                            YptArchiveContextText.Text = "Поиск связанных DAT в открытом архиве…";
+                            _ = LoadYptArchiveContextAsync(effects, streamCts.Token);
+                        }
                         var initialCount = Math.Min(3, effects.Count);
                         for (var i = 0; i < initialCount; i++)
                         {
@@ -215,7 +233,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 }
                 else if (extension == ".ycd")
                 {
-                    ycdEngine = await Task.Run(() => YcdPreviewEngine.TryLoad(sourcePath));
+                    ycdEngine = await Task.Run(() => YcdPreviewEngine.TryLoad(sourcePath, sourceEntryPath));
                     if (ycdEngine != null && ycdEngine.Clips.Count > 0)
                     {
                         xmlLoaded = false;
@@ -247,13 +265,13 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                             await TryAutoLoadCompanionVehicleModelForYcdAsync(streamCts.Token);
                         }
 
-                        if (visibleRows.Count > 0) ItemsList.SelectedIndex = 0;
-                        DrawVisualization(preserveCamera: false);
                         StatusText.Text = attachedVehicleScene != null
                             ? $"{allRows.Count:N0} клипов · {ViewerName(extension)} (Авто 3D)"
                             : ycdEngine.IsVehicleAnimation
                                 ? $"{allRows.Count:N0} клипов · {ViewerName(extension)} (Авто-анимация)"
-                                : $"{allRows.Count:N0} клипов · {ViewerName(extension)} (3D Скелет)";
+                                : $"{allRows.Count:N0} клипов · {ViewerName(extension)}";
+                        if (visibleRows.Count > 0) ItemsList.SelectedIndex = 0;
+                        DrawVisualization(preserveCamera: false);
                         return;
                     }
                 }
@@ -275,6 +293,24 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             catch (Exception ex)
             {
                 StatusText.Text = "Ошибка декодирования: " + ex.Message;
+            }
+        }
+
+        private async Task LoadYptArchiveContextAsync(IReadOnlyList<PtfxPreviewEngine.PtfxEffectDescriptor> effects, CancellationToken token)
+        {
+            try
+            {
+                var report = await YptArchiveContext.ReadAsync(sourceArchivePath, sourceEntryPath,
+                    effects.Select(effect => effect.Name),
+                    effects.SelectMany(effect => effect.Emitters).Select(emitter => emitter.TextureName)
+                        .Where(name => !string.IsNullOrWhiteSpace(name)), token);
+                if (!token.IsCancellationRequested) YptArchiveContextText.Text = report;
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            catch (Exception ex)
+            {
+                AppLog.Write("YPT archive context FAILED: " + sourceArchivePath + " · " + ex);
+                if (!token.IsCancellationRequested) YptArchiveContextText.Text = "Не удалось прочитать связанные DAT.\n" + ex.Message;
             }
         }
 
@@ -1365,198 +1401,23 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             ViewportHint.Text = $"PTFX 3D · {selected.Name} · частиц {fallback.Sum(b => b.Billboards.Count)}";
         }
 
-        private static readonly Matrix4x4 YUpToGtaMatrix = new Matrix4x4(
-            1f, 0f, 0f, 0f,
-            0f, 0f, 1f, 0f,
-            0f, -1f, 0f, 0f,
-            0f, 0f, 0f, 1f);
-
-        private static readonly Matrix4x4 GtaToYUpMatrix = new Matrix4x4(
-            1f, 0f, 0f, 0f,
-            0f, 0f, -1f, 0f,
-            0f, 1f, 0f, 0f,
-            0f, 0f, 0f, 1f);
-
         private async Task TryAutoLoadCompanionVehicleModelForYcdAsync(CancellationToken token)
         {
-            if (ycdVehicleDiscoveryAttempted) return;
-            ycdVehicleDiscoveryAttempted = true;
             try
             {
-                var ycdStem = Path.GetFileNameWithoutExtension(sourcePath ?? string.Empty);
-                var carStem = ycdStem.StartsWith("va_", StringComparison.OrdinalIgnoreCase) ? ycdStem.Substring(3) : ycdStem;
-                if (string.IsNullOrWhiteSpace(carStem)) return;
-
-                string resolvedYftPath = null;
-                if (!string.IsNullOrWhiteSpace(sourceArchivePath) && File.Exists(sourceArchivePath))
-                {
-                    var hits = await VehicleTuningService.SearchArchiveEntriesAsync(sourceArchivePath, token);
-                    var yftHits = hits
-                        .Where(h => !h.IsDirectory && h.Name.EndsWith(".yft", StringComparison.OrdinalIgnoreCase) &&
-                                    h.Path.IndexOf("_mods.rpf", StringComparison.OrdinalIgnoreCase) < 0)
-                        .OrderByDescending(h => h.Name.Equals(carStem + "_hi.yft", StringComparison.OrdinalIgnoreCase))
-                        .ThenByDescending(h => h.Name.Equals(carStem + ".yft", StringComparison.OrdinalIgnoreCase))
-                        .ThenByDescending(h => h.Name.IndexOf(carStem, StringComparison.OrdinalIgnoreCase) >= 0)
-                        .ThenByDescending(h => h.Path.IndexOf("vehicles.rpf", StringComparison.OrdinalIgnoreCase) >= 0)
-                        .ToList();
-
-                    if (yftHits.Count > 0)
-                    {
-                        var chosen = yftHits[0];
-                        var cacheDir = CacheManager.ForSource("YcdVehicleModel", sourcePath);
-                        resolvedYftPath = await VehicleTuningService.ExtractEntryToCacheAsync(sourceArchivePath, chosen.Path, cacheDir, token);
-                        if (!string.IsNullOrEmpty(resolvedYftPath))
-                        {
-                            var chosenDir = Path.GetDirectoryName(resolvedYftPath);
-                            var chosenStem = Path.GetFileNameWithoutExtension(chosen.Name);
-                            if (chosenStem.EndsWith("_hi", StringComparison.OrdinalIgnoreCase))
-                            {
-                                chosenStem = chosenStem.Substring(0, chosenStem.Length - 3);
-                            }
-                            foreach (var ytdHit in hits.Where(h => !h.IsDirectory &&
-                                                                   h.Name.EndsWith(".ytd", StringComparison.OrdinalIgnoreCase) &&
-                                                                   (h.Name.Equals(chosenStem + "+hi.ytd", StringComparison.OrdinalIgnoreCase) ||
-                                                                    h.Name.Equals(chosenStem + ".ytd", StringComparison.OrdinalIgnoreCase) ||
-                                                                    h.Name.StartsWith(carStem, StringComparison.OrdinalIgnoreCase))).Take(4))
-                            {
-                                var pYtd = await VehicleTuningService.ExtractEntryToCacheAsync(sourceArchivePath, ytdHit.Path, cacheDir, token);
-                                if (!string.IsNullOrEmpty(pYtd) && File.Exists(pYtd) && !string.IsNullOrEmpty(chosenDir))
-                                {
-                                    var siblingTarget = Path.Combine(chosenDir, Path.GetFileName(pYtd));
-                                    if (!string.Equals(Path.GetFullPath(pYtd), Path.GetFullPath(siblingTarget), StringComparison.OrdinalIgnoreCase) &&
-                                        !File.Exists(siblingTarget))
-                                    {
-                                        Directory.CreateDirectory(chosenDir);
-                                        File.Copy(pYtd, siblingTarget, overwrite: false);
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                if (string.IsNullOrEmpty(resolvedYftPath) || !File.Exists(resolvedYftPath))
-                {
-                    var dir = Path.GetDirectoryName(sourcePath);
-                    if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir))
-                    {
-                        resolvedYftPath = Directory.EnumerateFiles(dir, "*.yft")
-                            .OrderByDescending(f => Path.GetFileName(f).Equals(carStem + "_hi.yft", StringComparison.OrdinalIgnoreCase))
-                            .ThenByDescending(f => Path.GetFileName(f).Equals(carStem + ".yft", StringComparison.OrdinalIgnoreCase))
-                            .FirstOrDefault(f => Path.GetFileName(f).IndexOf(carStem, StringComparison.OrdinalIgnoreCase) >= 0);
-                    }
-                }
-
-                if (string.IsNullOrEmpty(resolvedYftPath) || !File.Exists(resolvedYftPath) || token.IsCancellationRequested) return;
-
-                var scene = await Task.Run(() => InProcessModelSceneLoader.LoadOrGetCached(resolvedYftPath, null, out _, token), token);
-                if (scene == null || scene.Meshes.Count == 0 || token.IsCancellationRequested) return;
-
-                var yftData = await Task.Run(() => File.ReadAllBytes(resolvedYftPath), token);
-                Skeleton carSkel = null;
-                if (yftData.Length >= 16)
-                {
-                    RpfResourceFileEntry entry;
-                    if (BitConverter.ToUInt32(yftData, 0) == 0x37435352)
-                    {
-                        entry = RpfFile.CreateResourceFileEntry(ref yftData, 0);
-                        yftData = ResourceBuilder.Decompress(yftData);
-                    }
-                    else
-                    {
-                        entry = new RpfResourceFileEntry();
-                    }
-                    entry.Name = Path.GetFileName(resolvedYftPath);
-                    entry.NameLower = entry.Name.ToLowerInvariant();
-                    var yft = new YftFile();
-                    yft.Load(yftData, entry);
-                    carSkel = yft.Fragment?.Drawable?.Skeleton?.Clone();
-                }
-
-                attachedVehicleScene = scene;
-                attachedVehicleSkeleton = carSkel;
-                attachedVehicleBindInvGta.Clear();
-                attachedVehicleMeshBoneTags.Clear();
-
-                if (carSkel?.Bones?.Items != null)
-                {
-                    carSkel.ResetBoneTransforms();
-                    var boneTagByName = new Dictionary<string, uint>(StringComparer.OrdinalIgnoreCase);
-                    foreach (var b in carSkel.Bones.Items)
-                    {
-                        if (b == null) continue;
-                        var m = new Matrix4x4(
-                            b.AnimTransform.M11, b.AnimTransform.M12, b.AnimTransform.M13, 0f,
-                            b.AnimTransform.M21, b.AnimTransform.M22, b.AnimTransform.M23, 0f,
-                            b.AnimTransform.M31, b.AnimTransform.M32, b.AnimTransform.M33, 0f,
-                            b.AnimTransform.M41, b.AnimTransform.M42, b.AnimTransform.M43, 1f);
-                        if (Matrix4x4.Invert(m, out var inv))
-                        {
-                            attachedVehicleBindInvGta[b.Tag] = inv;
-                        }
-                        if (!string.IsNullOrWhiteSpace(b.Name))
-                        {
-                            boneTagByName[b.Name] = b.Tag;
-                        }
-                    }
-
-                    for (var mi = 0; mi < scene.Meshes.Count; mi++)
-                    {
-                        var bn = scene.Meshes[mi].BoneName;
-                        if (string.IsNullOrWhiteSpace(bn)) continue;
-                        if (boneTagByName.TryGetValue(bn, out var tag))
-                        {
-                            attachedVehicleMeshBoneTags[mi] = tag;
-                        }
-                    }
-                }
+                ycdVehiclePreview = await YcdVehiclePreview.LoadAsync(sourcePath, sourceArchivePath, sourceEntryPath, token);
             }
-            catch
-            {
-            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            catch (Exception ex) { AppLog.Write("YCD vehicle preview FAILED: " + ex); }
         }
 
         private void RenderVehicleYcdFrame()
         {
-            if (ycdEngine == null || attachedVehicleScene == null || attachedVehicleSkeleton?.BonesMap == null || renderer == null) return;
+            if (ycdVehiclePreview == null || ycdEngine == null) return;
             var selected = (ItemsList.SelectedItem as StructuredRow) ?? visibleRows.FirstOrDefault();
             if (selected == null || selected.ClipIndex < 0 || selected.ClipIndex >= ycdEngine.Clips.Count) return;
-
-            var clipDesc = ycdEngine.Clips[selected.ClipIndex];
-            var anim = clipDesc.PrimaryAnimation;
-            if (anim == null) return;
-
-            var dur = Math.Max(0.1f, clipDesc.Duration);
-            var t = clipDesc.StartTime + (float)(previewTime % dur);
-            if (!YcdPreviewEngine.EvaluateAnimationAtTime(anim, attachedVehicleSkeleton, t)) return;
-
-            var animatedBoneTags = new HashSet<uint>();
-            var boneItems = anim.BoneIds?.data_items;
-            if (boneItems != null)
-            {
-                for (var bi = 0; bi < boneItems.Length; bi++) animatedBoneTags.Add(boneItems[bi].BoneId);
-            }
-
-            var updates = new List<(int MeshIndex, Matrix4x4 LocalTransform)>();
-            foreach (var kv in attachedVehicleMeshBoneTags)
-            {
-                if (!animatedBoneTags.Contains(kv.Value)) continue;
-                if (!attachedVehicleSkeleton.BonesMap.TryGetValue((ushort)kv.Value, out var bone) || bone == null) continue;
-                if (!attachedVehicleBindInvGta.TryGetValue(kv.Value, out var bindInv)) continue;
-
-                var animGta = new Matrix4x4(
-                    bone.AnimTransform.M11, bone.AnimTransform.M12, bone.AnimTransform.M13, 0f,
-                    bone.AnimTransform.M21, bone.AnimTransform.M22, bone.AnimTransform.M23, 0f,
-                    bone.AnimTransform.M31, bone.AnimTransform.M32, bone.AnimTransform.M33, 0f,
-                    bone.AnimTransform.M41, bone.AnimTransform.M42, bone.AnimTransform.M43, 1f);
-                var deltaGta = bindInv * animGta;
-                var deltaYUp = YUpToGtaMatrix * deltaGta * GtaToYUpMatrix;
-                updates.Add((kv.Key, deltaYUp));
-            }
-            if (updates.Count > 0)
-            {
-                renderer.SetMultipleMeshTransforms(updates);
-            }
+            var clip = ycdEngine.Clips[selected.ClipIndex];
+            ycdVehiclePreview.Apply(renderer, WeaponPedAnimationController.CreateYcdStance(clip), (float)previewTime);
         }
 
         private void DrawYcd3D(IReadOnlyList<StructuredRow> rows, bool preserveCamera)
@@ -1614,45 +1475,99 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 return;
             }
 
-            if (selected != null && selected.ClipIndex >= 0 && (!ycdSceneInitialized || selected.ClipIndex != lastRenderedYcdClipIndex))
+            if (selected != null && selected.ClipIndex >= 0 && selected.ClipIndex != lastRenderedYcdClipIndex)
             {
                 lastRenderedYcdClipIndex = selected.ClipIndex;
-                var animClip = ycdEngine.BuildAnimationClip(selected.ClipIndex);
-                if (animClip != null)
-                {
-                    var poseScene = YcdPreviewEngine.BuildSceneFromClipPose(animClip);
-                    renderer.ClearParticleBatches();
-                    renderer.SetScene(poseScene, preserveCamera: ycdSceneInitialized && preserveCamera);
-                    ycdSceneInitialized = true;
-                    renderer.SetAnimation(animClip);
-                    renderer.SetAnimationPlaying(playing);
-                }
-                renderer.SetSkeleton(YcdSkeletonToggle?.IsChecked != false);
-                renderer.SetGrid(isGridVisible);
-                DetailsText.Text = $"Clip: {selected.Name}\nType: {selected.Type}\nDuration: {selected.YValue:0.###}с\n{selected.Metadata}";
+                _ = LoadYcdPedForClipAsync(selected, preserveCamera);
             }
-            else if (!ycdSceneInitialized)
-            {
-                ycdSceneInitialized = true;
-                renderer.ClearParticleBatches();
-                renderer.SetScene(ycdEngine.BuildInitialSkeletonScene(), preserveCamera: false);
-                renderer.SetSkeleton(YcdSkeletonToggle?.IsChecked != false);
-                renderer.SetGrid(isGridVisible);
-            }
+        }
 
-            ViewportHint.Text = selected != null
-                ? $"3D Скелет · {selected.Name} · {selected.SummaryLine} · ЛКМ: орбита"
-                : $"3D Скелет YCD · клипов: {rows.Count:N0}";
+        private async Task LoadYcdPedForClipAsync(StructuredRow row, bool preserveCamera)
+        {
+            ycdSelectionCancellation?.Cancel();
+            using var selection = CancellationTokenSource.CreateLinkedTokenSource(streamCts.Token);
+            ycdSelectionCancellation = selection;
+            var token = selection.Token;
+            var previousPed = activeYcdPed;
+            ycdPedStance = null;
+            ViewportHint.Text = "Подбор PED · " + row.Name;
+            try
+            {
+                var clip = ycdEngine.Clips[row.ClipIndex];
+                var preview = await Task.Run(() =>
+                {
+                    var ped = ycdEngine.FindCompatiblePed(clip, sourceEntryPath, token);
+                    if (ped != null && ped == previousPed)
+                        return (Ped: ped, Prepared: (NativeModelRenderer.PreparedModelScene)null, Controller: (WeaponPedAnimationController)null, Fallback: (NativeAnimationClip)null);
+
+                    if (ped != null)
+                    {
+                        var (scene, skeleton) = FreemodePedService.CreateAnimationPreviewPed(ped, token);
+                        if (scene != null)
+                        {
+                            var prepared = NativeModelRenderer.PrepareScene(scene, token);
+                            var controller = WeaponPedAnimationController.CreateForYcd(scene, skeleton);
+                            return (Ped: ped, Prepared: prepared, Controller: controller, Fallback: (NativeAnimationClip)null);
+                        }
+                    }
+
+                    var fallback = ycdEngine.BuildAnimationClip(row.ClipIndex);
+                    var skeletonOnly = NativeModelRenderer.PrepareScene(YcdPreviewEngine.BuildSceneFromClipPose(fallback), token);
+                    return (Ped: (string)null, Prepared: skeletonOnly, Controller: (WeaponPedAnimationController)null, Fallback: fallback);
+                }, token);
+                token.ThrowIfCancellationRequested();
+
+                activeYcdPed = preview.Ped;
+                if (preview.Prepared != null)
+                {
+                    ycdPedController = preview.Controller;
+                    renderer.ClearParticleBatches();
+                    renderer.SetPreparedScene(preview.Prepared, preserveCamera && ycdSceneInitialized);
+                }
+                ycdSceneInitialized = true;
+                previewTime = 0;
+                renderer.SetAnimation(preview.Fallback);
+                renderer.SetAnimationPlaying(playing);
+                renderer.SetSkeleton(YcdSkeletonToggle?.IsChecked == true);
+                renderer.SetGrid(isGridVisible);
+                if (activeYcdPed != null)
+                {
+                    ycdPedStance = WeaponPedAnimationController.CreateYcdStance(clip);
+                    ycdPedController?.ApplyYcdPose(renderer, ycdPedStance, 0f);
+                }
+
+                var pedLabel = activeYcdPed switch
+                {
+                    "female" => "mp_f_freemode_01",
+                    "male" => "mp_m_freemode_01",
+                    null => "3D скелет",
+                    _ => activeYcdPed
+                };
+                StatusText.Text = $"{allRows.Count:N0} клипов · {pedLabel}";
+                ViewportHint.Text = $"{pedLabel} · {row.Name} · {row.SummaryLine}";
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            catch (Exception ex)
+            {
+                AppLog.Write("YCD PED preview FAILED: " + ex);
+                if (!token.IsCancellationRequested) StatusText.Text = "Не удалось загрузить PED: " + ex.Message;
+            }
+            finally
+            {
+                if (ReferenceEquals(ycdSelectionCancellation, selection)) ycdSelectionCancellation = null;
+            }
         }
 
         private void YcdSkeletonToggle_Changed(object sender, RoutedEventArgs e)
         {
-            renderer?.SetSkeleton(YcdSkeletonToggle?.IsChecked != false);
+            renderer?.SetSkeleton(YcdSkeletonToggle?.IsChecked == true);
+            if (ycdPedStance != null) ycdPedController?.ApplyYcdPose(renderer, ycdPedStance, (float)previewTime);
         }
 
         private async void MainTabs_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (!ReferenceEquals(e.OriginalSource, MainTabs) || xmlLoaded) return;
+            if (!ReferenceEquals(e.OriginalSource, MainTabs) || xmlLoaded ||
+                ReferenceEquals(MainTabs.SelectedItem, YptArchiveContextTab)) return;
             if (MainTabs.SelectedIndex >= 1)
             {
                 await EnsureXmlLoadedAsync(rebuildTreeAndRows: false);

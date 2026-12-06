@@ -1,8 +1,8 @@
 param(
     [string]$BuildDir = "",
-    [Parameter(Mandatory)][string]$OpenRpf,
-    [Parameter(Mandatory)][string]$DlcRpf,
-    [Parameter(Mandatory)][string]$GtaFolder
+    [string]$OpenRpf = "C:\Users\night\Desktop\nightzmodz.rpf",
+    [string]$DlcRpf = "C:\Users\night\Desktop\dlc.rpf",
+    [string]$GtaFolder = "D:\GTAV"
 )
 
 $ErrorActionPreference = "Stop"
