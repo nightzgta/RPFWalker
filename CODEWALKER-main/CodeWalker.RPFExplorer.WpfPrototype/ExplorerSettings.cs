@@ -20,6 +20,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         public bool GtaGen9 { get; set; }
         public List<string> OpenRoots { get; set; } = new List<string>();
         public List<string> Favorites { get; set; } = new List<string>();
+        public bool DefaultDlcPacksFavoriteAdded { get; set; }
         public Dictionary<string, string> FavoriteAliases { get; set; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         public List<string> Recent { get; set; } = new List<string>();
         public List<string> SearchHistory { get; set; } = new List<string>();
@@ -29,6 +30,8 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         /// physical paths, keeping the setting portable between roots.
         /// </summary>
         public List<string> SearchExcludedPaths { get; set; } = new List<string>();
+        public List<SearchHistoryItem> RecentSearches { get; set; } = new();
+        public List<SearchHistoryResult> RecentLocations { get; set; } = new();
         public string SearchExtension { get; set; }
         public string SearchPathFilter { get; set; }
         public string SearchMinSize { get; set; }
@@ -312,6 +315,19 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         public static ExplorerSettings Current => Shared.Value;
 
         public static ExplorerSettings Load() => Current;
+
+        internal bool AddDefaultDlcPacksFavorite(string gtaFolder)
+        {
+            if (DefaultDlcPacksFavoriteAdded || string.IsNullOrWhiteSpace(gtaFolder)) return false;
+            var path = Path.Combine(gtaFolder, "update", "x64", "dlcpacks");
+            if (!Directory.Exists(path)) return false;
+            path = Path.GetFullPath(path);
+            Favorites ??= new List<string>();
+            if (!Favorites.Exists(value => value != null && string.Equals(value.TrimEnd('\\', '/'), path, StringComparison.OrdinalIgnoreCase)))
+                Favorites.Insert(0, path);
+            DefaultDlcPacksFavoriteAdded = true;
+            return true;
+        }
 
         private static ExplorerSettings LoadFromDisk()
         {

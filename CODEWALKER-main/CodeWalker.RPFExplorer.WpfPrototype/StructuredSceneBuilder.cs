@@ -715,7 +715,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
 
         public static NativeModelScene BuildYptGuidesScene(
             PtfxPreviewEngine.PtfxEffectDescriptor desc,
-            HashSet<string> disabledEmitters,
+            HashSet<int> disabledEmitters,
             bool showDomain,
             bool showOrigin)
         {
@@ -741,9 +741,10 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             {
                 if (desc != null && desc.Emitters.Count > 0)
                 {
-                    foreach (var em in desc.Emitters)
+                    for (var index = 0; index < desc.Emitters.Count; index++)
                     {
-                        if (disabledEmitters != null && disabledEmitters.Contains(em.Name)) continue;
+                        if (disabledEmitters?.Contains(index) == true) continue;
+                        var em = desc.Emitters[index];
                         var domCenter = origin + new Vector3(em.CreationPos.X, em.CreationPos.Z, -em.CreationPos.Y);
                         var ext = new Vector3(Math.Max(0.08f, em.CreationSize.X), Math.Max(0.08f, em.CreationSize.Z), Math.Max(0.08f, em.CreationSize.Y));
                         if (em.CreationDomainType == ParticleDomainType.Box)

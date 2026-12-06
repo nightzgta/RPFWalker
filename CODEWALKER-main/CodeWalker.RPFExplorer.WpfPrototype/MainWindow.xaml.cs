@@ -39,6 +39,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         private long completedNavigationVersion;
         private long filterVersion;
         private bool navigationBusyOverlayVisible;
+        private long operationStartedAt;
         private RpfNode currentNode;
         private RpfNode rootNode;
         private Stack<HistoryEntry> backHistory = new Stack<HistoryEntry>();
@@ -159,6 +160,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
 
         private void ApplySettingsFromDialog()
         {
+            if (settings.AddDefaultDlcPacksFavorite(settings.GtaPath)) SaveSettingsQuietly();
             editMode = settings.StartInEditMode;
             UpdateEditModeUi();
             ApplyDebugConsoleVisibility();
@@ -534,7 +536,8 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
 
             var isGen9 = File.Exists(Path.Combine(gtaPath, "GTA5_Enhanced.exe")) &&
                 !File.Exists(Path.Combine(gtaPath, "GTA5.exe"));
-            if (!string.Equals(settings.GtaPath, gtaPath, StringComparison.OrdinalIgnoreCase) || settings.GtaGen9 != isGen9)
+            var addedDefaultFavorite = settings.AddDefaultDlcPacksFavorite(gtaPath);
+            if (addedDefaultFavorite || !string.Equals(settings.GtaPath, gtaPath, StringComparison.OrdinalIgnoreCase) || settings.GtaGen9 != isGen9)
             {
                 settings.GtaPath = gtaPath;
                 settings.GtaGen9 = isGen9;
@@ -998,6 +1001,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         {
             AddRecent(path);
             var name = Path.GetFileName(path);
+            RememberLocation(new SearchHistoryResult(name, path, null, "physical"));
             var extension = Path.GetExtension(path).ToLowerInvariant();
             var unsupported = WpfFileRouting.IsExplicitlyUnsupported(name);
             if (extension == ".rel") new RelViewerWindow(path, name, savedPath =>
@@ -1109,9 +1113,10 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 AddRecent(folderPath);
                 PopulateTree(root, displayName, expandRoot: false);
                 CommitNavigationAtomic(root, null, prepared, addHistory: false, selectTree: true, resetRootHistory: true);
+                RememberLocation(RecentFolder(root, null));
                 BreadcrumbText.Text = folderPath;
                 Title = displayName + " — RPF Walker";
-                StatusText.Text = prepared.AllRows.Count + " объектов · " + folderPath;
+                StatusText.Text = prepared.AllRows.Count + " объектов · " + folderPath + " · " + TimeLabel(totalWatch.Elapsed);
                 var uiMs = uiWatch.Elapsed.TotalMilliseconds;
                 RecordNavProfileOnRender(version, "open-folder", root, totalWatch, cliMs, prepMs, uiMs, prepared.FilteredSortedRows.Count);
             }
@@ -1159,15 +1164,18 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                     AddRecent(archivePath);
                     PopulateTree(root, Path.GetFileName(archivePath), expandRoot: false);
                     CommitNavigationAtomic(root, archivePath, prepared, addHistory: false, selectTree: true, resetRootHistory: !preserveHistory);
+                    RememberLocation(RecentFolder(root, archivePath));
                     BreadcrumbText.Text = archivePath;
                     Title = Path.GetFileName(archivePath) + " — RPF Walker";
                     StatusText.Text = "Открыт " + Path.GetFileName(archivePath);
                     var uiMs = uiWatch.Elapsed.TotalMilliseconds;
+                    StatusText.Text += " · " + TimeLabel(totalWatch.Elapsed);
                     RecordNavProfileOnRender(version, "open-archive", root, totalWatch, cliMs, prepMs, uiMs, prepared.FilteredSortedRows.Count);
                     AppLog.Write("OPEN OK: " + archivePath);
                     return;
                 }
 
+                RememberCurrentFolderSelection();
                 rootArchivePaths[root] = archivePath;
                 ActivateRoot(root, !preserveHistory);
                 currentArchivePath = archivePath;
@@ -1179,7 +1187,8 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 finally { suppressHistory = false; }
                 BreadcrumbText.Text = archivePath;
                 Title = Path.GetFileName(archivePath) + " — RPF Walker";
-                StatusText.Text = "Открыт " + Path.GetFileName(archivePath);
+                StatusText.Text = "Открыт " + Path.GetFileName(archivePath) + " · " + TimeLabel(totalWatch.Elapsed);
+                RememberLocation(RecentFolder(currentNode ?? root, archivePath));
                 AppLog.Write("OPEN OK: " + archivePath);
             }
             catch (OperationCanceledException)
@@ -2509,6 +2518,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             settings.GtaPath = dialog.FolderName;
             settings.GtaGen9 = File.Exists(Path.Combine(dialog.FolderName, "GTA5_Enhanced.exe")) &&
                 !File.Exists(Path.Combine(dialog.FolderName, "GTA5.exe"));
+            settings.AddDefaultDlcPacksFavorite(dialog.FolderName);
             settings.Save();
             var root = await Task.Run(() => RpfNode.FromPhysicalDirectory(dialog.FolderName, "GTA V"));
             suppressTreeSelection = true;
@@ -2563,10 +2573,11 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             CancelAndDisposeAsync(ref localFilterCancellation);
             var selectedRoot = GetRoot(node);
             var rootChanged = !ReferenceEquals(selectedRoot, rootNode);
+            if (!ReferenceEquals(currentNode, node)) RememberCurrentFolderSelection();
             ActivateRoot(selectedRoot, resetRootHistory);
             if (addHistory && !rootChanged && currentNode != null && !ReferenceEquals(currentNode, node))
             {
-                backHistory.Push(new HistoryEntry(currentNode, currentArchivePath));
+                backHistory.Push(new HistoryEntry(currentNode, currentArchivePath, (FileList.SelectedItem as FileRow)?.Path));
                 forwardHistory.Clear();
             }
 
@@ -2696,6 +2707,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
 
             currentRows = prepared.AllRows;
             var rowsToShow = prepared.FilteredSortedRows;
+            fileRowStream = Task.CompletedTask;
             if (settings.GroupFileCategories && rowsToShow.Count > 2500)
             {
                 const int initialChunk = 250;
@@ -2705,7 +2717,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
 
                 var expectedRows = prepared.AllRows;
                 var navVersion = navigationVersion;
-                _ = StreamRemainingFileRowsAsync(stream, rowsToShow, initialChunk, expectedRows, navVersion, thumbnailCancellation.Token);
+                fileRowStream = StreamRemainingFileRowsAsync(stream, rowsToShow, initialChunk, expectedRows, navVersion, thumbnailCancellation.Token);
             }
             else
             {
@@ -2775,6 +2787,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
 
         private async void RefreshFileListViewAsync(string statusUpdate = null)
         {
+            var watch = Stopwatch.StartNew();
             var version = Interlocked.Increment(ref filterVersion);
             var rowsSnapshot = currentRows;
             var query = SearchBox == null ? string.Empty : SearchBox.Text.Trim();
@@ -2791,6 +2804,11 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
 
             ApplyPreparedFileView(prepared, restartFolderSizes: false);
             if (!string.IsNullOrEmpty(statusUpdate)) StatusText.Text = statusUpdate;
+            if (!string.IsNullOrEmpty(query) && GlobalSearchToggle?.IsChecked != true)
+            {
+                CaptureSearch(query, false, prepared.FilteredSortedRows);
+                StatusText.Text = $"Фильтр · {prepared.FilteredSortedRows.Count:N0} совпадений · {TimeLabel(watch.Elapsed)}";
+            }
         }
 
         private void ArchiveTypeCell_Loaded(object sender, RoutedEventArgs e) => LoadVisibleArchiveEncryption(sender as FrameworkElement);
@@ -2953,6 +2971,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
 
         private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
         {
+            if (SearchHistoryPopup != null) SearchHistoryPopup.IsOpen = false;
             var hasText = !string.IsNullOrWhiteSpace(SearchBox?.Text);
             if (SearchPlaceholderText != null) SearchPlaceholderText.Visibility = string.IsNullOrEmpty(SearchBox?.Text) ? Visibility.Visible : Visibility.Collapsed;
             if (ClearSearchButton != null) ClearSearchButton.Visibility = hasText ? Visibility.Visible : Visibility.Collapsed;
@@ -3078,6 +3097,12 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
 
         private void SearchBox_KeyDown(object sender, KeyEventArgs e)
         {
+            if (e.Key == Key.Escape && SearchHistoryPopup?.IsOpen == true)
+            {
+                SearchHistoryPopup.IsOpen = false;
+                e.Handled = true;
+                return;
+            }
             if (e.Key == Key.Escape && !string.IsNullOrEmpty(SearchBox?.Text))
             {
                 SearchBox.Text = string.Empty;
@@ -3085,6 +3110,8 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 return;
             }
             if (e.Key != Key.Enter) return;
+            if (SearchHistoryPopup != null) SearchHistoryPopup.IsOpen = false;
+            RememberSearch();
             if (GlobalSearchToggle?.IsChecked == true) _ = RunGlobalSearchDebouncedAsync(immediate: true);
             else OpenRecursiveSearch(false);
             e.Handled = true;
@@ -3125,6 +3152,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             var token = cts.Token;
             var query = (SearchBox?.Text ?? string.Empty).Trim();
             if (string.IsNullOrWhiteSpace(query)) return;
+            var watch = Stopwatch.StartNew();
 
             try
             {
@@ -3266,6 +3294,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                         AssignFileListItemsSource(stream);
                     }
                     if (NavProgressBar != null) NavProgressBar.Visibility = Visibility.Collapsed;
+                    CaptureSearch(query, true, stream);
                     if (stream.Count == 0)
                     {
                         StatusText.Text = $"По запросу «{query}» ничего не найдено";
@@ -3282,6 +3311,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                             ? $"Глобальный поиск: показаны первые {stream.Count} совпадений (уточните запрос)"
                             : $"Глобальный поиск завершён: {stream.Count} совпадений по {roots.Count} корням (открытые + закреплённые)";
                     }
+                    StatusText.Text += " · " + TimeLabel(watch.Elapsed);
                 }, DispatcherPriority.Background);
             }
             catch (OperationCanceledException)
@@ -3328,7 +3358,9 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             {
                 var parentPath = Directory.Exists(result.Path) ? result.Path : Path.GetDirectoryName(result.Path);
                 var root = treeRoots.Select(item => item.Node)
-                    .Where(node => node?.IsPhysicalDirectory == true && result.Path.StartsWith(node.SourcePath.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                    .Where(node => node?.IsPhysicalDirectory == true &&
+                        (string.Equals(result.Path, node.SourcePath, StringComparison.OrdinalIgnoreCase) ||
+                         result.Path.StartsWith(node.SourcePath.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)))
                     .OrderByDescending(node => node.SourcePath.Length).FirstOrDefault();
                 if (root == null) await OpenPhysicalFolderAsync(parentPath);
                 else
@@ -3346,11 +3378,14 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             {
                 ActivateRoot(archiveRoot); currentArchivePath = result.Archive; SelectTreeNodeVisual(archiveRoot);
             }
-            var targetPath = string.Equals(result.Type, "directory", StringComparison.OrdinalIgnoreCase)
+            var targetPath = IsSearchResultDirectory(result.Type)
                 ? result.Path : result.Path.Substring(0, Math.Max(0, result.Path.LastIndexOf('\\')));
             if (!string.IsNullOrWhiteSpace(targetPath)) await NavigateToPathAsync(targetPath, true);
             SelectSearchResultRow(result);
         }
+
+        private static bool IsSearchResultDirectory(string type) =>
+            string.Equals(type, "directory", StringComparison.OrdinalIgnoreCase) || string.Equals(type, "dir", StringComparison.OrdinalIgnoreCase);
 
         private void SelectSearchResultRow(RpfSearchResult result)
         {
@@ -3912,6 +3947,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         private async Task OpenSelectedRowAsync()
         {
             if (!(FileList.SelectedItem is FileRow row)) return;
+            RememberLocation(ToRecentResult(row));
             if (row.GlobalSearchResult != null)
             {
                 await OpenGlobalSearchRowAsync(row.GlobalSearchResult);
@@ -3938,7 +3974,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 }
                 return;
             }
-            if (string.Equals(result.Type, "directory", StringComparison.OrdinalIgnoreCase) ||
+            if (IsSearchResultDirectory(result.Type) ||
                 (result.Name ?? string.Empty).EndsWith(".rpf", StringComparison.OrdinalIgnoreCase))
             {
                 if (GlobalSearchToggle != null) GlobalSearchToggle.IsChecked = false;
@@ -4486,6 +4522,8 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 var uiWatch = Stopwatch.StartNew();
                 var archivePath = ResolveArchivePathForNode(node);
                 CommitNavigationAtomic(node, archivePath, prepared, addHistory, selectTree: true, prebuiltAncestors: prebuiltAncestors);
+                StatusText.Text += " · " + TimeLabel(totalWatch.Elapsed);
+                if (addHistory || suppressHistory) RememberLocation(RecentFolder(node, archivePath));
                 var uiMs = uiWatch.Elapsed.TotalMilliseconds;
                 RecordNavProfileOnRender(version, "navigate", node, totalWatch, cliMs, prepMs, uiMs, prepared.FilteredSortedRows.Count);
             }
@@ -4948,14 +4986,14 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         private void Back_Click(object sender, RoutedEventArgs e)
         {
             if (backHistory.Count == 0 || currentNode == null) return;
-            forwardHistory.Push(new HistoryEntry(currentNode, currentArchivePath));
+            forwardHistory.Push(new HistoryEntry(currentNode, currentArchivePath, (FileList.SelectedItem as FileRow)?.Path));
             _ = NavigateFromHistoryAsync(backHistory.Pop());
         }
 
         private void Forward_Click(object sender, RoutedEventArgs e)
         {
             if (forwardHistory.Count == 0 || currentNode == null) return;
-            backHistory.Push(new HistoryEntry(currentNode, currentArchivePath));
+            backHistory.Push(new HistoryEntry(currentNode, currentArchivePath, (FileList.SelectedItem as FileRow)?.Path));
             _ = NavigateFromHistoryAsync(forwardHistory.Pop());
         }
 
@@ -4974,6 +5012,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 if (target != null)
                 {
                     await NavigateToNodeAsync(target, false);
+                    await RestoreSelectedPathAsync(entry.SelectionPath);
                 }
                 else
                 {
@@ -6629,16 +6668,18 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             var succeeded = false;
             var restorePath = currentNode?.Path;
             var archive = targetArchiveOverride ?? currentArchivePath;
+            var writeTimer = Stopwatch.StartNew();
             CancelCurrentOperation();
             operationCancellation = new CancellationTokenSource();
             BeginOperation(true, title + "…", cancellable);
             try
             {
                 await mutation(operationCancellation.Token);
+                writeTimer.Stop();
                 StatusText.Text = title + " завершено, обновление…";
                 EndOperation();
                 await RefreshArchiveProjectionAsync(archive, restorePath, CancellationToken.None);
-                StatusText.Text = title + " завершено";
+                StatusText.Text = title + " завершено · " + TimeLabel(writeTimer.Elapsed);
                 succeeded = true;
             }
             catch (OperationCanceledException) { StatusText.Text = "Операция отменена"; }
@@ -7710,6 +7751,9 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
 
         private void Window_PreviewMouseDown(object sender, MouseButtonEventArgs e)
         {
+            if (SearchHistoryPopup.IsOpen && !SearchBox.IsMouseOver && !SearchHistoryContent.IsMouseOver)
+                SearchHistoryPopup.IsOpen = false;
+
             if (e.ChangedButton == MouseButton.XButton1)
             {
                 if (Environment.TickCount64 - Volatile.Read(ref lastMouseNavTick) > 80)
@@ -7753,6 +7797,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
 
         private void BeginOperation(bool write, string text, bool cancellable = false)
         {
+            operationStartedAt = Stopwatch.GetTimestamp();
             operationRunning = true;
             operationIsWrite = write && !cancellable;
             CancelOperationButton.Visibility = write && !cancellable ? Visibility.Collapsed : Visibility.Visible;
@@ -7761,6 +7806,9 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
 
         private void EndOperation()
         {
+            if (operationRunning && operationStartedAt != 0)
+                StatusText.Text += " · " + TimeLabel(Stopwatch.GetElapsedTime(operationStartedAt));
+            operationStartedAt = 0;
             operationRunning = false;
             operationIsWrite = false;
             SetBusy(false, StatusText.Text);
@@ -7850,6 +7898,8 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
 
         private void Window_Closing(object sender, CancelEventArgs e)
         {
+            RememberSearch();
+            RememberCurrentFolderSelection();
             try
             {
                 var bounds = WindowState == WindowState.Normal
@@ -8267,12 +8317,14 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             public string NodePath { get; }
             public string ArchivePath { get; }
             public WeakReference<RpfNode> NodeRef { get; }
+            public string SelectionPath { get; }
 
-            public HistoryEntry(RpfNode node, string archivePath)
+            public HistoryEntry(RpfNode node, string archivePath, string selectionPath = null)
             {
                 NodePath = NormalizeRpfPath(node?.Path);
                 ArchivePath = NormalizeRpfPath(archivePath);
                 NodeRef = node != null ? new WeakReference<RpfNode>(node) : null;
+                SelectionPath = selectionPath;
             }
 
             public HistoryEntry(string nodePath, string archivePath = null)

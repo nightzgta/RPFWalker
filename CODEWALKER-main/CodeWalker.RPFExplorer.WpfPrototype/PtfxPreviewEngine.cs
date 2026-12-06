@@ -278,24 +278,21 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         public bool BuildFrame(
             string effectName,
             double timeSec,
-            HashSet<string> disabledEmitters,
+            HashSet<int> disabledEmitters,
             bool showParticles,
             out IReadOnlyList<NativeModelRenderer.ParticleRenderBatch> batches,
-            out int activeParticles)
+            out int activeParticles,
+            int[] emitterCounts = null)
         {
             batches = Array.Empty<NativeModelRenderer.ParticleRenderBatch>();
             activeParticles = 0;
+            if (emitterCounts != null) Array.Clear(emitterCounts);
 
-            PtfxEffectDescriptor desc = null;
-            if (!showParticles || string.IsNullOrWhiteSpace(effectName) || !effectsByName.TryGetValue(effectName, out desc) || desc.Emitters.Count == 0)
-            {
-                return desc != null;
-            }
+            if (string.IsNullOrWhiteSpace(effectName) || !effectsByName.TryGetValue(effectName, out var desc)) return false;
+            if (!showParticles || desc.Emitters.Count == 0) return true;
 
             var dur = Math.Max(0.4f, desc.Duration);
-            var cycle = desc.AnyOneShot
-                ? Math.Max(dur + 0.25f, dur + desc.MaxParticleLife * 0.75f)
-                : Math.Max(dur, 2.5f);
+            var cycle = desc.PreviewDuration;
             var localTime = (float)(timeSec % cycle);
             if (localTime < 0) localTime += cycle;
 
@@ -304,7 +301,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             for (var eIdx = 0; eIdx < desc.Emitters.Count; eIdx++)
             {
                 var em = desc.Emitters[eIdx];
-                if (disabledEmitters != null && disabledEmitters.Contains(em.Name)) continue;
+                if (disabledEmitters?.Contains(eIdx) == true) continue;
 
                 var sprite = GetOrDecodeSprite(em.TextureName, em.DirectTexture);
                 var batchKey = $"{(em.TextureName ?? "__soft_glow__")}|{(em.BlendAdditive ? "add" : "alpha")}";
@@ -440,6 +437,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
 
                     list.Add(new NativeModelRenderer.ParticleBillboard(worldPos, wMeters, hMeters, rotRad, rgba, uvRect));
                     activeParticles++;
+                    if (emitterCounts != null && eIdx < emitterCounts.Length) emitterCounts[eIdx]++;
                 }
             }
 
@@ -662,6 +660,9 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         {
             public string Name { get; set; }
             public float Duration { get; set; } = 1f;
+            public float PreviewDuration => AnyOneShot
+                ? Math.Max(Math.Max(0.4f, Duration) + 0.25f, Math.Max(0.4f, Duration) + MaxParticleLife * 0.75f)
+                : Math.Max(Duration, 2.5f);
             public bool AnyOneShot { get; set; }
             public float MaxParticleLife { get; set; } = 1.5f;
             public Color PrimaryColor { get; set; } = Colors.White;
