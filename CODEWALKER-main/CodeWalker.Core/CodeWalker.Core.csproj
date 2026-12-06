@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFrameworks>net48;net10.0-windows</TargetFrameworks>
+    <TargetFramework>net10.0-windows</TargetFramework>
   </PropertyGroup>
 
   <ItemGroup>
@@ -11,11 +11,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Folder Include="Properties\" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <Resource Include="Resources\magic.dat" />
+    <EmbeddedResource Remove="Properties\Resources.resx" />
+    <EmbeddedResource Include="Properties\Resources.resx" LogicalName="CodeWalker.Core.Properties.Resources.resources" />
   </ItemGroup>
 
   <ItemGroup>

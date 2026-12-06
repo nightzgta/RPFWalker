@@ -1,5 +1,6 @@
 param(
     [Parameter(Mandatory)][string]$ReleaseDirectory,
+    [Parameter(Mandatory)][string]$GtaFolder,
     [string[]]$AssociationFixtures = @(),
     [string]$PreviousSetup
 )
@@ -266,6 +267,7 @@ public static class RpfReleaseWindows
         if ($LASTEXITCODE -ne 0) { throw "Cannot create a test archive with $exe." }
         $info = & $exe info $fixture --json | ConvertFrom-Json
         if ($LASTEXITCODE -ne 0 -or $info.encryption -ne 'OPEN') { throw "Cannot reopen the test archive with $exe." }
+        & (Join-Path $PSScriptRoot 'Test-WpfEncryptedArchive.ps1') -RuntimeDirectory (Split-Path -Parent $exe) -GtaFolder $GtaFolder
     }
     Write-Host "PASS installed, extracted and archived builds have $($files.Count) identical runtime files and can create and reopen RPF."
 

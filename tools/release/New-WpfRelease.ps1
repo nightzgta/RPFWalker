@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory)][string]$MakeNsis,
     [Parameter(Mandatory)][string]$Obfuscar,
+    [Parameter(Mandatory)][string]$GtaFolder,
     [string]$SevenZip,
     [string]$OutputDirectory,
     [switch]$IncludeZip,
@@ -97,6 +98,8 @@ foreach ($name in @('RPF Walker.dll', 'rpfcli.dll', 'CodeWalker.ModelConverter.d
     }
     [IO.File]::Copy($after, $before, $true)
 }
+
+& (Join-Path $PSScriptRoot 'Test-WpfEncryptedArchive.ps1') -RuntimeDirectory $system -GtaFolder $GtaFolder
 
 $hostArgs = @('msbuild', $projectPath, '-nologo', '-p:RuntimeIdentifier=win-x64', '-p:SelfContained=true',
     '-t:_GetAppHostPaths', '-getProperty:AppHostSourcePath,MSBuildSDKsPath')
