@@ -274,9 +274,19 @@
                                     <TextBlock Text="Запуск и представление списка" Style="{StaticResource CardHeading}"/>
                                     <CheckBox x:Name="EditModeBox" Content="Запускать приложение сразу в режиме редактирования (Edit Mode)" Margin="0,3" Checked="SettingControl_Changed" Unchecked="SettingControl_Changed"/>
                                     <CheckBox x:Name="ThumbnailsBox" Content="Показывать сгенерированные миниатюры текстур .ytd в списке" Margin="0,6,0,3" Checked="SettingControl_Changed" Unchecked="SettingControl_Changed"/>
+                                    <DockPanel Margin="24,1,0,3" IsEnabled="{Binding IsChecked, ElementName=ThumbnailsBox}">
+                                        <ComboBox x:Name="YtdThumbnailSizeBox" Width="140" Height="25" DockPanel.Dock="Right"
+                                                  SelectionChanged="SettingControl_Changed" AutomationProperties.Name="Размер миниатюр YTD">
+                                            <ComboBoxItem Tag="18" Content="Маленькие"/>
+                                            <ComboBoxItem Tag="32" Content="Средние"/>
+                                            <ComboBoxItem Tag="48" Content="Большие"/>
+                                            <ComboBoxItem Tag="72" Content="Очень большие"/>
+                                        </ComboBox>
+                                        <TextBlock Text="Размер миниатюр YTD" VerticalAlignment="Center"/>
+                                    </DockPanel>
                                     <CheckBox x:Name="GroupsBox" Content="Группировать файлы и папки по категориям типов" Margin="0,6,0,3" Checked="SettingControl_Changed" Unchecked="SettingControl_Changed"/>
                                     <CheckBox x:Name="ShowInspectorBox" Content="Показывать правую панель деталей выбранного файла" Margin="0,6,0,3" Checked="SettingControl_Changed" Unchecked="SettingControl_Changed"/>
-                                    <CheckBox x:Name="HighlightActiveTreePathBox" Content="Подсвечивать и раскрывать активный путь в левом дереве папок" Margin="0,6,0,0" Checked="SettingControl_Changed" Unchecked="SettingControl_Changed"/>
+                                    <CheckBox x:Name="HighlightActiveTreePathBox" Content="Подсвечивать активную папку в левом дереве" Margin="0,6,0,0" Checked="SettingControl_Changed" Unchecked="SettingControl_Changed"/>
                                 </StackPanel>
                             </Border>
 
@@ -309,6 +319,88 @@
                                             <ComboBoxItem Tag="ask" Content="Спрашивать / прерывать"/>
                                         </ComboBox>
                                     </Grid>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <StackPanel x:Name="PageContextMenus" Visibility="Collapsed">
+                            <Border Style="{StaticResource SettingsCard}" Padding="12">
+                                <StackPanel>
+                                    <TextBlock Text="Где открывается меню" Style="{StaticResource RowTitle}" Margin="0,0,0,4"/>
+                                    <ListBox x:Name="ContextMenuAreaPicker" SelectionChanged="ContextMenuArea_SelectionChanged"
+                                             Background="Transparent" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                             AutomationProperties.Name="Где открывается меню">
+                                        <ListBox.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ListBox.ItemsPanel>
+                                        <ListBox.ItemContainerStyle>
+                                            <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                                                <Setter Property="Padding" Value="7,3"/>
+                                                <Setter Property="Margin" Value="0,0,4,4"/>
+                                                <Setter Property="Background" Value="{DynamicResource ControlFill}"/>
+                                            </Style>
+                                        </ListBox.ItemContainerStyle>
+                                    </ListBox>
+                                    <TextBlock Text="Тип элемента" Style="{StaticResource RowTitle}" Margin="0,8,0,4"/>
+                                    <ListBox x:Name="ContextMenuProfilePicker" DisplayMemberPath="Title" MaxHeight="96"
+                                             SelectionChanged="ContextMenuProfile_SelectionChanged" AutomationProperties.Name="Тип элемента"
+                                             Background="Transparent" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                        <ListBox.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ListBox.ItemsPanel>
+                                        <ListBox.ItemContainerStyle>
+                                            <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                                                <Setter Property="Padding" Value="7,2"/>
+                                                <Setter Property="Height" Value="21"/>
+                                                <Setter Property="Margin" Value="0,0,4,3"/>
+                                                <Setter Property="Background" Value="{DynamicResource ControlFill}"/>
+                                            </Style>
+                                        </ListBox.ItemContainerStyle>
+                                    </ListBox>
+                                    <DockPanel Margin="0,12,0,5">
+                                        <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+                                            <Button x:Name="ContextMenuMoveUp" Style="{StaticResource OutlineButton}" Padding="4" Width="25" Height="23"
+                                                    ToolTip="Поднять пункт" AutomationProperties.Name="Поднять пункт" Click="ContextMenuMoveUp_Click">
+                                                <Path Data="M 2,7 L 6,3 L 10,7 M 6,3 V 11" Stretch="Uniform" Width="11" Height="11"
+                                                      Stroke="{DynamicResource TextSecondary}" StrokeThickness="1.3"/>
+                                            </Button>
+                                            <Button x:Name="ContextMenuMoveDown" Style="{StaticResource OutlineButton}" Padding="4" Width="25" Height="23" Margin="4,0,0,0"
+                                                    ToolTip="Опустить пункт" AutomationProperties.Name="Опустить пункт" Click="ContextMenuMoveDown_Click">
+                                                <Path Data="M 2,5 L 6,9 L 10,5 M 6,1 V 9" Stretch="Uniform" Width="11" Height="11"
+                                                      Stroke="{DynamicResource TextSecondary}" StrokeThickness="1.3"/>
+                                            </Button>
+                                            <Button Style="{StaticResource OutlineButton}" Padding="4" Width="25" Height="23" Margin="4,0,0,0"
+                                                    ToolTip="Сбросить выбранное меню" AutomationProperties.Name="Сбросить выбранное меню" Click="ContextMenuResetProfile_Click">
+                                                <Path Data="M 2,2 V 6 H 6 M 2,6 A 4,4 0 1 1 4,10" Stretch="Uniform" Width="11" Height="11"
+                                                      Stroke="{DynamicResource TextSecondary}" StrokeThickness="1.3"/>
+                                            </Button>
+                                        </StackPanel>
+                                        <TextBlock Text="Команды" Style="{StaticResource RowTitle}" VerticalAlignment="Center"/>
+                                    </DockPanel>
+                                    <ListBox x:Name="ContextMenuCommandList" MaxHeight="330" SelectionChanged="ContextMenuCommand_SelectionChanged"
+                                             VirtualizingPanel.IsVirtualizing="False"
+                                             ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Команды меню"
+                                             PreviewKeyDown="ContextMenuCommand_KeyDown" AllowDrop="True"
+                                             PreviewMouseLeftButtonDown="ContextMenuDrag_MouseDown" PreviewMouseMove="ContextMenuDrag_MouseMove"
+                                             PreviewDragOver="ContextMenuDrag_DragOver" PreviewDragLeave="ContextMenuDrag_DragLeave" PreviewDrop="ContextMenuDrag_Drop">
+                                        <ListBox.ItemContainerStyle>
+                                            <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                                                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                                <Setter Property="Padding" Value="5,1"/>
+                                                <Setter Property="MinHeight" Value="24"/>
+                                            </Style>
+                                        </ListBox.ItemContainerStyle>
+                                        <ListBox.ItemTemplate>
+                                            <DataTemplate>
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                                    <Path Width="7" Height="11" Margin="2,0,6,0" Stretch="Uniform" Cursor="SizeNS" ToolTip="Перетащить пункт"
+                                                          VerticalAlignment="Center" Fill="{DynamicResource Dim}"
+                                                          Data="M0,0 H2 V2 H0 Z M4,0 H6 V2 H4 Z M0,4 H2 V6 H0 Z M4,4 H6 V6 H4 Z M0,8 H2 V10 H0 Z M4,8 H6 V10 H4 Z"/>
+                                                    <CheckBox Grid.Column="1" IsChecked="{Binding Visible, Mode=TwoWay}" VerticalAlignment="Center"
+                                                              AutomationProperties.Name="{Binding Title}" ToolTip="{Binding Title}" Padding="0"/>
+                                                    <TextBlock Grid.Column="2" Text="{Binding Title}" TextTrimming="CharacterEllipsis" FontSize="11"
+                                                               Margin="7,0,0,0" VerticalAlignment="Center" ToolTip="{Binding Title}"/>
+                                                </Grid>
+                                            </DataTemplate>
+                                        </ListBox.ItemTemplate>
+                                    </ListBox>
                                 </StackPanel>
                             </Border>
                         </StackPanel>
@@ -858,7 +950,28 @@
             <!-- PANE 3: RIGHT INSPECTOR (LIVE PREVIEW, PRESETS BUTTON, DIAGNOSTICS) -->
             <Border Grid.Column="2" Background="{DynamicResource CanvasDeep}" BorderBrush="{DynamicResource Border}" BorderThickness="1,0,0,0">
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                    <StackPanel Margin="12,12,12,16">
+                    <Grid>
+                    <StackPanel x:Name="ContextMenuPreviewPane" Margin="12,12,12,16" Visibility="Collapsed">
+                        <TextBlock Text="Предпросмотр меню" Style="{StaticResource CardHeading}"/>
+                        <TextBlock x:Name="ContextMenuSampleText" Foreground="{DynamicResource Muted}" FontSize="11"
+                                   TextTrimming="CharacterEllipsis" Margin="0,0,0,7"/>
+                        <Border Background="{DynamicResource SurfaceElevated}" BorderBrush="{DynamicResource Border}" BorderThickness="1"
+                                CornerRadius="5" Padding="2" HorizontalAlignment="Left">
+                            <ItemsControl x:Name="ContextMenuPreviewItems" AllowDrop="True"
+                                          PreviewMouseLeftButtonDown="ContextMenuDrag_MouseDown" PreviewMouseMove="ContextMenuDrag_MouseMove"
+                                          PreviewDragOver="ContextMenuDrag_DragOver" PreviewDragLeave="ContextMenuDrag_DragLeave" PreviewDrop="ContextMenuDrag_Drop"
+                                          AutomationProperties.Name="Предпросмотр контекстного меню"/>
+                        </Border>
+                        <TextBlock Text="Нажмите пункт, чтобы выбрать его. Перетащите, чтобы изменить порядок." Foreground="{DynamicResource Muted}"
+                                   FontSize="10.5" TextWrapping="Wrap" Margin="1,8,1,0"/>
+                        <StackPanel Margin="0,12,0,0" DataContext="{Binding SelectedItem, ElementName=ContextMenuCommandList}">
+                            <TextBlock Text="Своё название" Style="{StaticResource RowTitle}" Margin="0,0,0,4"/>
+                            <TextBox Text="{Binding CustomTitle, UpdateSourceTrigger=PropertyChanged}" MaxLength="80"
+                                     ToolTip="{Binding DefaultTitle}" AutomationProperties.Name="Своё название"/>
+                            <CheckBox Content="Разделитель перед пунктом" IsChecked="{Binding SeparatorBefore, Mode=TwoWay}" Margin="0,7,0,0"/>
+                        </StackPanel>
+                    </StackPanel>
+                    <StackPanel x:Name="DefaultSettingsPreviewPane" Margin="12,12,12,16">
                         <TextBlock Text="ЖИВОЕ ПРЕВЬЮ" Style="{StaticResource FluentSectionLabel}" Margin="2,0,0,8"/>
 
                         <!-- Mini Preview Shell -->
@@ -935,6 +1048,7 @@
                             </StackPanel>
                         </Border>
                     </StackPanel>
+                    </Grid>
                 </ScrollViewer>
             </Border>
         </Grid>

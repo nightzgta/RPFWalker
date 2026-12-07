@@ -1,3 +1,4 @@
+using CodeWalker.GameFiles;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -20,6 +21,40 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         private static readonly Regex TrailingVariantSuffixRegex = new Regex(@"_[a-z0-9]+$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex LetterATokenRegex = new Regex(@"(?:^|_)a(?:_|$)", RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex ModelSlotIdRegex = new Regex(@"^(?<slot>p_(?:head|eyes|ears|lwrist|rwrist)|[a-z][a-z0-9_]*?)_(?<id>\d{3})(?:_[a-z0-9]+)?$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+        private static readonly Regex DiffuseVariant = new(
+            @"^(?<family>[a-z0-9_]+?_diff_\d{3})_(?<letter>[a-z])(?:_|$)",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+        internal static bool IsVariantDictionary(string name) => DiffuseVariant.IsMatch(NormalizeTextureKey(name));
+
+        internal static Texture SelectVariantDiffuse(string dictionaryName, IReadOnlyList<Texture> textures)
+        {
+            var key = NormalizeTextureKey(dictionaryName);
+            var expected = DiffuseVariant.Match(key);
+            if (!expected.Success) return null;
+            Texture genericDiffuse = null;
+            foreach (var texture in textures)
+            {
+                if (!IsDiffuseTextureName(texture.Name)) continue;
+                var name = NormalizeTextureKey(texture.Name);
+                if (name == key) return texture;
+                var actual = DiffuseVariant.Match(name);
+                if (!actual.Success) genericDiffuse ??= texture;
+                else if (actual.Groups["family"].Value == expected.Groups["family"].Value &&
+                    actual.Groups["letter"].Value == expected.Groups["letter"].Value)
+                    genericDiffuse = texture;
+            }
+            return genericDiffuse;
+        }
+
+        internal static bool IsVariantDiffuseReference(string name, string dictionaryName)
+        {
+            var actual = DiffuseVariant.Match(NormalizeTextureKey(name));
+            if (!actual.Success) return true;
+            var expected = DiffuseVariant.Match(NormalizeTextureKey(dictionaryName));
+            return expected.Success && actual.Groups["family"].Value == expected.Groups["family"].Value;
+        }
 
         public static string NormalizeTextureKey(string name)
         {
@@ -156,24 +191,14 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                             Match = pattern.Match(Path.GetFileNameWithoutExtension(nameSelector(item)))
                         })
                         .Where(x => x.Match.Success && !string.IsNullOrEmpty(x.Match.Groups["variant"].Value))
-                        .OrderBy(x => x.Match.Groups["variant"].Value.ToLowerInvariant(), NaturalComparer.Instance)
+                        .OrderBy(x => x.Match.Groups["variant"].Value.Equals("a", StringComparison.OrdinalIgnoreCase) ? 0 : 1)
+                        .ThenBy(x => x.Match.Groups["variant"].Value.ToLowerInvariant(), NaturalComparer.Instance)
                         .ThenBy(x => x.Name.ToLowerInvariant(), NaturalComparer.Instance)
                         .Select(x => x.Item)
                         .ToList();
                 }
 
                 var exact = CollectByTextureId(id);
-                if (numericMatches.Count > 0)
-                {
-                    var seen = new HashSet<T>(exact);
-                    var merged = new List<T>(exact);
-                    foreach (var item in numericMatches)
-                    {
-                        if (seen.Add(item)) merged.Add(item);
-                    }
-                    return merged;
-                }
-
                 if (exact.Count > 0) return exact;
 
                 if (string.Equals(slot, "p_eyes", StringComparison.Ordinal) || string.Equals(slot, "p_ears", StringComparison.Ordinal))

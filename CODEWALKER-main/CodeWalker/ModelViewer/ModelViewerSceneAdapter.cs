@@ -509,6 +509,14 @@ namespace CodeWalker.ModelViewer
             return session;
         }
 
+        internal ModelViewerSession OpenParticleDrawable(string name, ParticleDrawable model) =>
+            BuildForYpt(new YptFile
+            {
+                Name = name,
+                DrawableDict = new Dictionary<uint, DrawableBase> { [(uint)model.NameHash] = model.Drawable },
+                PtfxList = (model.Drawable?.Owner as YptFile)?.PtfxList
+            });
+
         private ModelViewerSession BuildForYpt(YptFile ypt)
         {
             nextKeyId = 0;
@@ -1376,7 +1384,7 @@ namespace CodeWalker.ModelViewer
             session.ExistingYtdCandidates.Clear();
 
             var entry = session.Entry;
-            var variantToken = ExtractVariantToken(entry.Name);
+            var variantToken = ExtractVariantToken(entry?.Name);
             if (string.IsNullOrEmpty(variantToken))
             {
                 return;

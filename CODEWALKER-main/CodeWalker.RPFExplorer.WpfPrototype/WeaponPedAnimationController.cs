@@ -40,6 +40,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 {
                     foreach (var layer in Layers)
                     {
+                        if (layer?.Animation == null) continue;
                         EvaluateAnimationOntoSkeleton(target, layer.Animation,
                             SampleTime(layer.Animation, layer.StartTime, layer.EndTime - layer.StartTime, layer.Rate, elapsed));
                     }
@@ -93,9 +94,11 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         private readonly Bone leftHandSocket;
         private readonly int rootBoneIndex = -1;
         private readonly int rHandBoneIndex = -1;
-        private readonly int lFootBoneIndex = -1;
-        private readonly int rFootBoneIndex = -1;
         private readonly Matrix[] skinMatricesGta;
+        private readonly NativeBone[] overlayBones;
+        private readonly NumericsVector3 pedPlacementOffset;
+        private readonly NumericsMatrix4x4 toPedOrigin;
+        private readonly NumericsMatrix4x4 fromPedOrigin;
 
         private string activeStanceKey = "aim";
         private float currentTime;
@@ -133,6 +136,9 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             weaponSkeleton = clonedWeaponSkeleton;
             this.stances = stances;
             this.isWeaponMode = isWeaponMode;
+            pedPlacementOffset = composedScene.PedPlacementOffset;
+            toPedOrigin = NumericsMatrix4x4.CreateTranslation(pedPlacementOffset);
+            fromPedOrigin = NumericsMatrix4x4.CreateTranslation(-pedPlacementOffset);
             activeStanceKey = defaultStanceKey;
             weaponMeshToGta = weaponUsesPropAxes
                 ? new NumericsMatrix4x4(0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1)
@@ -151,6 +157,12 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             skeleton.ResetBoneTransforms();
             var bones = skeleton.Bones.Items;
             skinMatricesGta = new Matrix[bones.Length];
+            overlayBones = Array.ConvertAll(bones, bone => new NativeBone
+            {
+                Name = bone.Name,
+                ParentIndex = (short)bone.ParentIndex,
+                Tag = bone.Tag
+            });
             var boneByName = new Dictionary<string, (Bone Bone, Matrix BindInvGta)>(StringComparer.OrdinalIgnoreCase);
             for (var i = 0; i < bones.Length; i++)
             {
@@ -162,16 +174,6 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 if (string.Equals(bn, "PH_R_Hand", StringComparison.OrdinalIgnoreCase)) rHandBoneIndex = i;
                 else if (rHandBoneIndex < 0 && string.Equals(bn, "SKEL_R_Hand", StringComparison.OrdinalIgnoreCase)) rHandBoneIndex = i;
 
-                if (string.Equals(bn, "PH_L_Foot", StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(bn, "SKEL_L_Foot", StringComparison.OrdinalIgnoreCase))
-                {
-                    if (lFootBoneIndex < 0) lFootBoneIndex = i;
-                }
-                if (string.Equals(bn, "PH_R_Foot", StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(bn, "SKEL_R_Foot", StringComparison.OrdinalIgnoreCase))
-                {
-                    if (rFootBoneIndex < 0) rFootBoneIndex = i;
-                }
                 if (!string.IsNullOrWhiteSpace(bn) && !boneByName.ContainsKey(bn))
                 {
                     var bm = ToMatrix(bone.AnimTransform);
@@ -197,8 +199,8 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                     dynamicPedMeshes.Add((
                         i,
                         m,
-                        new NumericsVector3[m.GtaPositions.Length],
-                        new NumericsVector3[m.GtaNormals?.Length ?? m.GtaPositions.Length]));
+                        null,
+                        null));
                 }
                 else if (!isWeaponMode && !m.IsPedMesh && !string.IsNullOrWhiteSpace(m.PedPropBoneName) &&
                          boneByName.TryGetValue(m.PedPropBoneName, out var anchorInfo))
@@ -305,6 +307,32 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             return new WeaponPedAnimationController(composedScene, skel, null, stances, isWeaponMode: false, defaultStanceKey: "ped_idle");
         }
 
+        internal static WeaponPedAnimationController CreateForYcd(NativeModelScene scene, Skeleton skeleton)
+            => new WeaponPedAnimationController(scene, skeleton, null, new Dictionary<string, StanceClip>(),
+                isWeaponMode: false, defaultStanceKey: string.Empty);
+
+        internal static StanceClip CreateYcdStance(YcdPreviewEngine.ClipDescriptor clip)
+        {
+            return new StanceClip
+            {
+                Duration = clip.Duration,
+                PrimarySegment = new AnimSegment
+                {
+                    Animation = clip.PrimaryAnimation,
+                    Layers = clip.AnimationLayers,
+                    StartTime = clip.StartTime,
+                    Duration = clip.Duration,
+                    Rate = clip.Rate
+                }
+            };
+        }
+
+        internal void ApplyYcdPose(NativeModelRenderer renderer, StanceClip clip, float elapsed)
+        {
+            var time = elapsed % Math.Max(0.033f, clip.Duration);
+            ApplyPoseAtTime(renderer, clip, time, time);
+        }
+
         public bool HasStance(string key) => !string.IsNullOrWhiteSpace(key) && stances.ContainsKey(key);
         public string GetStanceLabel(string key) => stances.TryGetValue(key, out var stance) ? stance.Label : null;
 
@@ -404,34 +432,33 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 skinMatricesGta[i] = sm;
             }
 
-            // Ground lowest foot onto Y = 0
-            var minFootZ = 0f;
-            var hasFoot = false;
-            void CheckFoot(int idx)
+            if (renderer.IsSkeletonVisible)
             {
-                if (idx >= 0 && idx < bones.Length)
+                for (var index = 0; index < bones.Length; index++)
                 {
-                    var fz = bones[idx].AnimTransform.TranslationVector.Z;
-                    if (!hasFoot || fz < minFootZ)
-                    {
-                        minFootZ = fz;
-                        hasFoot = true;
-                    }
+                    var position = bones[index].AnimTransform.TranslationVector;
+                    overlayBones[index].Position = new NumericsVector3(position.X, position.Z, -position.Y) + pedPlacementOffset;
                 }
+                renderer.SetDynamicBones(overlayBones);
             }
-            CheckFoot(lFootBoneIndex);
-            CheckFoot(rFootBoneIndex);
-            var groundZShift = hasFoot ? -minFootZ + 0.02f : 1.0f;
 
-            // 1. Skin all dynamic Freemode PED meshes
+            // Upload the pose once for all PED meshes. Keep CPU skinning for unsupported palettes.
+            var gpuSkinning = dynamicPedMeshes.Count != 0 && renderer.SetPedSkinPalette(skinMatricesGta, pedPlacementOffset);
             for (var mi = 0; mi < dynamicPedMeshes.Count; mi++)
             {
                 var (meshIndex, mesh, outPos, outNorm) = dynamicPedMeshes[mi];
+                if (gpuSkinning && renderer.SetGpuSkinnedMesh(meshIndex, mesh, skinMatricesGta.Length)) continue;
                 var srcPos = mesh.GtaPositions;
                 var srcNorm = mesh.GtaNormals;
                 var indices = mesh.SkinBoneIndices;
                 var weights = mesh.SkinBoneWeights;
                 var vCount = srcPos.Length;
+                if (outPos == null)
+                {
+                    outPos = new NumericsVector3[vCount];
+                    outNorm = new NumericsVector3[vCount];
+                    dynamicPedMeshes[mi] = (meshIndex, mesh, outPos, outNorm);
+                }
 
                 for (var v = 0; v < vCount; v++)
                 {
@@ -459,7 +486,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                         nz += (n.X * m.M13 + n.Y * m.M23 + n.Z * m.M33) * w;
                     }
 
-                    outPos[v] = new NumericsVector3(px, pz + groundZShift, -py);
+                    outPos[v] = new NumericsVector3(px, pz, -py) + pedPlacementOffset;
 
                     var nYUp = new NumericsVector3(nx, nz, -ny);
                     var lenSq = nYUp.LengthSquared();
@@ -473,9 +500,8 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             if (rHandBoneIndex >= 0 && weaponMeshes.Count > 0)
             {
                 var handGta = ToMatrix(bones[rHandBoneIndex].AnimTransform);
-                handGta.M43 += groundZShift;
                 var weaponGta = weaponGripInverse * handGta;
-                var weaponYUp = weaponMeshToGta * ToNumericsMatrix(weaponGta) * GtaToYUpMatrix;
+                var weaponYUp = weaponMeshToGta * ToNumericsMatrix(weaponGta) * GtaToYUpMatrix * toPedOrigin;
                 weaponMeshTransforms.Clear();
                 foreach (var (meshIndex, bone, inverseBind) in weaponMeshes)
                 {
@@ -483,7 +509,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                     if (bone != null && stance.WeaponSegment != null)
                     {
                         var animatedBoneGta = inverseBind * ToMatrix(bone.AnimTransform) * weaponGta;
-                        transform = weaponMeshToGta * ToNumericsMatrix(animatedBoneGta) * GtaToYUpMatrix;
+                        transform = weaponMeshToGta * ToNumericsMatrix(animatedBoneGta) * GtaToYUpMatrix * toPedOrigin;
                     }
                     weaponMeshTransforms.Add((meshIndex, transform));
                 }
@@ -496,9 +522,8 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 {
                     var (meshIdx, anchorBone, bindInvGta) = propAttachmentMeshes[i];
                     var animGta = ToMatrix(anchorBone.AnimTransform);
-                    animGta.M43 += groundZShift;
                     var deltaGta = bindInvGta * animGta;
-                    var propYUp = YUpToGtaMatrix * ToNumericsMatrix(deltaGta) * GtaToYUpMatrix;
+                    var propYUp = fromPedOrigin * YUpToGtaMatrix * ToNumericsMatrix(deltaGta) * GtaToYUpMatrix * toPedOrigin;
                     updates.Add((meshIdx, propYUp));
                 }
                 renderer.SetMultipleMeshTransforms(updates);

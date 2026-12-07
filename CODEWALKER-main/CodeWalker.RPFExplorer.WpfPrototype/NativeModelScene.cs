@@ -11,12 +11,15 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
 {
     internal sealed class NativeModelScene
     {
+        public string AppliedYtdName { get; set; }
+        public string AppliedYtdTextureName { get; set; }
         public List<NativeMesh> Meshes { get; } = new List<NativeMesh>();
         public List<NativeBone> Bones { get; } = new List<NativeBone>();
         public Dictionary<string, NativeTexturePixels> EmbeddedTextures { get; } = new Dictionary<string, NativeTexturePixels>(StringComparer.OrdinalIgnoreCase);
         public string DirectoryPath { get; internal set; }
         public bool IsPropOrientationCorrected { get; internal set; }
         public bool HasPedMounted { get; internal set; }
+        public Vector3 PedPlacementOffset { get; internal set; }
         public bool IsFragment { get; internal set; }
         public bool IsVehicleFragment { get; internal set; }
         public bool IsWeapon { get; internal set; }

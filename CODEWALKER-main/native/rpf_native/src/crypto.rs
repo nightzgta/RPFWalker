@@ -274,9 +274,18 @@ fn decrypt_ng_round_b(b: &mut [u8; 16], key: &[u32], table: &[[u32; 256]; 16]) {
 }
 
 pub fn decrypt_ng(data: &mut [u8], name: &str, length: u32, keys: &KeyMaterial) {
+    decrypt_ng_with_key(data, ng_key_index(name, length, keys), keys);
+}
+
+pub(crate) const NG_KEY_COUNT: usize = 101;
+
+pub(crate) fn ng_key_index(name: &str, length: u32, keys: &KeyMaterial) -> usize {
     let hash = calculate_gta_hash(name, &keys.hash_lut);
-    let keyidx = (hash.wrapping_add(length).wrapping_add(61) % 101) as usize;
-    let key = &keys.ng_keys[keyidx];
+    (hash.wrapping_add(length).wrapping_add(61) % NG_KEY_COUNT as u32) as usize
+}
+
+pub(crate) fn decrypt_ng_with_key(data: &mut [u8], key_index: usize, keys: &KeyMaterial) {
+    let key = &keys.ng_keys[key_index];
     for chunk in data.chunks_exact_mut(16) {
         let block: &mut [u8; 16] = chunk.try_into().unwrap();
         decrypt_ng_round_a(block, &key[0..4], &keys.ng_tables[0]);

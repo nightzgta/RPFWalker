@@ -21,15 +21,16 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         private readonly string currentRoot;
         private readonly ExplorerSettings settings;
         private readonly Func<RpfSearchResult, Task> openResult;
+        private readonly Func<RpfSearchResult, Task> exportXml;
         private readonly BulkObservableCollection<RpfSearchResult> results = new BulkObservableCollection<RpfSearchResult>();
         private CancellationTokenSource cancellation;
         private long searchVersion;
 
         internal SearchWindow(RpfCliBackend backend, IEnumerable<string> roots, string currentRoot, string initialQuery,
-            ExplorerSettings settings, Func<RpfSearchResult, Task> openResult, bool forceAllRoots = false, string allRootsLabel = null)
+            ExplorerSettings settings, Func<RpfSearchResult, Task> openResult, Func<RpfSearchResult, Task> exportXml, bool forceAllRoots = false, string allRootsLabel = null)
         {
             InitializeComponent();
-            this.backend = backend; this.currentRoot = currentRoot; this.settings = settings; this.openResult = openResult;
+            this.backend = backend; this.currentRoot = currentRoot; this.settings = settings; this.openResult = openResult; this.exportXml = exportXml;
             this.settings.SearchExcludedPaths ??= new List<string>();
             this.roots = roots.Where(path => File.Exists(path) || Directory.Exists(path)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             ResultsList.ItemsSource = results;
@@ -384,7 +385,8 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 rootPath, query, extension, pathFilter, minSize, maxSize, token, out hits, out rpfArchives), token);
             if (!ok)
             {
-                await backend.SearchStreamAsync(rootPath, query, extension, pathFilter, minSize, maxSize, onBatch, new Progress<string>(reportProgress), token);
+                await backend.SearchStreamAsync(rootPath, query, extension, pathFilter, minSize, maxSize, onBatch,
+                    reportProgress == null ? null : new Progress<string>(reportProgress), token);
                 return;
             }
 
@@ -427,14 +429,15 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
 
             var rpfCount = 0;
             var context = ExplorerSettings.Current != null ? RpfCliContext.FromSettings(ExplorerSettings.Current) : null;
-            const int archiveChunkSize = 48;
-            for (var start = 0; start < eligibleRpfs.Count; start += archiveChunkSize)
+            const int firstArchiveBatch = 16;
+            const int archiveBatchSize = 32;
+            for (var start = 0; start < eligibleRpfs.Count; start += start == 0 ? firstArchiveBatch : archiveBatchSize)
             {
                 token.ThrowIfCancellationRequested();
                 var remaining = maxResults > 0 ? Math.Max(0, maxResults - emittedCount) : 0;
                 if (maxResults > 0 && remaining <= 0) break;
 
-                var count = Math.Min(archiveChunkSize, eligibleRpfs.Count - start);
+                var count = Math.Min(start == 0 ? firstArchiveBatch : archiveBatchSize, eligibleRpfs.Count - start);
                 var chunk = eligibleRpfs.GetRange(start, count);
                 rpfCount += count;
                 reportProgress?.Invoke($"архивы {rpfCount}/{eligibleRpfs.Count}: {Path.GetFileName(chunk[^1])}");
@@ -625,6 +628,19 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         {
             if (string.IsNullOrWhiteSpace(value)) return null;
             return value.Trim().Trim('"').Replace('/', '\\').Trim('\\').ToLowerInvariant();
+        }
+
+        private void ResultsList_ContextMenuOpening(object sender, ContextMenuEventArgs e)
+        {
+            var item = WpfTreeHelper.FindParent<ListViewItem>(e.OriginalSource as DependencyObject);
+            if (item != null) ResultsList.SelectedItem = item.DataContext;
+            e.Handled = exportXml == null || ResultsList.SelectedItem is not RpfSearchResult result ||
+                result.Type == "directory" || !ExplorerContextMenus.IsXmlResource(result.Name);
+        }
+
+        private async void ExportResultXml_Click(object sender, RoutedEventArgs e)
+        {
+            if (ResultsList.SelectedItem is RpfSearchResult result) await exportXml(result);
         }
 
         private async void ResultsList_MouseDoubleClick(object sender, MouseButtonEventArgs e)

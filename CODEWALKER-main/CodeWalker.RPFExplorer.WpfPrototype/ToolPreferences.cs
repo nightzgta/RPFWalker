@@ -11,7 +11,6 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         public string BatchRenderFormat { get; set; } = "png";
         public bool BatchTransparent { get; set; }
         public string WeatherOutput { get; set; }
-        public string ArmorOutput { get; set; }
         public string BatchExtractRoot { get; set; }
         public string BatchExtractOutput { get; set; }
         public string ConvertInput { get; set; }

@@ -278,16 +278,6 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
 
         private static void HandleDispatcherException(object sender, DispatcherUnhandledExceptionEventArgs e)
         {
-            // Vortice.Wpf 3.8 can call ClearState on an already released context while a
-            // DrawingSurface is being removed. It is a teardown-only library defect: the
-            // viewer is already closed and the Explorer process must not be terminated.
-            if (e.Exception is NullReferenceException &&
-                (e.Exception.StackTrace?.IndexOf("Vortice.Wpf.DrawingSurface.EndD3D", StringComparison.Ordinal) ?? -1) >= 0)
-            {
-                e.Handled = true;
-                return;
-            }
-
             try
             {
                 AppLog.Write("DISPATCHER EXCEPTION: " + e.Exception);

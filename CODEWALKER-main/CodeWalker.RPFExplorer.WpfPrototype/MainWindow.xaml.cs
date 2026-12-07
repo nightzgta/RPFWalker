@@ -14,6 +14,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Interop;
@@ -59,10 +60,9 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         private CancellationTokenSource folderSizeCancellation;
         private CancellationTokenSource thumbnailCancellation;
         private CancellationTokenSource inspectorPreviewCancellation;
-        private CancellationTokenSource globalSearchCancellation;
         private CancellationTokenSource localFilterCancellation;
         private CancellationTokenSource startupRestoreCancellation;
-        private long globalSearchVersion;
+
         private long inspectorPreviewVersion;
         private readonly SemaphoreSlim thumbnailGate = new SemaphoreSlim(2, 2);
         private readonly SemaphoreSlim archiveMetadataGate = new SemaphoreSlim(2, 2);
@@ -104,7 +104,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         private bool watchedIsArchiveFile;
         private long watchedArchiveStampTicks;
         private long watchedArchiveLength;
-        private (string Key, GridViewColumn Column, string Header, double MinWidth, double DefaultWidth)[] columnCatalog;
+        private (string Key, GridViewColumn Column)[] columnCatalog;
         private static readonly string[] DefaultVisibleColumnKeys = { "Name", "Type", "Size", "Path" };
 
         internal event Action<NavProfileSample> NavProfileRecorded;
@@ -117,6 +117,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         {
             UiAnimations.Initialize();
             InitializeComponent();
+            Resources["ExplorerYtdThumbnailSlot"] = (double)Math.Clamp(settings.YtdThumbnailSize, 18, 72) + 2;
             ArchiveTree.ItemsSource = treeRoots;
             ExplorerKeyBindings.Normalize(settings);
             ThemeManager.Apply(settings.Theme);
@@ -150,7 +151,6 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             MaxRestorePath.Data = WindowState == WindowState.Maximized
                 ? Geometry.Parse("M 0.5,2.5 H 6.5 V 8.5 H 0.5 Z M 2.5,2.5 V 0.5 H 8.5 V 6.5 H 6.5")
                 : Geometry.Parse("M 0.5,0.5 H 8.5 V 8.5 H 0.5 Z");
-            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() => FitFileListColumnsToViewport(persist: false)));
         }
 
         private void Settings_Click(object sender, RoutedEventArgs e)
@@ -165,16 +165,10 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             UpdateEditModeUi();
             ApplyDebugConsoleVisibility();
             ThemeManager.Apply(settings.Theme, settings.AccentColorHex, settings.ListDensity, settings.UiFontSize);
+            Resources["ExplorerYtdThumbnailSlot"] = (double)Math.Clamp(settings.YtdThumbnailSize, 18, 72) + 2;
             ApplyVisibleColumnsFromSettings();
             ApplyInspectorVisibility();
-            if (settings.HighlightActiveTreePath)
-            {
-                if (currentNode != null) SelectTreeNodeVisual(currentNode);
-            }
-            else
-            {
-                ClearTreeVisualSelection();
-            }
+            if (currentNode != null && !showingGlobalSearch) SelectTreeNodeVisual(currentNode);
             CacheManager.Configure(settings.CacheLimitMb, settings.CacheMaxAgeDays);
             RebuildRootTabs();
             RebuildPinnedPanel();
@@ -237,13 +231,6 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             var treeW = double.IsFinite(settings.TreeWidth) ? settings.TreeWidth : 248.0;
             TreeColumn.Width = new GridLength(Math.Clamp(treeW, 190, 420));
             InitializeColumnCatalog();
-            NameColumn.Width = Math.Max(140, settings.NameWidth);
-            TypeColumn.Width = Math.Max(70, settings.TypeWidth);
-            SizeColumn.Width = Math.Max(65, settings.SizeWidth);
-            PathColumn.Width = Math.Max(120, settings.PathWidth);
-            ExtensionColumn.Width = Math.Max(60, settings.ExtensionWidth > 20 ? settings.ExtensionWidth : 96);
-            AttributesColumn.Width = Math.Max(90, settings.AttributesWidth > 20 ? settings.AttributesWidth : 165);
-            ModifiedColumn.Width = Math.Max(95, settings.ModifiedWidth > 20 ? settings.ModifiedWidth : 135);
             ApplyVisibleColumnsFromSettings();
             ApplyInspectorVisibility();
             if (settings.Maximized) WindowState = WindowState.Maximized;
@@ -254,13 +241,13 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             if (columnCatalog != null) return;
             columnCatalog = new[]
             {
-                ("Name", NameColumn, "Имя", 140.0, 290.0),
-                ("Type", TypeColumn, "Тип", 70.0, 120.0),
-                ("Size", SizeColumn, "Размер", 65.0, 92.0),
-                ("Path", PathColumn, "Путь", 120.0, 320.0),
-                ("Extension", ExtensionColumn, "Расширение", 60.0, 96.0),
-                ("Attributes", AttributesColumn, "Атрибуты", 90.0, 165.0),
-                ("Modified", ModifiedColumn, "Дата изменения", 95.0, 135.0)
+                ("Name", NameColumn),
+                ("Type", TypeColumn),
+                ("Size", SizeColumn),
+                ("Path", PathColumn),
+                ("Extension", ExtensionColumn),
+                ("Attributes", AttributesColumn),
+                ("Modified", ModifiedColumn)
             };
         }
 
@@ -283,19 +270,11 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                     FileGridView.Columns.Add(entry.Column);
                 }
             }
-            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() => FitFileListColumnsToViewport(persist: false)));
+            MeasureFileListColumns();
         }
 
-        private void SaveColumnWidthsToSettings()
+        private void SaveVisibleColumnsToSettings()
         {
-            if (NameColumn != null && !double.IsNaN(NameColumn.Width) && NameColumn.Width > 20) settings.NameWidth = NameColumn.Width;
-            if (TypeColumn != null && !double.IsNaN(TypeColumn.Width) && TypeColumn.Width > 20) settings.TypeWidth = TypeColumn.Width;
-            if (SizeColumn != null && !double.IsNaN(SizeColumn.Width) && SizeColumn.Width > 20) settings.SizeWidth = SizeColumn.Width;
-            if (PathColumn != null && !double.IsNaN(PathColumn.Width) && PathColumn.Width > 20) settings.PathWidth = PathColumn.Width;
-            if (ExtensionColumn != null && !double.IsNaN(ExtensionColumn.Width) && ExtensionColumn.Width > 20) settings.ExtensionWidth = ExtensionColumn.Width;
-            if (AttributesColumn != null && !double.IsNaN(AttributesColumn.Width) && AttributesColumn.Width > 20) settings.AttributesWidth = AttributesColumn.Width;
-            if (ModifiedColumn != null && !double.IsNaN(ModifiedColumn.Width) && ModifiedColumn.Width > 20) settings.ModifiedWidth = ModifiedColumn.Width;
-
             if (FileGridView != null && columnCatalog != null)
             {
                 settings.VisibleColumns = columnCatalog
@@ -319,65 +298,12 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             }
         }
 
-        private void FileList_SizeChanged(object sender, SizeChangedEventArgs e)
+        private void FileListColumnHeader_Loaded(object sender, RoutedEventArgs e)
         {
-            if (Math.Abs(e.NewSize.Width - e.PreviousSize.Width) < 0.5) return;
-            FitFileListColumnsToViewport(persist: false);
-        }
-
-        private void FitFileListColumnsToViewport(bool persist = true)
-        {
-            if (FileList == null || FileGridView == null || FileGridView.Columns.Count == 0) return;
-            var viewportWidth = FileList.ActualWidth;
-            if (double.IsNaN(viewportWidth) || viewportWidth <= 80) return;
-
-            InitializeColumnCatalog();
-            var minByCol = columnCatalog.ToDictionary(c => c.Column, c => c.MinWidth);
-            var avail = Math.Max(260.0, Math.Floor(viewportWidth - SystemParameters.VerticalScrollBarWidth - 14.0));
-            var cols = FileGridView.Columns;
-            var totalCurrent = cols.Sum(c => double.IsNaN(c.Width) || c.Width <= 0 ? 120.0 : c.Width);
-            if (totalCurrent <= 1) return;
-
-            var widths = new double[cols.Count];
-            for (var i = 0; i < cols.Count; i++)
+            if (sender is GridViewColumnHeader header &&
+                header.Template?.FindName("PART_HeaderGripper", header) is Thumb gripper)
             {
-                var w = double.IsNaN(cols[i].Width) || cols[i].Width <= 0 ? 120.0 : cols[i].Width;
-                var minW = minByCol.TryGetValue(cols[i], out var m) ? m : 60.0;
-                widths[i] = Math.Max(minW, Math.Floor(avail * (w / totalCurrent)));
-            }
-
-            // Guarantee sum of column widths <= avail so no horizontal scrollbar appears.
-            var sum = widths.Sum();
-            if (sum > avail)
-            {
-                var excess = sum - avail;
-                var shrinkable = widths.Select((w, i) => Math.Max(0.0, w - 48.0)).Sum();
-                if (shrinkable > 0)
-                {
-                    for (var i = 0; i < cols.Count; i++)
-                    {
-                        var room = Math.Max(0.0, widths[i] - 48.0);
-                        widths[i] = Math.Floor(widths[i] - excess * (room / shrinkable));
-                    }
-                }
-            }
-            else if (avail - sum > 2.0)
-            {
-                var stretchIdx = cols.IndexOf(PathColumn);
-                if (stretchIdx < 0) stretchIdx = cols.IndexOf(NameColumn);
-                if (stretchIdx < 0) stretchIdx = cols.Count - 1;
-                widths[stretchIdx] += Math.Floor(avail - sum);
-            }
-
-            for (var i = 0; i < cols.Count; i++)
-            {
-                cols[i].Width = Math.Max(40.0, widths[i]);
-            }
-
-            if (persist)
-            {
-                SaveColumnWidthsToSettings();
-                try { settings.Save(); } catch { }
+                gripper.IsHitTestVisible = false;
             }
         }
 
@@ -478,7 +404,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             }
             if (arguments.Length > 2 && string.Equals(arguments[1], "--structured", StringComparison.OrdinalIgnoreCase) && File.Exists(arguments[2]))
             {
-                new StructuredViewerWindow(arguments[2], Path.GetFileName(arguments[2])) { Owner = this }.Show();
+                OpenStructuredViewer(arguments[2], Path.GetFileName(arguments[2]));
                 StartupBackgroundRestoreTask = RestoreStartupAfterViewerAsync(savedRoots, startupToken);
                 return;
             }
@@ -599,7 +525,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             {
                 var treeNode = CreateTreeNode(root, displayName);
                 if (insertAtFront) treeRoots.Insert(0, treeNode);
-                else treeRoots.Add(treeNode);
+                else InsertRegularRoot(treeNode);
                 RegisterTreeNodeSubtree(treeNode);
                 if (expandRoot) treeNode.SetExpandedSilently(true);
             }
@@ -1003,7 +929,6 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             var name = Path.GetFileName(path);
             RememberLocation(new SearchHistoryResult(name, path, null, "physical"));
             var extension = Path.GetExtension(path).ToLowerInvariant();
-            var unsupported = WpfFileRouting.IsExplicitlyUnsupported(name);
             if (extension == ".rel") new RelViewerWindow(path, name, savedPath =>
             {
                 if (!RequireEditMode()) return Task.CompletedTask;
@@ -1030,31 +955,18 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 File.Copy(savedPath, path, true);
                 return Task.CompletedTask;
             }) { Owner = this }.Show();
-            else if (extension == ".fbx")
-            {
-                new FbxImportWindow(new[] { path }, async (fileName, data) =>
-                {
-                    if (!RequireEditMode()) return;
-                    var output = Path.Combine(Path.GetDirectoryName(path) ?? Environment.CurrentDirectory, fileName);
-                    File.WriteAllBytes(output, data);
-                    StatusText.Text = "Импортирован YDR: " + output;
-                    await Task.CompletedTask;
-                }) { Owner = this }.Show();
-            }
             else if (extension == ".ymf") new PreviewWindow(path, name, editMode ? savedPath =>
             {
                 if (!RequireEditMode()) return Task.CompletedTask;
                 File.Copy(savedPath, path, true);
                 return Task.CompletedTask;
             } : null) { Owner = this }.Show();
-            else if (IsStructuredExtension(name)) new StructuredViewerWindow(path, name, savedPath =>
+            else if (IsStructuredExtension(name)) OpenStructuredViewer(path, name, savedPath =>
             {
                 if (!RequireEditMode()) return Task.CompletedTask;
                 File.Copy(savedPath, path, true);
                 return Task.CompletedTask;
-            }) { Owner = this }.Show();
-            else if (unsupported)
-                ShowUnsupportedFormat(path, name);
+            });
             else if (IsModelExtension(name)) new ModelViewerWindow(path, name, path, null, null, savedPath =>
             {
                 if (!RequireEditMode()) return Task.CompletedTask;
@@ -1073,7 +985,20 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 File.Copy(savedPath, path, true);
                 return Task.CompletedTask;
             } : null) { Owner = this }.Show();
-            if (!unsupported || extension == ".ymf" || IsStructuredExtension(name) || extension == ".rel" || extension == ".fxc" || extension == ".ywr" || extension == ".yvr") StatusText.Text = "Открыт файл: " + name;
+            StatusText.Text = "Открыт файл: " + name;
+        }
+
+        private void OpenStructuredViewer(string path, string name, Func<string, Task> save = null,
+            string archive = null, string entry = null)
+        {
+            Window viewer = Path.GetExtension(name).ToLowerInvariant() switch
+            {
+                ".ycd" => new AnimationViewerWindow(path, name, save, archive, entry),
+                ".ypt" => new ParticleViewerWindow(path, name, save, archive, entry),
+                _ => new StructuredViewerWindow(path, name, save, archive, entry)
+            };
+            viewer.Owner = this;
+            viewer.Show();
         }
 
         private Task OpenPhysicalFolderAsync(string folderPath)
@@ -1084,6 +1009,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         private async Task OpenPhysicalFolderInternalAsync(string folderPath)
         {
             if (operationRunning) { StatusText.Text = "Дождитесь завершения или отмените текущую операцию"; return; }
+            LeaveGlobalSearch();
             var displayName = new DirectoryInfo(folderPath).Name;
             if (string.IsNullOrWhiteSpace(displayName)) displayName = folderPath;
             Title = displayName + " — RPF Walker";
@@ -1133,6 +1059,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         private async Task OpenArchiveAsync(string archivePath, string restorePath = null, bool preserveHistory = false)
         {
             if (operationRunning) { StatusText.Text = "Дождитесь завершения или отмените текущую операцию"; return; }
+            LeaveGlobalSearch();
             AppLog.Write("OPEN REQUEST: " + archivePath);
             var archiveTitle = Path.GetFileName(archivePath);
             Title = archiveTitle + " — RPF Walker";
@@ -1289,6 +1216,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 try { cts.Cancel(); cts.Dispose(); } catch { }
             }
             treeExpansionCancellations.Clear();
+            ClearSearchTabs();
             treeRoots.Clear();
             treeNodeMap.Clear();
             selectedTreeNode = null;
@@ -1355,7 +1283,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 }
 
                 var rootTreeNode = CreateTreeNode(root, archiveName);
-                treeRoots.Add(rootTreeNode);
+                InsertRegularRoot(rootTreeNode);
                 RegisterTreeNodeSubtree(rootTreeNode);
                 if (expandRoot)
                 {
@@ -1383,17 +1311,22 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         {
             if (string.Equals(node?.Name, "GTA V", StringComparison.OrdinalIgnoreCase)) return "gta";
             if (node?.IsPhysicalDirectory == true && string.Equals(node.Name, "update", StringComparison.OrdinalIgnoreCase)) return "folder-update";
-            var extension = Path.GetExtension(node?.Name ?? string.Empty).ToLowerInvariant();
-            if (node?.Type == "rpf" || extension == ".rpf" ||
-                (node?.Name ?? string.Empty).EndsWith(".rpf.template", StringComparison.OrdinalIgnoreCase)) return "rpf";
-            if (node?.IsContainer == true)
-                return "folder";
-            if (extension == ".xml") return "xml";
-            if (extension == ".txt" || extension == ".meta") return "text";
-            if (extension == ".ydr" || extension == ".ydd") return "drawable";
-            if (extension == ".yft") return "fragment";
-            if (node?.Type == "resource") return "resource";
-            return "file";
+            var directory = node?.Type == "dir" || node?.IsPhysicalDirectory == true;
+            return GetFileIconKey(node?.Name, directory, node?.Type == "rpf", node?.Type == "resource");
+        }
+
+        private static string GetFileIconKey(string name, bool directory, bool archive, bool resource)
+        {
+            if (directory) return "folder";
+            if (archive || IsRpfName(name)) return "rpf";
+            return Path.GetExtension(name ?? string.Empty).ToLowerInvariant() switch
+            {
+                ".xml" => "xml",
+                ".txt" or ".meta" => "text",
+                ".ydr" or ".ydd" => "drawable",
+                ".yft" => "fragment",
+                _ => resource ? "resource" : "file"
+            };
         }
 
         private static string GetExplorerIconPath(string key) => Path.Combine(PackagedAssets.DirectoryPath, "ExplorerIcons", key + ".ico");
@@ -1421,7 +1354,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 {
                     var loaded = await FetchNodeChildrenAsync(treeNode.Node, token);
                     if (token.IsCancellationRequested || loaded == null) return;
-                    ApplyLoadedChildrenToNode(treeNode.Node, loaded);
+                    if (!treeNode.Node.IsLoaded) ApplyLoadedChildrenToNode(treeNode.Node, loaded);
                 }
 
                 if (token.IsCancellationRequested || !treeNode.IsExpanded) return;
@@ -1430,7 +1363,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                     () => treeNode.BuildDirectChildren(DisplayName, GetNodeIconKey),
                     token);
 
-                if (token.IsCancellationRequested || !treeNode.IsExpanded ||
+                if (token.IsCancellationRequested || !treeNode.IsExpanded || treeNode.HasMaterializedChildren ||
                     !treeNodeMap.TryGetValue(treeNode.Node, out var currentNodeItem) || !ReferenceEquals(currentNodeItem, treeNode)) return;
 
                 ApplyBuiltChildrenToTreeNode(treeNode, children);
@@ -1523,7 +1456,8 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         {
             if (suppressTreeSelection || restoringTreeSelection) return;
             if (!(e.NewValue is ExplorerTreeNode selected) || selected.IsPlaceholder || selected.Node == null || FileList == null) return;
-            if (ReferenceEquals(selected.Node, currentNode))
+            if ((!showingGlobalSearch && ReferenceEquals(selected.Node, currentNode)) ||
+                (showingGlobalSearch && ReferenceEquals(selected, selectedSearch?.Root)))
             {
                 selectedTreeNode = selected;
                 return;
@@ -1632,20 +1566,20 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         private const string CtxIconExplorer = "M 2,3.5 H 5.2 L 6.5,4.8 H 10.5 V 10 H 2 Z M 7.5,1.5 H 11 V 5 M 11,1.5 L 6.5,6";
         private const string CtxIconUnlock = "M 3,5.5 H 9 V 10.5 H 3 Z M 4.2,5.5 V 3.8 A 1.8,1.8 0 0,1 7.8,3.6";
 
-        private MenuItem MakeContextMenuItem(string header, RoutedEventHandler onClick, object icon = null, string gesture = null, bool enabled = true)
+        private static MenuItem MakeContextMenuItem(string header, RoutedEventHandler onClick, object icon = null, string gesture = null, bool enabled = true)
         {
             var mi = new MenuItem
             {
-                Header = new TextBlock { Text = header, VerticalAlignment = VerticalAlignment.Center },
+                Header = new TextBlock { Text = header, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center },
                 Icon = icon,
                 InputGestureText = gesture ?? string.Empty,
                 IsEnabled = enabled
             };
-            mi.Click += onClick;
+            if (onClick != null) mi.Click += onClick;
             return mi;
         }
 
-        private UIElement BuildContextPathIcon(string data, string brushKey = "TextSecondary")
+        private static UIElement BuildContextPathIcon(string data, string brushKey = "TextSecondary")
         {
             var path = new System.Windows.Shapes.Path
             {
@@ -1662,7 +1596,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             return path;
         }
 
-        private UIElement BuildArchiveFixMenuIcon()
+        private static UIElement BuildArchiveFixMenuIcon()
         {
             try
             {
@@ -1681,218 +1615,6 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             {
                 return BuildContextPathIcon("M 2,9 L 9,2 M 7.5,2 L 10,4.5 M 3,10 L 10,3", "AccentHover");
             }
-        }
-
-        private void ArchiveTreeContextMenu_Opened(object sender, RoutedEventArgs e)
-        {
-            if (!(sender is ContextMenu menu)) return;
-            menu.Items.Clear();
-            var treeSel = GetSelectedTreeNode();
-            var node = treeSel?.Node;
-            if (node == null) return;
-
-            var isPhysicalRpf = node.IsPhysicalFile && IsRpfName(node.Name);
-            var isNestedRpf = !isPhysicalRpf && (node.Type == "rpf" || IsRpfName(node.Name));
-            var isAnyRpf = isPhysicalRpf || isNestedRpf;
-            var isPhysicalDir = node.IsPhysicalDirectory;
-            var isRpfDir = !isAnyRpf && !isPhysicalDir && node.IsContainer;
-            var isRoot = node.Parent == null;
-            var enclosingArchive = isPhysicalRpf ? node.SourcePath : GetArchivePath(node);
-            var hasPhysicalArchive = !string.IsNullOrEmpty(enclosingArchive) && File.Exists(enclosingArchive);
-
-            menu.Items.Add(MakeContextMenuItem("Открыть", TreeOpen_Click, BuildContextPathIcon(CtxIconOpen, "AccentHover")));
-            if (isAnyRpf)
-            {
-                menu.Items.Add(MakeContextMenuItem("Информация об архиве…", TreeShowInfo_Click, BuildContextPathIcon(CtxIconInfo, "AccentHover")));
-            }
-            menu.Items.Add(new Separator());
-
-            if (isPhysicalRpf)
-            {
-                menu.Items.Add(MakeContextMenuItem("Экспортировать всё из архива…", TreeExtractAllFromArchive_Click, BuildContextPathIcon(CtxIconExportAll, "AccentHover")));
-                menu.Items.Add(MakeContextMenuItem("Импортировать файл сюда…", TreeImportFile_Click, BuildContextPathIcon(CtxIconImport, "AccentHover")));
-                menu.Items.Add(MakeContextMenuItem("Создать папку", TreeCreateDirectory_Click, BuildContextPathIcon(CtxIconFolderNew)));
-            }
-            else if (isNestedRpf)
-            {
-                menu.Items.Add(MakeContextMenuItem("Экспортировать", TreeExportNode_Click, BuildContextPathIcon(CtxIconExport)));
-                menu.Items.Add(MakeContextMenuItem("Экспортировать всё из архива…", TreeExtractAllFromArchive_Click, BuildContextPathIcon(CtxIconExportAll, "AccentHover")));
-                menu.Items.Add(MakeContextMenuItem("Импортировать файл сюда…", TreeImportFile_Click, BuildContextPathIcon(CtxIconImport, "AccentHover")));
-                menu.Items.Add(MakeContextMenuItem("Создать папку", TreeCreateDirectory_Click, BuildContextPathIcon(CtxIconFolderNew)));
-            }
-            else if (isPhysicalDir)
-            {
-                menu.Items.Add(MakeContextMenuItem("Импортировать файл сюда…", TreeImportFile_Click, BuildContextPathIcon(CtxIconImport, "AccentHover")));
-                menu.Items.Add(MakeContextMenuItem("Создать папку", TreeCreateDirectory_Click, BuildContextPathIcon(CtxIconFolderNew)));
-                menu.Items.Add(MakeContextMenuItem("Создать новый RPF…", CreateRpf_Click, BuildContextPathIcon(CtxIconFolderNew, "AccentHover")));
-            }
-            else if (isRpfDir)
-            {
-                menu.Items.Add(MakeContextMenuItem("Экспортировать", TreeExportNode_Click, BuildContextPathIcon(CtxIconExport)));
-                menu.Items.Add(MakeContextMenuItem("Импортировать файл сюда…", TreeImportFile_Click, BuildContextPathIcon(CtxIconImport, "AccentHover")));
-                menu.Items.Add(MakeContextMenuItem("Создать папку", TreeCreateDirectory_Click, BuildContextPathIcon(CtxIconFolderNew)));
-            }
-
-            menu.Items.Add(new Separator());
-            menu.Items.Add(MakeContextMenuItem("Копировать имя", TreeCopyName_Click, BuildContextPathIcon(CtxIconCopy)));
-            menu.Items.Add(MakeContextMenuItem("Копировать путь", TreeCopyPath_Click, BuildContextPathIcon(CtxIconPath)));
-            if (isPhysicalRpf || isPhysicalDir)
-            {
-                menu.Items.Add(MakeContextMenuItem("Открыть в проводнике Windows", TreeOpenInExplorer_Click, BuildContextPathIcon(CtxIconExplorer)));
-            }
-
-            if (!isRoot)
-            {
-                menu.Items.Add(new Separator());
-                menu.Items.Add(MakeContextMenuItem("Переименовать", TreeRename_Click, BuildContextPathIcon(CtxIconRename)));
-                menu.Items.Add(MakeContextMenuItem("Удалить", TreeDelete_Click, BuildContextPathIcon(CtxIconDelete, "Danger")));
-            }
-
-            if (hasPhysicalArchive && (isAnyRpf || isRpfDir))
-            {
-                menu.Items.Add(new Separator());
-                menu.Items.Add(MakeContextMenuItem("Дефрагментировать RPF", TreeDefragmentArchive_Click, BuildContextPathIcon(CtxIconDefrag)));
-                menu.Items.Add(MakeContextMenuItem("Archive Fix", TreeFullFix_Click, BuildArchiveFixMenuIcon()));
-                if (RpfNativeBridge.IsAvailable)
-                {
-                    menu.Items.Add(MakeContextMenuItem("Восстановление RPF", TreeOnyxUnlock_Click, BuildContextPathIcon(CtxIconUnlock, "AccentHover")));
-                }
-            }
-
-            if (isRoot)
-            {
-                menu.Items.Add(new Separator());
-                menu.Items.Add(MakeContextMenuItem("Закрепить корень", AddFavorite_Click, BuildContextPathIcon(CtxIconPin, "AccentHover")));
-                if (!ReferenceEquals(node, gtaRootNode))
-                {
-                    menu.Items.Add(MakeContextMenuItem("Закрыть этот корень", CloseRoot_Click, BuildContextPathIcon(CtxIconClose)));
-                }
-            }
-        }
-
-        private void FileListContextMenu_Opened(object sender, RoutedEventArgs e)
-        {
-            if (!(sender is ContextMenu menu)) return;
-            menu.Items.Clear();
-
-            MenuItem MakeItem(string header, RoutedEventHandler onClick, object icon = null, string gesture = null, bool enabled = true) =>
-                MakeContextMenuItem(header, onClick, icon, gesture, enabled);
-
-            UIElement PathIcon(string data, string brushKey = "TextSecondary") => BuildContextPathIcon(data, brushKey);
-            UIElement ArchiveFixIcon() => BuildArchiveFixMenuIcon();
-
-            const string IconOpen = CtxIconOpen;
-            const string IconExport = CtxIconExport;
-            const string IconExportAll = CtxIconExportAll;
-            const string IconImport = CtxIconImport;
-            const string IconXml = CtxIconXml;
-            const string IconCopy = CtxIconCopy;
-            const string IconPath = CtxIconPath;
-            const string IconRename = CtxIconRename;
-            const string IconDelete = CtxIconDelete;
-            const string IconFolderNew = CtxIconFolderNew;
-            const string IconDefrag = CtxIconDefrag;
-            const string IconReplace = CtxIconReplace;
-            const string IconPaste = CtxIconPaste;
-
-            if (FileList.SelectedItems.Count == 1 && FileList.SelectedItem is FileRow infoRow && !infoRow.IsContainer && !infoRow.IsArchive)
-                menu.Items.Add(MakeItem("Информация о файле…", ShowInfo_Click, PathIcon(CtxIconInfo, "AccentHover")));
-
-            var selected = SelectedRows();
-            if (selected.Count == 0)
-            {
-                menu.Items.Add(MakeItem("Импортировать файл сюда", ImportFile_Click, PathIcon(IconImport, "AccentHover")));
-                menu.Items.Add(MakeItem("Создать папку", CreateDirectory_Click, PathIcon(IconFolderNew)));
-                menu.Items.Add(MakeItem("Создать новый RPF…", CreateRpf_Click, PathIcon(IconFolderNew, "AccentHover")));
-                var canPaste = copiedEntries.Count > 0 || Clipboard.ContainsFileDropList();
-                if (canPaste)
-                {
-                    menu.Items.Add(MakeItem("Вставить", PasteEntries_Click, PathIcon(IconPaste), "Ctrl+V"));
-                }
-                if (!string.IsNullOrEmpty(currentArchivePath))
-                {
-                    menu.Items.Add(new Separator());
-                    menu.Items.Add(MakeItem("Экспортировать всё из папки…", ExtractAll_Click, PathIcon(IconExportAll)));
-                    menu.Items.Add(new Separator());
-                    menu.Items.Add(MakeItem("Дефрагментировать RPF", DefragmentArchive_Click, PathIcon(IconDefrag)));
-                    menu.Items.Add(MakeItem("Archive Fix", FullFix_Click, ArchiveFixIcon()));
-                }
-                return;
-            }
-
-            var single = selected.Count == 1 ? selected[0] : null;
-            var singleIsRpf = single != null && (single.Node?.Type == "rpf" || IsRpfName(single.Name));
-            var singleIsFolder = single != null && !singleIsRpf && (single.IsContainer || single.Node?.IsPhysicalDirectory == true || single.Node?.Type == "dir");
-
-            if (singleIsRpf)
-            {
-                menu.Items.Add(MakeItem("Открыть", OpenSelected_Click, PathIcon(IconOpen, "AccentHover"), "Enter"));
-                menu.Items.Add(MakeItem("Информация об архиве…", ShowInfo_Click, PathIcon(CtxIconInfo, "AccentHover")));
-                menu.Items.Add(new Separator());
-                menu.Items.Add(MakeItem("Экспортировать", ExtractSelected_Click, PathIcon(IconExport)));
-                menu.Items.Add(MakeItem("Экспортировать всё из архива", ExtractAllFromSelectedArchive_Click, PathIcon(IconExportAll, "AccentHover")));
-                menu.Items.Add(MakeItem("Импортировать файл сюда", ImportFile_Click, PathIcon(IconImport, "AccentHover")));
-                menu.Items.Add(new Separator());
-                menu.Items.Add(MakeItem("Копировать имя", CopyName_Click, PathIcon(IconCopy)));
-                menu.Items.Add(MakeItem("Копировать путь", CopyPath_Click, PathIcon(IconPath)));
-                menu.Items.Add(new Separator());
-                menu.Items.Add(MakeItem("Переименовать", RenameSelected_Click, PathIcon(IconRename), "F2"));
-                menu.Items.Add(MakeItem("Удалить", DeleteSelected_Click, PathIcon(IconDelete, "Danger"), "Del"));
-                menu.Items.Add(new Separator());
-                menu.Items.Add(MakeItem("Дефрагментировать RPF", DefragmentArchive_Click, PathIcon(IconDefrag)));
-                menu.Items.Add(MakeItem("Archive Fix", FullFix_Click, ArchiveFixIcon()));
-                return;
-            }
-
-            if (singleIsFolder)
-            {
-                menu.Items.Add(MakeItem("Открыть", OpenSelected_Click, PathIcon(IconOpen, "AccentHover"), "Enter"));
-                menu.Items.Add(new Separator());
-                menu.Items.Add(MakeItem("Экспортировать", ExtractSelected_Click, PathIcon(IconExport)));
-                menu.Items.Add(MakeItem("Импортировать файл сюда", ImportFile_Click, PathIcon(IconImport, "AccentHover")));
-                menu.Items.Add(MakeItem("Создать папку", CreateDirectory_Click, PathIcon(IconFolderNew)));
-                menu.Items.Add(new Separator());
-                menu.Items.Add(MakeItem("Копировать имя", CopyName_Click, PathIcon(IconCopy)));
-                menu.Items.Add(MakeItem("Копировать путь", CopyPath_Click, PathIcon(IconPath)));
-                menu.Items.Add(new Separator());
-                menu.Items.Add(MakeItem("Переименовать", RenameSelected_Click, PathIcon(IconRename), "F2"));
-                menu.Items.Add(MakeItem("Удалить", DeleteSelected_Click, PathIcon(IconDelete, "Danger"), "Del"));
-                return;
-            }
-
-            // Files (including .ydd / .ytd / .ydr / .ypt / etc.) or multi-selection
-            if (single != null)
-            {
-                menu.Items.Add(MakeItem("Открыть", OpenSelected_Click, PathIcon(IconOpen, "AccentHover"), "Enter"));
-                menu.Items.Add(new Separator());
-            }
-            menu.Items.Add(MakeItem("Экспортировать", ExtractSelected_Click, PathIcon(IconExport)));
-            if (selected.Any(row => !row.IsContainer && IsXmlExportableResource(row.Name)))
-            {
-                menu.Items.Add(MakeItem("Экспортировать XML", ExportXmlSelected_Click, PathIcon(IconXml, "AccentHover")));
-            }
-            if (single != null && !single.IsContainer && !string.IsNullOrEmpty(currentArchivePath) && editMode)
-            {
-                menu.Items.Add(MakeItem("Заменить…", ReplaceSelected_Click, PathIcon(IconReplace)));
-            }
-            menu.Items.Add(new Separator());
-            menu.Items.Add(MakeItem("Копировать имя", CopyName_Click, PathIcon(IconCopy)));
-            menu.Items.Add(MakeItem("Копировать путь", CopyPath_Click, PathIcon(IconPath)));
-            menu.Items.Add(new Separator());
-            if (single != null)
-            {
-                menu.Items.Add(MakeItem("Переименовать", RenameSelected_Click, PathIcon(IconRename), "F2"));
-            }
-            menu.Items.Add(MakeItem("Удалить", DeleteSelected_Click, PathIcon(IconDelete, "Danger"), "Del"));
-        }
-
-        private static bool IsXmlExportableResource(string name)
-        {
-            var ext = Path.GetExtension(name ?? string.Empty).ToLowerInvariant();
-            return ext == ".ydd" || ext == ".ytd" || ext == ".ydr" || ext == ".ypt" || ext == ".yft" ||
-                   ext == ".ybn" || ext == ".ymap" || ext == ".ytyp" || ext == ".ymt" || ext == ".ymf" ||
-                   ext == ".ycd" || ext == ".rel" || ext == ".ynd" || ext == ".ynv" || ext == ".yvr" ||
-                   ext == ".ywr" || ext == ".yld" || ext == ".yed" || ext == ".yfd";
         }
 
         private static bool IsRpfName(string name) =>
@@ -2067,6 +1789,8 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         private void SwapRootTabVisualAndModel(int fromIdx, int toIdx)
         {
             if (fromIdx == toIdx || fromIdx < 0 || toIdx < 0 || fromIdx >= treeRoots.Count || toIdx >= treeRoots.Count) return;
+            if (IsSearchNode(treeRoots[fromIdx].Node) || IsSearchNode(treeRoots[toIdx].Node) ||
+                ReferenceEquals(treeRoots[toIdx].Node, gtaRootNode) || ReferenceEquals(treeRoots[fromIdx].Node, gtaRootNode)) return;
             treeRoots.Move(fromIdx, toIdx);
             if (RootTabsPanel != null && fromIdx < RootTabsPanel.Children.Count && toIdx < RootTabsPanel.Children.Count)
             {
@@ -2105,7 +1829,8 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
 
             foreach (var root in roots)
             {
-                var isActive = ReferenceEquals(root, rootNode);
+                var isSearch = IsSearchNode(root);
+                var isActive = showingGlobalSearch ? ReferenceEquals(root, selectedSearch?.Root.Node) : ReferenceEquals(root, rootNode);
                 var isGta = ReferenceEquals(root, gtaRootNode);
                 var baseTitle = ResolveRootBaseTitle(root, gtaRootNode, rootArchivePaths);
                 var diskPath = rootArchivePaths.TryGetValue(root, out var arch) && !string.IsNullOrEmpty(arch) ? arch : root.SourcePath;
@@ -2123,7 +1848,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                     Padding = new Thickness(8, 3, 6, 4),
                     Cursor = Cursors.Hand,
                     RenderTransform = new TranslateTransform(0, 0),
-                    ToolTip = tooltipPath + "\n(перетащите влево/вправо, как в браузере)"
+                    ToolTip = isSearch ? root.Name : tooltipPath + "\n(перетащите влево/вправо, как в браузере)"
                 };
                 tabBorder.SetResourceReference(Border.BackgroundProperty, isActive ? "Panel" : "ControlFill");
                 tabBorder.SetResourceReference(Border.BorderBrushProperty, isActive ? "Accent" : "BorderSoft");
@@ -2140,6 +1865,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                     TextTrimming = TextTrimming.CharacterEllipsis
                 };
                 label.SetResourceReference(TextBlock.ForegroundProperty, isActive ? "Text" : "TextSecondary");
+                if (isSearch) row.Children.Add(CreateSearchTabIcon());
                 row.Children.Add(label);
 
                 if (!isGta)
@@ -2282,7 +2008,6 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                         if (tabBorder.RenderTransform is TranslateTransform tt0) tt0.X = 0;
                         _ = Dispatcher.InvokeAsync(async () =>
                         {
-                            if (GlobalSearchToggle != null && GlobalSearchToggle.IsChecked == true) GlobalSearchToggle.IsChecked = false;
                             await NavigateToNodeAsync(root, false);
                         });
                     }
@@ -2302,6 +2027,11 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         private void CloseSpecificRoot(RpfNode root)
         {
             if (root == null || ReferenceEquals(root, gtaRootNode)) return;
+            if (searchTabs.TryGetValue(root, out var search))
+            {
+                CloseSearchTab(search);
+                return;
+            }
             var rootItem = treeRoots.FirstOrDefault(item => ReferenceEquals(item.Node, root));
             if (rootItem != null)
             {
@@ -2583,6 +2313,11 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
 
             currentArchivePath = archivePath;
             currentNode = node;
+            if (showingGlobalSearch)
+            {
+                currentRows = prepared.AllRows;
+                return;
+            }
             ApplyPreparedFileView(prepared);
 
             FolderTitle.Text = DisplayName(node);
@@ -2594,14 +2329,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
 
             if (selectTree)
             {
-                if (settings.HighlightActiveTreePath)
-                {
-                    SelectTreeNodeVisual(node, prebuiltAncestors);
-                }
-                else
-                {
-                    ClearTreeVisualSelection();
-                }
+                SelectTreeNodeVisual(node, prebuiltAncestors);
             }
             UpdateNavigationButtons();
             UpdateAutoWatcher();
@@ -2661,12 +2389,15 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             return new PreparedFileView(allRows, filtered, folderCount, allRows.Count - folderCount);
         }
 
-        private static int CompareFileRows(FileRow left, FileRow right, string sortProperty, ListSortDirection direction)
+        private static int CompareFileRows(FileRow left, FileRow right, string sortProperty, ListSortDirection direction, bool group = true)
         {
-            var categoryCompare = left.CategoryOrder.CompareTo(right.CategoryOrder);
-            if (categoryCompare != 0) return categoryCompare;
-            var groupCompare = StringComparer.OrdinalIgnoreCase.Compare(left.Category, right.Category);
-            if (groupCompare != 0) return groupCompare;
+            if (group)
+            {
+                var categoryCompare = left.CategoryOrder.CompareTo(right.CategoryOrder);
+                if (categoryCompare != 0) return categoryCompare;
+                var groupCompare = StringComparer.OrdinalIgnoreCase.Compare(left.Category, right.Category);
+                if (groupCompare != 0) return groupCompare;
+            }
 
             int primary;
             switch (sortProperty)
@@ -2713,7 +2444,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 const int initialChunk = 250;
                 var stream = new BulkObservableCollection<FileRow>();
                 stream.AddRange(rowsToShow.Take(initialChunk));
-                AssignFileListItemsSource(stream);
+                AssignFileListItemsSource(stream, rowsToShow);
 
                 var expectedRows = prepared.AllRows;
                 var navVersion = navigationVersion;
@@ -2748,8 +2479,9 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             }
         }
 
-        private void AssignFileListItemsSource(System.Collections.IList source)
+        private void AssignFileListItemsSource(System.Collections.IList source, IEnumerable<FileRow> widthRows = null)
         {
+            MeasureFileListColumns(widthRows ?? source.OfType<FileRow>());
             if (settings.GroupFileCategories)
             {
                 var view = new ListCollectionView(source);
@@ -2787,6 +2519,12 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
 
         private async void RefreshFileListViewAsync(string statusUpdate = null)
         {
+            if (showingGlobalSearch)
+            {
+                DisplayGlobalSearch();
+                if (!string.IsNullOrEmpty(statusUpdate)) StatusText.Text = statusUpdate;
+                return;
+            }
             var watch = Stopwatch.StartNew();
             var version = Interlocked.Increment(ref filterVersion);
             var rowsSnapshot = currentRows;
@@ -2800,7 +2538,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             }
 
             var prepared = await Task.Run(() => BuildFilteredSortedView(rowsSnapshot, query, sortProp, sortDir));
-            if (version != filterVersion || !ReferenceEquals(currentRows, rowsSnapshot)) return;
+            if (version != filterVersion || showingGlobalSearch || !ReferenceEquals(currentRows, rowsSnapshot)) return;
 
             ApplyPreparedFileView(prepared, restartFolderSizes: false);
             if (!string.IsNullOrEmpty(statusUpdate)) StatusText.Text = statusUpdate;
@@ -2915,7 +2653,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                             {
                                 if (string.IsNullOrWhiteSpace(archivePath)) return;
                                 Directory.CreateDirectory(extractionRoot);
-                                ytdPath = await backend.ExtractForPreviewAsync(archivePath, row.Path, extractionRoot, cancellationToken);
+                                ytdPath = await backend.ExtractForPreviewAsync(archivePath, sourceIdentity, extractionRoot, cancellationToken);
                             }
 
                             generatedThumbnail = await Task.Run(() =>
@@ -2975,7 +2713,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             var hasText = !string.IsNullOrWhiteSpace(SearchBox?.Text);
             if (SearchPlaceholderText != null) SearchPlaceholderText.Visibility = string.IsNullOrEmpty(SearchBox?.Text) ? Visibility.Visible : Visibility.Collapsed;
             if (ClearSearchButton != null) ClearSearchButton.Visibility = hasText ? Visibility.Visible : Visibility.Collapsed;
-            if (FileList == null) return;
+            if (FileList == null || restoringGlobalSearch) return;
 
             if (GlobalSearchToggle?.IsChecked == true)
             {
@@ -2983,9 +2721,10 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 if (hasText) _ = RunGlobalSearchDebouncedAsync(immediate: false);
                 else
                 {
-                    CancelAndDisposeAsync(ref globalSearchCancellation);
-                    if (NavProgressBar != null) NavProgressBar.Visibility = Visibility.Collapsed;
-                    RefreshFileListViewAsync();
+                    CancelAndDisposeAsync(ref globalSearchDebounce);
+                    ConfirmSearchTab(selectedSearch);
+                    ShowSearchPrompt();
+                    RebuildRootTabs();
                 }
                 return;
             }
@@ -3071,30 +2810,6 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             SearchBox?.Focus();
         }
 
-        private void GlobalSearchToggle_Changed(object sender, RoutedEventArgs e)
-        {
-            if (FileList == null) return;
-            CancelAndDisposeAsync(ref localFilterCancellation);
-            if (GlobalSearchToggle?.IsChecked == true)
-            {
-                if (!string.IsNullOrWhiteSpace(SearchBox?.Text))
-                {
-                    _ = RunGlobalSearchDebouncedAsync(immediate: true);
-                }
-                else
-                {
-                    StatusText.Text = "Глобальный поиск включён — введите запрос";
-                    SearchBox?.Focus();
-                }
-            }
-            else
-            {
-                CancelAndDisposeAsync(ref globalSearchCancellation);
-                if (NavProgressBar != null) NavProgressBar.Visibility = Visibility.Collapsed;
-                RefreshFileListViewAsync(currentNode != null ? (currentRows.Count + " объектов · " + currentNode.Path) : "Локальный фильтр");
-            }
-        }
-
         private void SearchBox_KeyDown(object sender, KeyEventArgs e)
         {
             if (e.Key == Key.Escape && SearchHistoryPopup?.IsOpen == true)
@@ -3136,198 +2851,34 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             {
                 if (!string.IsNullOrWhiteSpace(fav)) candidates.Add(fav);
             }
-            return candidates
-                .Where(p => File.Exists(p) || Directory.Exists(p))
+            var roots = candidates
+                .Where(path => File.Exists(path) || Directory.Exists(path))
+                .Select(path => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToList();
-        }
+                .ToArray();
+            if (!RpfNativeBridge.IsAvailable) return roots.ToList();
 
-        private async Task RunGlobalSearchDebouncedAsync(bool immediate)
-        {
-            const int maxInlineGlobalResults = 5000;
-            var version = Interlocked.Increment(ref globalSearchVersion);
-            CancelAndDisposeAsync(ref globalSearchCancellation);
-            var cts = new CancellationTokenSource();
-            globalSearchCancellation = cts;
-            var token = cts.Token;
-            var query = (SearchBox?.Text ?? string.Empty).Trim();
-            if (string.IsNullOrWhiteSpace(query)) return;
-            var watch = Stopwatch.StartNew();
+            var folders = roots.Where(Directory.Exists).ToArray();
+            return roots.Where(path =>
+                // Native folder search already visits contained folders and *.rpf archives.
+                (!path.EndsWith(".rpf", StringComparison.OrdinalIgnoreCase) && !Directory.Exists(path)) ||
+                !folders.Any(folder => IsCoveredBySearchFolder(path, folder))).ToList();
 
-            try
+            static bool IsCoveredBySearchFolder(string path, string folder)
             {
-                if (!immediate) await Task.Delay(250, token);
-                if (version != Volatile.Read(ref globalSearchVersion) || token.IsCancellationRequested) return;
+                var prefix = Path.EndsInDirectorySeparator(folder) ? folder : folder + Path.DirectorySeparatorChar;
+                if (!path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || path.Length <= prefix.Length) return false;
 
-                var roots = CollectGlobalSearchRoots();
-                if (roots.Count == 0)
+                for (var entry = path; entry != null && !string.Equals(entry, folder, StringComparison.OrdinalIgnoreCase);
+                     entry = Path.GetDirectoryName(entry))
                 {
-                    StatusText.Text = "Нет открытых или закреплённых папок для глобального поиска";
-                    UpdateSearchEmptyState(true, "Нет папок для поиска", "Откройте или закрепите папку или .rpf архив для глобального поиска.", isGlobal: true, isError: true);
-                    return;
+                    try
+                    {
+                        if (File.GetAttributes(entry).HasFlag(FileAttributes.ReparsePoint)) return false;
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
                 }
-
-                UpdateSearchEmptyState(false);
-                var stream = new BulkObservableCollection<FileRow>();
-                FileList.ItemsSource = stream;
-                FolderCountText.Text = "0";
-                FileCountText.Text = "0";
-                ItemCountText.Text = "0 объектов";
-                if (NavProgressBar != null) NavProgressBar.Visibility = Visibility.Visible;
-                StatusText.Text = $"Глобальный поиск «{query}» по {roots.Count} корням (открытые + закреплённые)…";
-
-                var totalFound = 0;
-                var totalDirs = 0;
-                var totalFiles = 0;
-                long lastStatusTick = 0;
-                var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                var uiGate = new object();
-                var pendingUiRows = new List<FileRow>(256);
-                var uiFlushScheduled = 0;
-
-                void ScheduleUiFlush()
-                {
-                    if (Interlocked.CompareExchange(ref uiFlushScheduled, 1, 0) != 0) return;
-                    _ = Task.Run(async () =>
-                    {
-                        await Task.Delay(120).ConfigureAwait(false);
-                        List<FileRow> slice = null;
-                        lock (uiGate)
-                        {
-                            Volatile.Write(ref uiFlushScheduled, 0);
-                            if (pendingUiRows.Count > 0)
-                            {
-                                slice = new List<FileRow>(pendingUiRows);
-                                pendingUiRows.Clear();
-                            }
-                        }
-                        if (slice == null || slice.Count == 0 || version != Volatile.Read(ref globalSearchVersion) || token.IsCancellationRequested) return;
-                        await Dispatcher.InvokeAsync(() =>
-                        {
-                            if (version != Volatile.Read(ref globalSearchVersion) || token.IsCancellationRequested) return;
-                            stream.AddRange(slice);
-                            FolderCountText.Text = Volatile.Read(ref totalDirs).ToString();
-                            FileCountText.Text = Volatile.Read(ref totalFiles).ToString();
-                            ItemCountText.Text = stream.Count + " объектов";
-                        }, DispatcherPriority.Background);
-                    });
-                }
-
-                for (var i = 0; i < roots.Count; i++)
-                {
-                    token.ThrowIfCancellationRequested();
-                    var remaining = maxInlineGlobalResults - Volatile.Read(ref totalFound);
-                    if (remaining <= 0) break;
-
-                    var rootIndex = i;
-                    var rootPath = roots[i];
-                    await SearchWindow.SearchGlobalRootAsync(
-                        backend,
-                        rootPath,
-                        query,
-                        settings.SearchExcludedPaths,
-                        progress =>
-                        {
-                            if (version != Volatile.Read(ref globalSearchVersion) || token.IsCancellationRequested) return;
-                            var now = Environment.TickCount64;
-                            var prev = Interlocked.Read(ref lastStatusTick);
-                            if (now - prev < 120) return;
-                            if (Interlocked.CompareExchange(ref lastStatusTick, now, prev) != prev) return;
-                            Dispatcher.BeginInvoke((Action)(() =>
-                            {
-                                if (version != Volatile.Read(ref globalSearchVersion) || token.IsCancellationRequested) return;
-                                StatusText.Text = $"Глобальный поиск «{query}»: найдено {Volatile.Read(ref totalFound)} · корень {rootIndex + 1}/{roots.Count} · {progress}";
-                            }), DispatcherPriority.Background);
-                        },
-                        batch =>
-                        {
-                            if (version != Volatile.Read(ref globalSearchVersion) || token.IsCancellationRequested || batch.Count == 0) return;
-                            var rows = new List<FileRow>(batch.Count);
-                            var dirDelta = 0;
-                            var fileDelta = 0;
-                            lock (uiGate)
-                            {
-                                for (var idx = 0; idx < batch.Count; idx++)
-                                {
-                                    if (totalFound + rows.Count >= maxInlineGlobalResults) break;
-                                    var res = batch[idx];
-                                    var identity = (res.Archive ?? string.Empty) + "\0" + (res.Path ?? string.Empty);
-                                    if (!seen.Add(identity)) continue;
-                                    var row = FileRow.FromSearchResult(res, settings.ShowThumbnails);
-                                    rows.Add(row);
-                                    if (row.IsContainer && !row.Name.EndsWith(".rpf", StringComparison.OrdinalIgnoreCase)) dirDelta++;
-                                    else fileDelta++;
-                                }
-                                if (rows.Count > 0)
-                                {
-                                    totalFound += rows.Count;
-                                    totalDirs += dirDelta;
-                                    totalFiles += fileDelta;
-                                    pendingUiRows.AddRange(rows);
-                                }
-                            }
-                            if (rows.Count == 0) return;
-                            ScheduleUiFlush();
-                        },
-                        token,
-                        maxResults: remaining);
-                }
-
-                await Dispatcher.InvokeAsync(() =>
-                {
-                    if (version != Volatile.Read(ref globalSearchVersion)) return;
-                    List<FileRow> tail = null;
-                    lock (uiGate)
-                    {
-                        if (pendingUiRows.Count > 0)
-                        {
-                            tail = new List<FileRow>(pendingUiRows);
-                            pendingUiRows.Clear();
-                        }
-                    }
-                    if (tail != null && tail.Count > 0) stream.AddRange(tail);
-                    FolderCountText.Text = Volatile.Read(ref totalDirs).ToString();
-                    FileCountText.Text = Volatile.Read(ref totalFiles).ToString();
-                    ItemCountText.Text = stream.Count + " объектов";
-                    if (GlobalSearchToggle?.IsChecked == true && settings.GroupFileCategories && stream.Count > 0 && stream.Count <= 2000)
-                    {
-                        AssignFileListItemsSource(stream);
-                    }
-                    if (NavProgressBar != null) NavProgressBar.Visibility = Visibility.Collapsed;
-                    CaptureSearch(query, true, stream);
-                    if (stream.Count == 0)
-                    {
-                        StatusText.Text = $"По запросу «{query}» ничего не найдено";
-                        UpdateSearchEmptyState(
-                            visible: true,
-                            title: "Ничего не найдено",
-                            subtitle: $"По запросу «{query}» нет совпадений по открытым и закреплённым папкам.",
-                            isGlobal: true);
-                    }
-                    else
-                    {
-                        UpdateSearchEmptyState(false);
-                        StatusText.Text = stream.Count >= maxInlineGlobalResults
-                            ? $"Глобальный поиск: показаны первые {stream.Count} совпадений (уточните запрос)"
-                            : $"Глобальный поиск завершён: {stream.Count} совпадений по {roots.Count} корням (открытые + закреплённые)";
-                    }
-                    StatusText.Text += " · " + TimeLabel(watch.Elapsed);
-                }, DispatcherPriority.Background);
-            }
-            catch (OperationCanceledException)
-            {
-            }
-            catch (Exception ex)
-            {
-                if (version == Volatile.Read(ref globalSearchVersion))
-                {
-                    if (NavProgressBar != null) NavProgressBar.Visibility = Visibility.Collapsed;
-                    StatusText.Text = "Ошибка глобального поиска: " + ex.Message;
-                    if (FileList.Items.Count == 0)
-                    {
-                        UpdateSearchEmptyState(true, "Ошибка поиска", ex.Message, isGlobal: true, isError: true);
-                    }
-                }
+                return true;
             }
         }
 
@@ -3347,7 +2898,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             }
             var currentRoot = allGta ? gtaRootPath : (!string.IsNullOrEmpty(currentArchivePath) ? currentArchivePath : GetRoot(currentNode)?.SourcePath);
             if (roots.Count == 0 || string.IsNullOrEmpty(currentRoot)) { StatusText.Text = "Нет доступного корня для поиска"; return; }
-            new SearchWindow(backend, roots, currentRoot, SearchBox.Text, settings, OpenSearchResultAsync,
+            new SearchWindow(backend, roots, currentRoot, SearchBox.Text, settings, OpenSearchResultAsync, ExportSearchResultXmlAsync,
                 allGta, allGta ? "Вся GTA V + открытые корни" : "Все открытые корни") { Owner = this }.Show();
         }
 
@@ -3445,7 +2996,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             if (!(sender is MenuItem item) || !(item.Tag is string key)) return;
             if (string.Equals(key, "Name", StringComparison.OrdinalIgnoreCase)) return;
 
-            SaveColumnWidthsToSettings();
+            SaveVisibleColumnsToSettings();
             var list = settings.VisibleColumns ?? new List<string>(DefaultVisibleColumnKeys);
             if (list.Contains(key, StringComparer.OrdinalIgnoreCase))
             {
@@ -3457,24 +3008,23 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             }
             settings.VisibleColumns = list;
             ApplyVisibleColumnsFromSettings();
-            SaveColumnWidthsToSettings();
+            SaveVisibleColumnsToSettings();
             try { settings.Save(); } catch { }
             StatusText.Text = "Обновлён набор колонок";
         }
 
         private void AutoFitColumns_Click(object sender, RoutedEventArgs e)
         {
-            FitFileListColumnsToViewport();
-            StatusText.Text = "Ширины колонок подогнаны по окну";
+            MeasureFileListColumns();
+            StatusText.Text = "Ширины колонок подобраны по содержимому";
         }
 
         private void ShowAllColumns_Click(object sender, RoutedEventArgs e)
         {
             InitializeColumnCatalog();
-            SaveColumnWidthsToSettings();
             settings.VisibleColumns = columnCatalog.Select(c => c.Key).ToList();
             ApplyVisibleColumnsFromSettings();
-            SaveColumnWidthsToSettings();
+            SaveVisibleColumnsToSettings();
             try { settings.Save(); } catch { }
             StatusText.Text = "Показаны все колонки";
         }
@@ -3483,15 +3033,9 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         {
             InitializeColumnCatalog();
             settings.VisibleColumns = new List<string>(DefaultVisibleColumnKeys);
-            NameColumn.Width = 290;
-            TypeColumn.Width = 120;
-            SizeColumn.Width = 92;
-            PathColumn.Width = 320;
-            ExtensionColumn.Width = 96;
-            AttributesColumn.Width = 165;
-            ModifiedColumn.Width = 135;
             ApplyVisibleColumnsFromSettings();
-            FitFileListColumnsToViewport();
+            SaveVisibleColumnsToSettings();
+            try { settings.Save(); } catch { }
             StatusText.Text = "Колонки сброшены по умолчанию";
         }
 
@@ -3953,7 +3497,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 await OpenGlobalSearchRowAsync(row.GlobalSearchResult);
                 return;
             }
-            if (row.IsContainer) OpenSelectedContainer();
+            if (row.IsContainer && row.Node != null) await NavigateToNodeAsync(row.Node, true);
             else if (row.Node?.IsPhysicalFile == true) await OpenPathAsync(row.Node.SourcePath);
             else await PreviewSelectedAsync();
         }
@@ -4003,12 +3547,12 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             var cacheStamp = File.GetLastWriteTimeUtc(archivePath).Ticks + "|" + archivePath + "|" + entryPath;
             var cacheKey = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(cacheStamp))).Substring(0, 20);
             var previewRoot = Path.Combine(Path.GetTempPath(), "RpfExplorerWpf", "PreviewCache", cacheKey);
-            Directory.CreateDirectory(previewRoot);
             var expectedPath = Path.Combine(previewRoot, entryPath.Replace('\\', Path.DirectorySeparatorChar));
 
             if (IsModelExtension(fileName))
             {
                 if (operationRunning && operationIsWrite) { StatusText.Text = "Дождитесь завершения текущей записи"; return; }
+                Directory.CreateDirectory(previewRoot);
                 var normalizedEntry = (entryPath ?? string.Empty).Replace('/', '\\');
                 var lastSlash = normalizedEntry.LastIndexOf('\\');
                 var parentFolder = lastSlash >= 0 ? normalizedEntry.Substring(0, lastSlash) : string.Empty;
@@ -4048,29 +3592,74 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                         {
                             modelPath = await backend.ExtractForPreviewAsync(archivePath, entryPath, previewRoot, token);
                         }
-                        if (resolveYddCompanion && !string.IsNullOrWhiteSpace(modelPath) && File.Exists(modelPath))
-                        {
-                            reportStatus?.Invoke("Загрузка текстур .ytd…");
-                            await ExtractCompanionModelTexturesAsync(archivePath, entryPath, fileName, previewRoot, modelPath, token, sameFolderYtdsSnapshot);
-                        }
                         return modelPath;
                     })
-                { Owner = this };
+                {
+                    Owner = this,
+                    ReadArchiveModel = token =>
+                    {
+                        var context = RpfCliContext.FromSettings(settings);
+                        if (context?.IsGen9 != true)
+                        {
+                            var resource = RpfNativeBridge.TryReadPreviewResource(archivePath, entryPath, context?.GtaPath, token);
+                            if (resource != null) return resource;
+                        }
+                        if (!RpfNativeBridge.TryExtractEntryBytes(archivePath, entryPath, rawMode: false,
+                            context?.GtaPath, context?.IsGen9 == true, out var bytes, out var error, token))
+                        {
+                            if (!string.IsNullOrWhiteSpace(error)) AppLog.Write("[MODEL_VIEWER] Native extraction: " + error);
+                            return null;
+                        }
+
+                        token.ThrowIfCancellationRequested();
+                        return RpfPreviewResource.FromPacked(bytes);
+                    },
+                    PrepareArchiveTextures = resolveYddCompanion
+                        ? token => ExtractCompanionModelTexturesAsync(archivePath, entryPath, fileName, previewRoot, expectedPath, token, sameFolderYtdsSnapshot)
+                        : null
+                };
                 modelViewer.Show();
                 StatusText.Text = "Открыт просмотр: " + fileName;
                 return;
             }
 
             if (operationRunning) { StatusText.Text = "Дождитесь завершения текущей операции"; return; }
+            if (fileName.EndsWith(".ytd", StringComparison.OrdinalIgnoreCase))
+            {
+                var context = RpfCliContext.FromSettings(settings);
+                var textureViewer = new TextureViewerWindow(expectedPath, fileName, async savedPath =>
+                {
+                    if (!RequireEditMode()) throw new InvalidOperationException("Включите режим редактирования архива.");
+                    if (!await RunMutationAsync("Сохранение " + fileName,
+                        token => backend.ReplaceAsync(archivePath, entryPath, savedPath, token), targetArchiveOverride: archivePath))
+                        throw new IOException("Изменения YTD остались в просмотрщике.");
+                }, async token =>
+                {
+                    if (RpfNativeBridge.TryExtractEntryBytes(archivePath, entryPath, rawMode: false,
+                        context?.GtaPath, context?.IsGen9 == true, out var bytes, out var error, token))
+                    {
+                        return bytes;
+                    }
+                    if (!string.IsNullOrWhiteSpace(error)) AppLog.Write("[TEXTURE_VIEWER] Native extraction: " + error);
+                    Directory.CreateDirectory(previewRoot);
+                    var path = await backend.ExtractForPreviewAsync(archivePath, entryPath, previewRoot, token).ConfigureAwait(false);
+                    return await File.ReadAllBytesAsync(path, token).ConfigureAwait(false);
+                }, readPreviewResource: context?.IsGen9 == true ? null :
+                    token => RpfNativeBridge.TryReadPreviewResource(archivePath, entryPath, context?.GtaPath, token)) { Owner = this };
+                textureViewer.Show();
+                StatusText.Text = "Открыт просмотр: " + fileName;
+                return;
+            }
+
             CancelCurrentOperation();
             operationCancellation = new CancellationTokenSource();
             BeginOperation(false, "Подготовка просмотра " + fileName + "…");
             try
             {
+                Directory.CreateDirectory(previewRoot);
                 var extractedPath = File.Exists(expectedPath)
                     ? expectedPath
                     : await backend.ExtractForPreviewAsync(archivePath, entryPath, previewRoot, operationCancellation.Token);
-                var unsupported = WpfFileRouting.IsExplicitlyUnsupported(fileName);
                 if (IsImageExtension(fileName))
                 {
                     new ImageViewerWindow(extractedPath, fileName) { Owner = this }.Show();
@@ -4103,19 +3692,6 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 {
                     new DistantLightsViewerWindow(extractedPath, fileName) { Owner = this }.Show();
                 }
-                else if (fileName.EndsWith(".fbx", StringComparison.OrdinalIgnoreCase))
-                {
-                    var targetFolder = Path.GetDirectoryName(entryPath)?.Replace('/', '\\') ?? string.Empty;
-                    var importRoot = Path.Combine(previewRoot, "fbx-output");
-                    Directory.CreateDirectory(importRoot);
-                    new FbxImportWindow(new[] { extractedPath }, async (genName, data) =>
-                    {
-                        if (!RequireEditMode()) return;
-                        var generated = Path.Combine(importRoot, genName);
-                        File.WriteAllBytes(generated, data);
-                        await RunMutationAsync("Импорт YDR " + genName, token => backend.ImportAsync(archivePath, targetFolder, generated, token));
-                    }) { Owner = this }.Show();
-                }
                 else if (fileName.EndsWith(".ymf", StringComparison.OrdinalIgnoreCase))
                 {
                     new PreviewWindow(extractedPath, fileName, editMode ? async savedPath =>
@@ -4126,16 +3702,11 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 }
                 else if (IsStructuredExtension(fileName))
                 {
-                    new StructuredViewerWindow(extractedPath, fileName, async builtPath =>
+                    OpenStructuredViewer(extractedPath, fileName, async builtPath =>
                     {
                         if (!RequireEditMode()) return;
                         await RunMutationAsync("Сохранение " + fileName, token => backend.ReplaceAsync(archivePath, entryPath, builtPath, token));
-                    }, archivePath, entryPath) { Owner = this }.Show();
-                }
-                else if (unsupported)
-                {
-                    var rawPath = extractedPath;
-                    ShowUnsupportedFormat(rawPath, fileName, () => new PreviewWindow(rawPath, fileName) { Owner = this }.Show());
+                    }, archivePath, entryPath);
                 }
                 else if (fileName.EndsWith(".awc", StringComparison.OrdinalIgnoreCase))
                 {
@@ -4158,14 +3729,6 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                     }, archivePath) { Owner = this };
                     shell.Show();
                 }
-                else if (fileName.EndsWith(".ytd", StringComparison.OrdinalIgnoreCase))
-                {
-                    new TextureViewerWindow(extractedPath, fileName, async savedPath =>
-                    {
-                        if (!RequireEditMode()) return;
-                        await RunMutationAsync("Сохранение " + fileName, token => backend.ReplaceAsync(archivePath, entryPath, savedPath, token));
-                    }) { Owner = this }.Show();
-                }
                 else
                 {
                     var preview = new PreviewWindow(extractedPath, fileName, editMode ? async savedPath =>
@@ -4175,7 +3738,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                     } : null) { Owner = this };
                     preview.Show();
                 }
-                if (!unsupported || fileName.EndsWith(".ymf", StringComparison.OrdinalIgnoreCase) || IsStructuredExtension(fileName) || fileName.EndsWith(".rel", StringComparison.OrdinalIgnoreCase) || fileName.EndsWith(".fxc", StringComparison.OrdinalIgnoreCase) || fileName.EndsWith(".ywr", StringComparison.OrdinalIgnoreCase) || fileName.EndsWith(".yvr", StringComparison.OrdinalIgnoreCase)) StatusText.Text = "Открыт просмотр: " + fileName;
+                StatusText.Text = "Открыт просмотр: " + fileName;
             }
             catch (Exception ex) { ShowError("Не удалось открыть просмотр", ex); }
             finally { EndOperation(); }
@@ -4215,19 +3778,10 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             {
                 try
                 {
-                    var allEntries = await VehicleTuningService.SearchArchiveEntriesAsync(archivePath, cancellationToken);
-                    var targetDir = NormalizeArchiveDir(parentFolder);
-                    foreach (var candidate in allEntries)
-                    {
-                        if (candidate.IsDirectory || !candidate.Name.EndsWith(".ytd", StringComparison.OrdinalIgnoreCase)) continue;
-                        var cp = NormalizeArchiveDir(candidate.Path);
-                        var idx = cp.LastIndexOf('\\');
-                        var cDir = idx >= 0 ? cp.Substring(0, idx) : string.Empty;
-                        if (string.Equals(cDir, targetDir, StringComparison.OrdinalIgnoreCase))
-                        {
-                            ytdCandidates.Add((candidate.Name, candidate.Path));
-                        }
-                    }
+                    var folder = await backend.BrowseAsync(archivePath, parentFolder, null, cancellationToken);
+                    ytdCandidates.AddRange(folder.Files
+                        .Where(candidate => candidate.Name.EndsWith(".ytd", StringComparison.OrdinalIgnoreCase))
+                        .Select(candidate => (candidate.Name, candidate.Path)));
                 }
                 catch (OperationCanceledException) { throw; }
                 catch (Exception browseError)
@@ -4247,11 +3801,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 {
                     var actualTexturePath = File.Exists(localTexture)
                         ? localTexture
-                        : await VehicleTuningService.ExtractEntryToCacheAsync(archivePath, companion.Path, previewRoot, cancellationToken);
-                    if (string.IsNullOrWhiteSpace(actualTexturePath) || !File.Exists(actualTexturePath))
-                    {
-                        actualTexturePath = await backend.ExtractForPreviewAsync(archivePath, companion.Path, previewRoot, cancellationToken);
-                    }
+                        : await backend.ExtractForPreviewAsync(archivePath, companion.Path, previewRoot, cancellationToken);
 
                     if (!string.IsNullOrWhiteSpace(actualTexturePath) && File.Exists(actualTexturePath) && !string.IsNullOrWhiteSpace(extractedDir))
                     {
@@ -4272,24 +3822,19 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             }
         }
 
-        private async void OpenSelectedContainer()
-        {
-            if (!(FileList.SelectedItem is FileRow row) || !row.IsContainer || row.Node == null) return;
-            await NavigateToNodeAsync(row.Node, true);
-        }
-
         private void SelectTreeNodeVisual(
             RpfNode node,
             IReadOnlyList<KeyValuePair<ExplorerTreeNode, List<ExplorerTreeNode>>> prebuiltAncestors = null)
         {
             if (node == null || restoringTreeSelection) return;
+            EnsureTreeAncestorsVisible(node, prebuiltAncestors);
+            if (!treeNodeMap.TryGetValue(node, out var treeNode)) return;
             if (!settings.HighlightActiveTreePath)
             {
                 ClearTreeVisualSelection();
+                ScheduleCenterTreeNode(treeNode);
                 return;
             }
-            EnsureTreeAncestorsVisible(node, prebuiltAncestors);
-            if (!treeNodeMap.TryGetValue(node, out var treeNode)) return;
             if (ReferenceEquals(selectedTreeNode, treeNode) && treeNode.IsSelected)
             {
                 ScheduleCenterTreeNode(treeNode);
@@ -4468,6 +4013,15 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             if (node == null) return;
             if (operationRunning) { StatusText.Text = "Дождитесь завершения текущей операции"; return; }
 
+            if (searchTabs.TryGetValue(node, out var search))
+            {
+                if (IsVisibleSearch(search)) return;
+                ConfirmSearchTab(search);
+                RestoreGlobalSearch(search);
+                return;
+            }
+            LeaveGlobalSearch();
+
             StatusText.Text = "Открытие " + DisplayName(node) + "…";
             var totalWatch = Stopwatch.StartNew();
             var version = BeginNavigationAttempt(out var token);
@@ -4481,7 +4035,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                     var loaded = await FetchNodeChildrenAsync(node, token);
                     cliMs = cliWatch.Elapsed.TotalMilliseconds;
                     if (IsNavigationStale(version, token)) return;
-                    if (loaded != null) ApplyLoadedChildrenToNode(node, loaded);
+                    if (loaded != null && !node.IsLoaded) ApplyLoadedChildrenToNode(node, loaded);
                 }
 
                 var prepWatch = Stopwatch.StartNew();
@@ -4489,9 +4043,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 var sortProp = activeSortProperty;
                 var sortDir = activeSortDirection;
                 var showThumbs = settings.ShowThumbnails;
-                var ancestorsToBuild = settings.HighlightActiveTreePath
-                    ? CollectUnmaterializedAncestorTreeNodes(node)
-                    : new List<ExplorerTreeNode>();
+                var ancestorsToBuild = CollectUnmaterializedAncestorTreeNodes(node);
                 var itemTotal = node.Directories.Count + node.Files.Count;
                 PreparedFileView prepared = null;
                 List<KeyValuePair<ExplorerTreeNode, List<ExplorerTreeNode>>> prebuiltAncestors = null;
@@ -4851,7 +4403,70 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         }
 
         private async void ExtractRawSelected_Click(object sender, RoutedEventArgs e) => await RunExportAsync(ExportMode.ExtractRaw);
-        private async void ExportXmlSelected_Click(object sender, RoutedEventArgs e) => await RunExportAsync(ExportMode.Xml);
+        private async void ExportXmlSelected_Click(object sender, RoutedEventArgs e) =>
+            await ExportXmlRowsAsync(FileList.SelectedItems.OfType<FileRow>());
+
+        private Task ExportSearchResultXmlAsync(RpfSearchResult result) =>
+            ExportXmlRowsAsync(new[] { FileRow.FromSearchResult(result, showThumbnail: false) });
+
+        private static bool CanExportXml(FileRow row) =>
+            !row.IsContainer && ExplorerContextMenus.IsXmlResource(row.Name);
+
+        private async Task ExportXmlRowsAsync(IEnumerable<FileRow> selection)
+        {
+            var rows = selection.Where(CanExportXml).ToArray();
+            if (rows.Length == 0) return;
+            if (operationRunning) { StatusText.Text = "Дождитесь завершения текущей операции"; return; }
+            var owner = OwnedWindows.OfType<SearchWindow>().FirstOrDefault(window => window.IsActive) ?? (Window)this;
+            var dialog = new OpenFolderDialog { Title = "Куда экспортировать XML?" };
+            if (dialog.ShowDialog(owner) != true) return;
+
+            CancelCurrentOperation();
+            operationCancellation = new CancellationTokenSource();
+            var token = operationCancellation.Token;
+            BeginOperation(false, "Экспорт XML…");
+            try
+            {
+                var failures = new List<string>();
+                for (var index = 0; index < rows.Length; index++)
+                {
+                    token.ThrowIfCancellationRequested();
+                    var row = rows[index];
+                    BusyText.Text = $"{index + 1}/{rows.Length}: {row.Name}";
+                    try { await ExportXmlRowAsync(row, dialog.FolderName, token); }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        failures.Add(row.Name + " — " + ex.Message);
+                        AppLog.Write("XML EXPORT FAILED: " + row.Path + Environment.NewLine + ex);
+                    }
+                }
+
+                StatusText.Text = $"Экспорт XML: {rows.Length - failures.Count}/{rows.Length}";
+                if (failures.Count > 0) ShowError("Ошибка экспорта XML", new InvalidOperationException(string.Join(Environment.NewLine, failures.Take(5))));
+                if (failures.Count < rows.Length)
+                    Process.Start(new ProcessStartInfo { FileName = dialog.FolderName, UseShellExecute = true });
+            }
+            catch (OperationCanceledException) { StatusText.Text = "Операция отменена"; }
+            catch (Exception ex) { ShowError("Ошибка экспорта XML", ex); }
+            finally { EndOperation(); }
+        }
+
+        private async Task ExportXmlRowAsync(FileRow row, string outputDirectory, CancellationToken token)
+        {
+            var result = row.GlobalSearchResult;
+            if (row.Node?.IsPhysicalFile == true || result?.Type == "physical")
+            {
+                var source = result?.Path ?? row.Node.SourcePath;
+                await ModelViewerHostBridge.ExportFileXmlAsync(source, outputDirectory, token);
+                return;
+            }
+
+            var archive = result?.Archive ?? GetArchivePath(row.Node) ?? currentArchivePath;
+            var selector = result?.Path ?? row.Path;
+            if (!File.Exists(archive) || string.IsNullOrWhiteSpace(selector))
+                throw new FileNotFoundException("Не найден исходный RPF для " + row.Name, archive);
+            await backend.ExportXmlAsync(archive, selector, outputDirectory, token);
+        }
         private async void ExportAudioSelected_Click(object sender, RoutedEventArgs e) => await RunExportAsync(ExportMode.Audio);
 
         private async Task RunExportAsync(ExportMode mode, IReadOnlyList<FileRow> requestedRows = null)
@@ -4862,7 +4477,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 StatusText.Text = "Сначала выберите объект";
                 return;
             }
-            if ((mode == ExportMode.Xml || mode == ExportMode.Audio) && rows.Any(row => row.IsContainer))
+            if (mode == ExportMode.Audio && rows.Any(row => row.IsContainer))
             {
                 StatusText.Text = "Для этого экспорта выберите файл";
                 return;
@@ -4871,9 +4486,9 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 ?? currentArchivePath;
             if (string.IsNullOrEmpty(exportArchive) || rows.All(r => r.Node?.IsPhysicalFile == true || r.Node?.IsPhysicalDirectory == true))
             {
-                if (mode == ExportMode.Xml || mode == ExportMode.Audio)
+                if (mode == ExportMode.Audio)
                 {
-                    StatusText.Text = "Для экспорта XML/Audio откройте файл внутри RPF-архива";
+                    StatusText.Text = "Для экспорта Audio откройте файл внутри RPF-архива";
                     return;
                 }
                 var copyDialog = new OpenFolderDialog { Title = "Куда скопировать выбранное?" };
@@ -4926,7 +4541,6 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                     {
                         case ExportMode.Extract: await backend.ExtractAsync(exportArchive, selector, folderDialog.FolderName, operationCancellation.Token); break;
                         case ExportMode.ExtractRaw: await backend.ExtractRawAsync(exportArchive, selector, folderDialog.FolderName, operationCancellation.Token); break;
-                        case ExportMode.Xml: await backend.ExportXmlAsync(exportArchive, selector, folderDialog.FolderName, operationCancellation.Token); break;
                         case ExportMode.Audio: await backend.ExportAudioAsync(exportArchive, selector, folderDialog.FolderName, operationCancellation.Token); break;
                     }
                 }
@@ -5253,6 +4867,11 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
 
         private void BeginAddressEdit()
         {
+            if (showingGlobalSearch)
+            {
+                SearchBox.Focus();
+                return;
+            }
             AddressBox.Text = ResolveFullAddressPath(currentNode);
             BreadcrumbScroll.Visibility = Visibility.Collapsed;
             AddressBox.Visibility = Visibility.Visible;
@@ -5753,7 +5372,6 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
 
         private void SpriteSheet_Click(object sender, RoutedEventArgs e) => new SpriteSheetWindow { Owner = this }.Show();
 
-        private void FbxImport_Click(object sender, RoutedEventArgs e) => new FbxImportWindow(Array.Empty<string>()) { Owner = this }.Show();
         private void DebugConsole_Click(object sender, RoutedEventArgs e) => new DebugConsoleWindow { Owner = this }.Show();
         private void AudioExplorer_Click(object sender, RoutedEventArgs e) => new AudioExplorerWindow { Owner = this }.Show();
         private void HashTools_Click(object sender, RoutedEventArgs e) => new HashToolsWindow { Owner = this }.Show();
@@ -5799,28 +5417,14 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             if (archive == null) { StatusText.Text = "Выберите физический RPF"; return; }
 
             var sw = Stopwatch.StartNew();
-            string lastResultJson = null;
-            await RunPhysicalArchiveMutationAsync(title, archive, async (staged, token) =>
+            await RunPhysicalArchiveOperationAsync(title, async token =>
             {
-                lastResultJson = await backend.FullFixAsync(staged, token);
-                return lastResultJson;
-            });
-
-            if (!string.IsNullOrWhiteSpace(lastResultJson))
-            {
-                try
-                {
-                    using var doc = System.Text.Json.JsonDocument.Parse(lastResultJson);
-                    var rootEl = doc.RootElement;
-                    if (rootEl.TryGetProperty("scanned", out var scEl) &&
-                        rootEl.TryGetProperty("fixed", out var fxEl))
-                    {
-                        var engine = rootEl.TryGetProperty("engine", out var engEl) ? engEl.GetString() : "cli";
-                        StatusText.Text = $"{title} ({engine}): проверено {scEl.GetInt32()} RPF, исправлено {fxEl.GetInt32()} за {sw.Elapsed.TotalMilliseconds:F0} мс";
-                    }
-                }
-                catch { }
-            }
+                var report = await backend.FullFixAsync(archive, token);
+                if (report.Changed) await RefreshAfterPhysicalArchiveMutationAsync(archive);
+                StatusText.Text = report.Scanned is int scanned
+                    ? $"{title}: проверено {scanned} RPF, исправлено {report.Fixed} за {sw.ElapsedMilliseconds} мс"
+                    : $"{title} завершён за {sw.ElapsedMilliseconds} мс";
+            }, cancellable: true);
         }
 
         private async void OnyxUnlock_Click(object sender, RoutedEventArgs e) =>
@@ -5837,50 +5441,89 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 await backend.RecoverArchiveAsync(staged, token) > 0 ? "rust" : null);
         }
 
-        private async Task RunPhysicalArchiveMutationAsync(string title, string archive, Func<string, CancellationToken, Task<string>> action)
+        private async Task<string> RunPhysicalArchiveMutationAsync(string title, string archive, Func<string, CancellationToken, Task<string>> action)
         {
-            if (operationRunning) return;
-            CancelCurrentOperation(); operationCancellation = new CancellationTokenSource(); BeginOperation(true, title + "…");
-            var parent = Path.GetDirectoryName(archive) ?? throw new InvalidOperationException("У архива нет родительского каталога");
-            var stagingDirectory = Path.Combine(parent, ".rpf-tool-" + Guid.NewGuid().ToString("N"));
-            var stagedArchive = Path.Combine(stagingDirectory, Path.GetFileName(archive));
-            Semaphore processLock = null;
-            try
+            string result = null;
+            await RunPhysicalArchiveOperationAsync(title, async token =>
             {
-                processLock = new Semaphore(1, 1, "RpfExplorer.ExternalArchiveMutation.Serial");
-                if (!processLock.WaitOne(0)) throw new InvalidOperationException("Другой процесс уже изменяет RPF. Дождитесь завершения операции.");
-                var drive = new DriveInfo(Path.GetPathRoot(archive)); var required = new FileInfo(archive).Length + 64L * 1024 * 1024;
-                if (drive.AvailableFreeSpace < required) throw new IOException("Недостаточно места для безопасной копии. Нужно минимум " + FormatSize(required) + ".");
-                Directory.CreateDirectory(stagingDirectory); File.Copy(archive, stagedArchive, false);
-                AppLog.Write(title + " STAGE: " + archive + " -> " + stagedArchive);
-                if (await action(stagedArchive, operationCancellation.Token) == null)
+                var applied = await ApplyPhysicalArchiveMutationAsync(title, archive, action, token);
+                if (applied == null)
                 {
                     StatusText.Text = "Не найдено записей защиты, требующих восстановления.";
                     return;
                 }
-                await backend.ReadInfoAsync(stagedArchive, operationCancellation.Token);
-                await backend.BrowseAsync(stagedArchive, null, null, operationCancellation.Token);
-                operationCancellation.Token.ThrowIfCancellationRequested();
+
+                await RefreshAfterPhysicalArchiveMutationAsync(archive);
+                StatusText.Text = title + " завершён и архив повторно проверен";
+                result = applied;
+            });
+            return result;
+        }
+
+        private async Task RunPhysicalArchiveOperationAsync(string title, Func<CancellationToken, Task> action, bool cancellable = false)
+        {
+            if (operationRunning) return;
+            CancelCurrentOperation();
+            operationCancellation = new CancellationTokenSource();
+            BeginOperation(true, title + "…", cancellable);
+            try
+            {
+                using var processLock = new Semaphore(1, 1, "RpfExplorer.ExternalArchiveMutation.Serial");
+                if (!processLock.WaitOne(0))
+                    throw new InvalidOperationException("Другой процесс уже изменяет RPF. Дождитесь завершения операции.");
+                try { await action(operationCancellation.Token); }
+                finally { processLock.Release(); }
+            }
+            catch (OperationCanceledException) { StatusText.Text = title + " отменён"; }
+            catch (Exception ex) { ShowError(title + " завершился ошибкой", ex); }
+            finally { EndOperation(); }
+        }
+
+        private async Task<string> ApplyPhysicalArchiveMutationAsync(string title, string archive,
+            Func<string, CancellationToken, Task<string>> action, CancellationToken token)
+        {
+            var parent = Path.GetDirectoryName(archive) ?? throw new InvalidOperationException("У архива нет родительского каталога");
+            var stagingDirectory = Path.Combine(parent, ".rpf-tool-" + Guid.NewGuid().ToString("N"));
+            var stagedArchive = Path.Combine(stagingDirectory, Path.GetFileName(archive));
+            try
+            {
+                await Task.Run(() =>
+                {
+                    var drive = new DriveInfo(Path.GetPathRoot(archive));
+                    var required = new FileInfo(archive).Length + 64L * 1024 * 1024;
+                    if (drive.AvailableFreeSpace < required)
+                        throw new IOException("Недостаточно места для безопасной копии. Нужно минимум " + FormatSize(required) + ".");
+                    Directory.CreateDirectory(stagingDirectory);
+                    File.Copy(archive, stagedArchive, false);
+                }, token);
+                token.ThrowIfCancellationRequested();
+                AppLog.Write(title + " STAGE: " + archive + " -> " + stagedArchive);
+                var result = await action(stagedArchive, token);
+                if (result == null) return null;
+
+                await backend.ReadInfoAsync(stagedArchive, token);
+                await backend.BrowseAsync(stagedArchive, null, null, token);
+                token.ThrowIfCancellationRequested();
                 File.Replace(stagedArchive, archive, null);
                 await backend.InvalidateBrowseCacheAsync(archive, CancellationToken.None);
                 AppLog.Write(title + " COMMIT: " + archive);
-                StatusText.Text = title + " завершён и архив повторно проверен";
-                if (string.Equals(currentArchivePath, archive, StringComparison.OrdinalIgnoreCase))
-                {
-                    await RefreshArchiveProjectionAsync(archive, currentNode?.Path);
-                }
-                else
-                {
-                    await RefreshArchiveRootOnlyAsync(archive);
-                }
+                return result;
             }
-            catch (Exception ex) { AppLog.Write(title + " ROLLBACK (original unchanged): " + ex); ShowError(title + " завершился ошибкой; исходный архив сохранён", ex); }
             finally
             {
-                try { if (File.Exists(stagedArchive)) File.Delete(stagedArchive); if (Directory.Exists(stagingDirectory)) Directory.Delete(stagingDirectory, true); } catch (Exception ex) { AppLog.Write(title + " staging cleanup failed: " + ex.Message); }
-                try { processLock?.Release(); } catch { } processLock?.Dispose(); EndOperation();
+                try
+                {
+                    if (File.Exists(stagedArchive)) File.Delete(stagedArchive);
+                    if (Directory.Exists(stagingDirectory)) Directory.Delete(stagingDirectory);
+                }
+                catch (Exception ex) { AppLog.Write(title + " staging cleanup failed: " + ex.Message); }
             }
         }
+
+        private Task RefreshAfterPhysicalArchiveMutationAsync(string archive) =>
+            string.Equals(currentArchivePath, archive, StringComparison.OrdinalIgnoreCase)
+                ? RefreshArchiveProjectionAsync(archive, currentNode?.Path, CancellationToken.None)
+                : RefreshArchiveRootOnlyAsync(archive);
 
         private void DlcRpfMerge_Click(object sender, RoutedEventArgs e)
         {
@@ -6209,8 +5852,18 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 Path.GetFileName(archive) + " · " + FormatSize(size) + "\n\nПродолжить?",
                 "Дефрагментация RPF", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
             var progress = new Progress<string>(message => { BusyText.Text = message; StatusText.Text = message; });
-            await RunPhysicalArchiveMutationAsync("Дефрагментация", archive,
+            var result = await RunPhysicalArchiveMutationAsync("Дефрагментация", archive,
                 (staged, token) => backend.DefragmentAsync(staged, progress, token));
+            if (result == null) return;
+            using var report = System.Text.Json.JsonDocument.Parse(result);
+            if (report.RootElement.TryGetProperty("preservedNested", out var preserved) && preserved.GetArrayLength() > 0)
+            {
+                var names = string.Join(", ", preserved.EnumerateArray().Select(entry => entry.GetString()));
+                AppLog.Write("Дефрагментация: вложенные RPF сохранены без изменений из-за ошибок оглавления: " + names);
+                StatusText.Text = $"Дефрагментация завершена. Вложенных RPF с ошибками оглавления: {preserved.GetArrayLength()}.";
+                MessageBox.Show(this, "Вложенные архивы с некорректным оглавлением сохранены без изменений.\n\n" + names,
+                    "Дефрагментация RPF", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
         }
 
         private async void CreateDirectory_Click(object sender, RoutedEventArgs e)
@@ -6550,6 +6203,13 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             if (pastePolicy == null) return;
             var pasted = await RunMutationAsync("Вставка " + snapshot.Count + " элементов", async token =>
             {
+                var entryPaths = snapshot.Select(row => row.Path).ToArray();
+                if (cut)
+                {
+                    var nativeMove = await backend.TryMoveManyInProcessAsync(sourceArchive, currentArchivePath, target.Path,
+                        entryPaths, pastePolicy, MutationProgress(), token);
+                    if (nativeMove != null) return nativeMove;
+                }
                 var temp = Path.Combine(Path.GetTempPath(), "RpfExplorerWpfPaste", Guid.NewGuid().ToString("N"));
                 Directory.CreateDirectory(temp);
                 try
@@ -6567,7 +6227,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                         else sources.Add(await backend.ExtractForPreviewAsync(sourceArchive, row.Path, temp, token));
                     }
                     return cut
-                        ? await backend.MoveManyAsync(sourceArchive, currentArchivePath, target.Path, snapshot.Select(row => row.Path).ToArray(), sources, pastePolicy, MutationProgress(), token)
+                        ? await backend.MoveManyAsync(sourceArchive, currentArchivePath, target.Path, entryPaths, sources, pastePolicy, MutationProgress(), token)
                         : await backend.ImportManyAsync(currentArchivePath, target.Path, sources, pastePolicy, MutationProgress(), token);
                 }
                 finally { try { Directory.Delete(temp, true); } catch { } }
@@ -6720,7 +6380,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             if (owner == null) owner = rootArchivePaths.FirstOrDefault(pair => string.Equals(pair.Value, archivePath, StringComparison.OrdinalIgnoreCase)).Key;
             if (owner == null) { await OpenArchiveAsync(archivePath, restorePath, true); return; }
 
-            var expandedPaths = settings.HighlightActiveTreePath && treeNodeMap.TryGetValue(owner, out var ownerTreeBefore)
+            var expandedPaths = treeNodeMap.TryGetValue(owner, out var ownerTreeBefore)
                 ? CaptureExpandedTreePaths(ownerTreeBefore)
                 : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -7863,13 +7523,6 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             }
         }
 
-        private void ShowUnsupportedFormat(string path, string name, Action openRaw = null)
-        {
-            var window = new UnsupportedFormatWindow(path, name, openRaw) { Owner = this };
-            window.Show();
-            StatusText.Text = "Нет WPF viewer для " + name + " · доступен raw/hex preview";
-        }
-
         private static bool IsImageExtension(string name)
         {
             switch (Path.GetExtension(name).ToLowerInvariant())
@@ -7894,7 +7547,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             return value.ToString(value >= 100 ? "0" : "0.##") + " " + units[unit];
         }
 
-        private enum ExportMode { Extract, ExtractRaw, Xml, Audio }
+        private enum ExportMode { Extract, ExtractRaw, Audio }
 
         private void Window_Closing(object sender, CancelEventArgs e)
         {
@@ -7919,7 +7572,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 {
                     settings.TreeWidth = TreeColumn.ActualWidth;
                 }
-                SaveColumnWidthsToSettings();
+                SaveVisibleColumnsToSettings();
                 var pinnedSet = new HashSet<string>(
                     (settings.Favorites ?? new List<string>()).Where(p => !string.IsNullOrWhiteSpace(p)),
                     StringComparer.OrdinalIgnoreCase);
@@ -7965,7 +7618,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             CancelAndDisposeAsync(ref folderSizeCancellation);
             CancelAndDisposeAsync(ref thumbnailCancellation);
             CancelAndDisposeAsync(ref inspectorPreviewCancellation);
-            CancelAndDisposeAsync(ref globalSearchCancellation);
+            ClearSearchTabs();
             CancelAndDisposeAsync(ref localFilterCancellation);
             CancelCurrentOperation();
             backend.Dispose();
@@ -8040,13 +7693,13 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             {
                 var name = string.IsNullOrWhiteSpace(result?.Name) ? System.IO.Path.GetFileName(result?.Path ?? "") : result.Name;
                 var isPhysical = string.Equals(result?.Type, "physical", StringComparison.OrdinalIgnoreCase);
-                var isPhysicalDir = isPhysical && (result?.Size ?? 0) <= 0 && !System.IO.Path.HasExtension(name) && Directory.Exists(result.Path);
-                var isRpf = IsRpfName(name);
+                var isPhysicalDir = isPhysical && (result?.Size ?? 0) <= 0 && Directory.Exists(result.Path);
                 var isDir = string.Equals(result?.Type, "directory", StringComparison.OrdinalIgnoreCase) || isPhysicalDir;
+                var isRpf = !isDir && IsRpfName(name);
                 var isContainer = isDir || isRpf;
                 var type = GetFileTypeLabel(name, isDir, isRpf);
                 var category = GetCategory(name, type, isDir, isRpf);
-                var iconKey = isRpf ? "rpf" : isDir ? "folder" : (name.EndsWith(".xml", StringComparison.OrdinalIgnoreCase) ? "xml" : (name.EndsWith(".ydd", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".ydr", StringComparison.OrdinalIgnoreCase) ? "drawable" : (name.EndsWith(".yft", StringComparison.OrdinalIgnoreCase) ? "fragment" : "file")));
+                var iconKey = GetFileIconKey(name, isDir, isRpf, IsGtaResource(name));
                 var displayPath = BuildFullCompositePath(result?.Archive, result?.Path);
                 return new FileRow
                 {
@@ -8073,7 +7726,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             public static FileRow FromNode(RpfNode node)
             {
                 var name = DisplayName(node);
-                var isRpf = node.Type == "rpf" || IsRpfName(node.Name);
+                var isRpf = !node.IsPhysicalDirectory && (node.Type == "rpf" || IsRpfName(node.Name));
                 var isContainer = node?.IsContainer == true;
                 var isFolder = !isRpf && (node?.Type == "dir" || node?.IsPhysicalDirectory == true || isContainer);
                 var type = GetFileTypeLabel(node.Name, isFolder, isRpf);

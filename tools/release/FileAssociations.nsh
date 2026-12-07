@@ -30,7 +30,6 @@
     !insertmacro ${handler} ".cut" 1
     !insertmacro ${handler} ".mrf" 1
     !insertmacro ${handler} ".dds" 0
-    !insertmacro ${handler} ".fbx" 0
 !macroend
 
 !macro RegisterRpfExtension ext claim
@@ -59,6 +58,12 @@
     !endif
 !macroend
 
+!macro RemoveLegacyFbxRegistration
+    !insertmacro UnregisterRpfExtension ".fbx" 0
+    DeleteRegValue HKCU "${RPF_CAPABILITIES}\FileAssociations" ".fbx"
+    DeleteRegValue HKCU "${RPF_APP_KEY}\SupportedTypes" ".fbx"
+!macroend
+
 !macro RegisterRpfExplorerFileTypes
     WriteRegStr HKCU "Software\Classes\${RPF_PROGID}" "" "RPF Walker game file"
     WriteRegStr HKCU "Software\Classes\${RPF_PROGID}\DefaultIcon" "" '"$INSTDIR\RPF Walker.exe",0'
@@ -67,12 +72,14 @@
     WriteRegStr HKCU "${RPF_APP_KEY}\shell\open\command" "" '"$INSTDIR\RPF Walker.exe" "%1"'
     WriteRegStr HKCU "${RPF_CAPABILITIES}" "ApplicationName" "RPF Walker"
     WriteRegStr HKCU "${RPF_CAPABILITIES}" "ApplicationDescription" "Viewer and editor for GTA V archives and game files."
+    !insertmacro RemoveLegacyFbxRegistration
     !insertmacro RpfGameExtensions RegisterRpfExtension
     WriteRegStr HKCU "Software\RegisteredApplications" "RPF Walker" "${RPF_CAPABILITIES}"
     System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
 !macroend
 
 !macro UnregisterRpfExplorerFileTypes
+    !insertmacro RemoveLegacyFbxRegistration
     !insertmacro RpfGameExtensions UnregisterRpfExtension
     DeleteRegValue HKCU "Software\RegisteredApplications" "RPF Walker"
     DeleteRegKey HKCU "${RPF_CAPABILITIES}"

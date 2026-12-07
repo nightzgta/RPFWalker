@@ -5,7 +5,7 @@
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
         <StackPanel Margin="0,0,0,10"><TextBlock Text="TOOL HUB" Foreground="{DynamicResource Accent}" FontSize="10" FontWeight="Bold"/><TextBlock Text="Рабочее пространство RPF Walker" FontSize="19" FontWeight="SemiBold" Margin="0,3,0,0"/></StackPanel>
         <TabControl Grid.Row="1" x:Name="ToolsTabs">
-            <TabItem Header="Погода">
+            <TabItem x:Name="WeatherTab" Header="Погода">
                 <Grid Margin="14"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                     <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="150"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
                         <TextBlock Text="Исходный w_*.xml" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/><TextBox x:Name="WeatherSourceBox" Grid.Column="1" Margin="5"/><Button Grid.Column="2" Style="{StaticResource OutlineButton}" Content="Обзор…" Click="WeatherSource_Click"/>
@@ -13,18 +13,6 @@
                     </Grid>
                     <Border Grid.Row="1" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Border}" BorderThickness="1" CornerRadius="0" Margin="0,10" Padding="10"><DockPanel><TextBlock DockPanel.Dock="Top" Text="ФАЙЛЫ ПОГОДЫ" Foreground="{DynamicResource Muted}" FontSize="9" Margin="0,0,0,8"/><ListBox x:Name="WeatherList" Background="Transparent" BorderThickness="0"><ListBox.ItemTemplate><DataTemplate><CheckBox IsChecked="{Binding Selected}" Content="{Binding Label}" Margin="4,3"/></DataTemplate></ListBox.ItemTemplate></ListBox></DockPanel></Border>
                     <Button Grid.Row="2" Style="{StaticResource GoldButton}" Content="Создать набор XML" HorizontalAlignment="Right" Click="GenerateWeather_Click"/>
-                </Grid>
-            </TabItem>
-            <TabItem Header="Armor">
-                <Grid Margin="14"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
-                        <TextBlock Text="Модель YDD" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/><TextBox x:Name="ArmorModelBox" Grid.Column="1" Margin="5"/><Button Grid.Column="2" Style="{StaticResource OutlineButton}" Content="Обзор…" Click="ArmorModel_Click"/>
-                        <TextBlock Grid.Row="1" Text="Расцветки YTD" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/><TextBox x:Name="ArmorTextureBox" Grid.Row="1" Grid.Column="1" Margin="5" IsReadOnly="True" ToolTip="Можно выбрать несколько файлов"/><Button Grid.Row="1" Grid.Column="2" Style="{StaticResource OutlineButton}" Content="Добавить…" Click="ArmorTexture_Click"/>
-                        <TextBlock Grid.Row="2" Text="Название пака" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/><TextBox x:Name="ArmorPackBox" Grid.Row="2" Grid.Column="1" Margin="5" Text="Armor Pack"/>
-                        <TextBlock Grid.Row="3" Text="Папка вывода" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/><TextBox x:Name="ArmorOutputBox" Grid.Row="3" Grid.Column="1" Margin="5"/><Button Grid.Row="3" Grid.Column="2" Style="{StaticResource OutlineButton}" Content="Обзор…" Click="ArmorOutput_Click"/>
-                    </Grid>
-                    <DataGrid Grid.Row="1" x:Name="ArmorGrid" AutoGenerateColumns="False" Margin="0,10" IsReadOnly="False"><DataGrid.Columns><DataGridCheckBoxColumn Header="" Binding="{Binding Selected}" Width="36"/><DataGridTextColumn Header="Проект" Binding="{Binding Platform}" Width="120" IsReadOnly="True"/><DataGridTextColumn Header="Бронежилет" Binding="{Binding Name}" Width="*" IsReadOnly="True"/><DataGridTextColumn Header="Файлов" Binding="{Binding Files}" Width="70" IsReadOnly="True"/></DataGrid.Columns></DataGrid>
-                    <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right"><ComboBox x:Name="ArmorConflictBox" Width="165" Margin="0,0,8,0"><ComboBoxItem Content="Заменять" Tag="replace" IsSelected="True"/><ComboBoxItem Content="Пропускать" Tag="skip"/><ComboBoxItem Content="Остановить" Tag="stop"/></ComboBox><Button Style="{StaticResource GoldButton}" Content="Создать Armor structure" Click="GenerateArmor_Click"/></StackPanel>
                 </Grid>
             </TabItem>
             <TabItem Header="Извлечение">
@@ -41,7 +29,7 @@
                     <Button Grid.Row="2" Style="{StaticResource GoldButton}" Content="Извлечь выбранное" HorizontalAlignment="Right" Click="BatchExtract_Click"/>
                 </Grid>
             </TabItem>
-            <TabItem Header="Convert Assets">
+            <TabItem x:Name="ConvertAssetsTab" Header="Convert Assets">
                 <Grid Margin="14">
                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                     <Grid>

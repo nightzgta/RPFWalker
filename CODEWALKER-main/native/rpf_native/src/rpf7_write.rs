@@ -8,7 +8,10 @@ use std::collections::{HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+
+mod batch_move;
 
 const COPY_CHUNK_BYTES: usize = 2 * 1024 * 1024;
 const SECTOR_SIZE: u64 = 512;
@@ -39,6 +42,10 @@ impl TempPathGuard {
     }
 
     fn commit_replace(mut self, target: &Path) -> Result<(), RpfErr> {
+        self.replace(target)
+    }
+
+    fn replace(&mut self, target: &Path) -> Result<(), RpfErr> {
         let src_path = self.path.as_ref().unwrap();
         let src_w = to_wide_null(src_path);
         let dst_w = to_wide_null(target);
@@ -81,6 +88,11 @@ fn to_wide_null(path: &Path) -> Vec<u16> {
 #[derive(Clone)]
 enum PayloadSource {
     Existing {
+        src_start: u64,
+        byte_len: u64,
+    },
+    ForeignArchive {
+        file: Arc<File>,
         src_start: u64,
         byte_len: u64,
     },
@@ -574,7 +586,8 @@ fn write_wdir_to_temp(
     encryption_u32: u32,
     defrag_nested: bool,
     cancel: Option<&AtomicBool>,
-) -> Result<(u64, u64), RpfErr> {
+) -> Result<(u64, u64, Vec<String>), RpfErr> {
+    let mut preserved_nested = Vec::new();
     let (mut flat, names_buf) = flatten_wdir(root)?;
 
     let mut name_offsets: HashMap<String, u32> = HashMap::new();
@@ -664,19 +677,24 @@ fn write_wdir_to_temp(
                         } = spec
                         {
                             if !*is_encrypted && *file_size == 0 {
-                                if let Some(compacted) = try_defrag_nested_open_rpf(
+                                match try_defrag_nested_open_rpf(
                                     sf,
                                     *src_start,
                                     *byte_len,
                                     name,
                                     cancel,
-                                )? {
-                                    actual_len = compacted.len() as u64;
-                                    *uncompressed_size = actual_len as u32;
-                                    writer.write_all(&compacted).map_err(|e| {
-                                        RpfErr::Failed(format!("Write nested RPF failed: {}", e))
-                                    })?;
-                                    handled_nested = true;
+                                ) {
+                                    Ok(Some(compacted)) => {
+                                        actual_len = compacted.len() as u64;
+                                        *uncompressed_size = actual_len as u32;
+                                        writer.write_all(&compacted).map_err(|e| {
+                                            RpfErr::Failed(format!("Write nested RPF failed: {}", e))
+                                        })?;
+                                        handled_nested = true;
+                                    }
+                                    Err(RpfErr::InvalidToc(_)) => preserved_nested.push(name.clone()),
+                                    Ok(None) => {}
+                                    Err(e) => return Err(e),
                                 }
                             }
                         }
@@ -700,6 +718,23 @@ fn write_wdir_to_temp(
                         }
                     }
                     actual_len
+                }
+                PayloadSource::ForeignArchive { file, src_start, byte_len } => {
+                    let mut source = file.as_ref();
+                    source.seek(SeekFrom::Start(*src_start))
+                        .map_err(|e| RpfErr::Failed(format!("Cannot seek move source: {e}")))?;
+                    let mut remaining = *byte_len;
+                    while remaining != 0 {
+                        if cancel.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
+                            return Err(RpfErr::Cancelled);
+                        }
+                        let take = remaining.min(copy_buf.len() as u64) as usize;
+                        source.read_exact(&mut copy_buf[..take])
+                            .and_then(|_| writer.write_all(&copy_buf[..take]))
+                            .map_err(|e| RpfErr::Failed(format!("Cannot copy moved payload: {e}")))?;
+                        remaining -= take as u64;
+                    }
+                    *byte_len
                 }
                 PayloadSource::ExternalBinary { path } => {
                     let mut ext = File::open(path)
@@ -864,7 +899,7 @@ fn write_wdir_to_temp(
         }
     }
 
-    Ok((files_written, final_bytes))
+    Ok((files_written, final_bytes, preserved_nested))
 }
 
 fn write_archive_from_wdir(
@@ -874,7 +909,7 @@ fn write_archive_from_wdir(
     encryption_u32: u32,
     defrag_nested: bool,
     cancel: Option<&AtomicBool>,
-) -> Result<(u64, u64), RpfErr> {
+) -> Result<(u64, u64, Vec<String>), RpfErr> {
     let parent = target_path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -886,7 +921,7 @@ fn write_archive_from_wdir(
     let tmp_path = make_temp_archive_path(parent, arch_name);
     let guard = TempPathGuard::new(tmp_path);
 
-    let (files_written, final_bytes) = write_wdir_to_temp(
+    let result = write_wdir_to_temp(
         guard.path(),
         arch_name,
         src_file.as_mut(),
@@ -903,7 +938,7 @@ fn write_archive_from_wdir(
     }
     guard.commit_replace(target_path)?;
     invalidate_cache_for_path(Some(&target_path.to_string_lossy()));
-    Ok((files_written, final_bytes))
+    Ok(result)
 }
 
 fn mutate_rpf_tree<F>(
@@ -981,7 +1016,7 @@ where
 
         let nested_tmp = make_temp_archive_path(temp_dir, &actual_nested_name);
         let guard = TempPathGuard::new(nested_tmp.clone());
-        let (_, new_len) = write_wdir_to_temp(
+        let (_, new_len, _) = write_wdir_to_temp(
             guard.path(),
             &actual_nested_name,
             Some(src_file),
@@ -1234,13 +1269,14 @@ pub(crate) fn create_internal(output_path: &Path) -> Result<Vec<u8>, RpfErr> {
 fn defragment_internal(archive_path: &Path, cancel: Option<&AtomicBool>) -> Result<Vec<u8>, RpfErr> {
     let (src_file, orig_len, parsed, enc_u32) = open_top_level_open_rpf(archive_path)?;
     let root = build_wdir_from_parsed(&parsed, 0)?;
-    let (files_written, new_len) =
+    let (files_written, new_len, preserved_nested) =
         write_archive_from_wdir(archive_path, Some(src_file), root, enc_u32, true, cancel)?;
 
     let mut out = Vec::with_capacity(24);
     out.extend_from_slice(&orig_len.to_le_bytes());
     out.extend_from_slice(&new_len.to_le_bytes());
     out.extend_from_slice(&files_written.to_le_bytes());
+    out.extend_from_slice(preserved_nested.join("\n").as_bytes());
     Ok(out)
 }
 

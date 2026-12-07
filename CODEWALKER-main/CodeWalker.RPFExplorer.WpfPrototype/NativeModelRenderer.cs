@@ -1,3 +1,4 @@
+using CodeWalker.ModernImaging;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -14,11 +15,11 @@ using Vortice.Direct3D;
 using Vortice.Direct3D11;
 using Vortice.DXGI;
 using Vortice.Mathematics;
-using Vortice.Wpf;
+using CodeWalker.RpfExplorer.WpfPrototype.Rendering;
 
 namespace CodeWalker.RpfExplorer.WpfPrototype
 {
-    internal sealed class NativeModelRenderer : IDisposable
+    internal sealed partial class NativeModelRenderer : IDisposable
     {
         private const string ShaderSource = @"
 cbuffer Camera : register(b0) { row_major float4x4 transform; row_major float4x4 modelTransform; };
@@ -350,6 +351,7 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
         private PreparedModelScene preparedScene;
         private NativeModelScene scene;
         private ID3D11Device1 device;
+        private ID3D11DeviceContext1 deviceContext;
         private ID3D11VertexShader vertexShader;
         private ID3D11PixelShader pixelShader;
         private ID3D11InputLayout inputLayout;
@@ -361,6 +363,7 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
         private ID3D11Texture2D msaaDepthTex;
         private ID3D11DepthStencilView msaaDsv;
         private int msaaSampleCount = 1;
+        internal bool UseMultisampling { get; set; } = true;
         private readonly bool renderOnDemand;
         private int frameRequested = 1;
         private ID3D11Texture2D lastFrameTarget;
@@ -403,7 +406,8 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
         private const float PropYawRadians = 212f * MathF.PI / 180f;
         private const float PedYawRadians = 188f * MathF.PI / 180f;
         private const float DefaultPitchRadians = 6f * MathF.PI / 180f;
-        private const float StudioFovRadians = 0.56f;
+        private const float StudioFovRadians = ModelRenderCamera.DefaultFovRadians;
+        internal const double StudioFovDegrees = StudioFovRadians * 180 / Math.PI;
 
         private bool showGrid = true;
         private bool cameraLight = true;
@@ -425,6 +429,8 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
         private float targetYaw = DefaultYawRadians;
         private float targetPitch = DefaultPitchRadians;
         private float targetDistance = 3.65f;
+        private int alignedViewAxis;
+        private bool orthographicView;
         private float exposure = 1.00f;
         private float lightIntensity = 1.90f;
         private float ambientIntensity = 0.45f;
@@ -465,6 +471,21 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
         internal Vector3 CurrentTargetPoint => targetCameraTarget;
         internal float CurrentTargetDistance => targetDistance;
         internal float DefaultFitDistance => ComputeDefaultFitDistance();
+        internal int AlignedViewAxis => alignedViewAxis;
+        internal bool IsOrthographic => orthographicView;
+        internal bool IsSkeletonVisible => showSkeleton;
+        private ModelRenderCamera? renderPreview;
+        internal (Vector3 Right, Vector3 Up, Vector3 Back) ViewBasis => GetViewBasis(yaw, pitch);
+
+        private static (Vector3 Right, Vector3 Up, Vector3 Back) GetViewBasis(float viewYaw, float viewPitch)
+        {
+            var (sinYaw, cosYaw) = MathF.SinCos(viewYaw);
+            var (sinPitch, cosPitch) = MathF.SinCos(viewPitch);
+            // Derive the up vector from yaw even when looking straight down or up.
+            var right = new Vector3(-cosYaw, 0f, -sinYaw);
+            var back = new Vector3(sinYaw * cosPitch, sinPitch, -cosYaw * cosPitch);
+            return (right, Vector3.Cross(back, right), back);
+        }
 
         public NativeModelRenderer(DrawingSurface surface, bool renderOnDemand = false)
         {
@@ -473,23 +494,23 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
             surface.LoadContent += LoadContent;
             surface.Draw += Draw;
             surface.UnloadContent += UnloadContent;
-            surface.MouseLeftButtonDown += (_, e) =>
-            {
-                OnUserCameraInteractionStart(resetDistanceToDefault: true);
-                rotating = true;
-                lastMouse = e.GetPosition(surface);
-                surface.CaptureMouse();
-            };
-            surface.MouseLeftButtonUp += (_, __) => { rotating = false; if (!panning) surface.ReleaseMouseCapture(); };
             surface.MouseDown += (_, e) =>
             {
-                if (e.ChangedButton != MouseButton.Middle && e.ChangedButton != MouseButton.Right) return;
+                if (rotating || panning) return;
+                rotating = e.ChangedButton == MouseButton.Left;
+                panning = e.ChangedButton is MouseButton.Middle or MouseButton.Right;
+                if (!rotating && !panning) return;
                 OnUserCameraInteractionStart(resetDistanceToDefault: true);
-                panning = true;
                 lastMouse = e.GetPosition(surface);
                 surface.CaptureMouse();
             };
-            surface.MouseUp += (_, e) => { if (e.ChangedButton != MouseButton.Middle && e.ChangedButton != MouseButton.Right) return; panning = false; if (!rotating) surface.ReleaseMouseCapture(); };
+            surface.MouseUp += (_, e) =>
+            {
+                if (rotating ? e.ChangedButton != MouseButton.Left : e.ChangedButton is not (MouseButton.Middle or MouseButton.Right)) return;
+                rotating = panning = false;
+                if (surface.IsMouseCaptured) surface.ReleaseMouseCapture();
+            };
+            surface.LostMouseCapture += (_, _) => { rotating = panning = false; };
             surface.MouseMove += (_, e) =>
             {
                 var p = e.GetPosition(surface); var dx = (float)(p.X - lastMouse.X); var dy = (float)(p.Y - lastMouse.Y);
@@ -498,37 +519,54 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
                 var ySign = ExplorerSettings.Current.ModelInvertY ? -1.0f : 1.0f;
                 if (rotating)
                 {
+                    if (Math.Abs(dx) + Math.Abs(dy) == 0) return;
                     OnUserCameraInteractionStart(resetDistanceToDefault: true);
+                    SetPerspective();
                     targetYaw += dx * .0092f * fine * sens;
                     targetPitch = Math.Clamp(targetPitch + dy * ySign * .0092f * fine * sens, -1.50f, 1.50f);
                 }
                 else if (panning)
                 {
                     OnUserCameraInteractionStart(resetDistanceToDefault: true);
-                    var cosPitch = MathF.Cos(targetPitch);
-                    var offset = new Vector3(
-                        MathF.Sin(targetYaw) * cosPitch * targetDistance,
-                        MathF.Sin(targetPitch) * targetDistance,
-                        -MathF.Cos(targetYaw) * cosPitch * targetDistance);
-                    var forward = Vector3.Normalize(-offset);
-                    var right = Vector3.Normalize(Vector3.Cross(forward, Vector3.UnitY));
-                    var up = Vector3.Normalize(Vector3.Cross(right, forward));
-                    targetCameraTarget += (-right * dx + up * dy) * (Math.Max(targetDistance, 0.2f) * .00165f * fine * sens);
+                    PanView(dx * fine * sens, dy * fine * sens);
                 }
                 else return;
                 lastMouse = p; RequestFrame();
             };
             surface.MouseWheel += (_, e) =>
             {
-                OnUserCameraInteractionStart(resetDistanceToDefault: false);
                 var fine = (Keyboard.Modifiers & ModifierKeys.Shift) != 0 ? 0.45f : 1.0f;
                 var zoomMult = (float)Math.Clamp(ExplorerSettings.Current.ModelZoomSpeed, 0.4, 2.5);
-                var wheelSteps = e.Delta / 120f;
-                var minDist = Math.Clamp(sceneBoundsRadius * 0.22f, 0.08f, 0.6f);
-                var maxDist = Math.Max(24f, sceneBoundsRadius * 16f);
-                targetDistance = Math.Clamp(targetDistance * MathF.Pow(.84f, wheelSteps * fine * zoomMult), minDist, maxDist);
-                RequestFrame();
+                ZoomView(e.Delta / 120f * fine * zoomMult);
             };
+        }
+
+        private void PanView(float dx, float dy)
+        {
+            var (right, up, _) = GetViewBasis(targetYaw, targetPitch);
+            targetCameraTarget += (-right * dx + up * dy) * (Math.Max(targetDistance, 0.2f) * .00165f);
+        }
+
+        private void ZoomView(float steps)
+        {
+            OnUserCameraInteractionStart(resetDistanceToDefault: false);
+            var minDist = Math.Clamp(sceneBoundsRadius * 0.22f, 0.08f, 0.6f);
+            var maxDist = Math.Max(24f, sceneBoundsRadius * 16f);
+            targetDistance = Math.Clamp(targetDistance * MathF.Pow(.84f, steps), minDist, maxDist);
+            RequestFrame();
+        }
+
+        internal void ToggleProjection()
+        {
+            if (orthographicView) SetPerspective();
+            else orthographicView = true;
+            RequestFrame();
+        }
+
+        private void SetPerspective()
+        {
+            alignedViewAxis = 0;
+            orthographicView = false;
         }
 
         private void OnUserCameraInteractionStart(bool resetDistanceToDefault)
@@ -774,6 +812,7 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
 
         private void ApplyDefaultCamera(bool snap = false, bool invalidate = true)
         {
+            SetPerspective();
             isInspectingModSpot = false;
             modFlightActive = false;
             targetYaw = hasPedMounted ? PedYawRadians : (isPropOrientationCorrected ? PropYawRadians : DefaultYawRadians);
@@ -794,6 +833,7 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
 
         public void SetFramingOverride(Vector3 center, float radius, float? yawRadians = null, float? pitchRadians = null, bool snap = true)
         {
+            SetPerspective();
             isInspectingModSpot = false;
             modFlightActive = false;
             sceneBoundsCenter = center;
@@ -904,17 +944,17 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
             if ((uint)meshIndex >= (uint)gpuMeshes.Count) return;
             var gm = gpuMeshes[meshIndex];
             if (gm.BaseVertices == null || positionsYUp == null || positionsYUp.Length != gm.BaseVertices.Length) return;
-
-            var verts = new NativeVertex[gm.BaseVertices.Length];
-            for (var i = 0; i < verts.Length; i++)
-            {
-                var src = gm.BaseVertices[i];
-                var n = (normalsYUp != null && i < normalsYUp.Length) ? normalsYUp[i] : src.Normal;
-                verts[i] = new NativeVertex((positionsYUp[i] - normalizationCenter) * normalizationScale, n, src.Uv);
-            }
+            gm.UseGpuSkinning = false;
 
             lock (dynamicVertexLock)
             {
+                var verts = gm.DynamicVertexScratch ??= new NativeVertex[gm.BaseVertices.Length];
+                for (var i = 0; i < verts.Length; i++)
+                {
+                    var src = gm.BaseVertices[i];
+                    var n = normalsYUp != null && i < normalsYUp.Length ? normalsYUp[i] : src.Normal;
+                    verts[i] = new NativeVertex((positionsYUp[i] - normalizationCenter) * normalizationScale, n, src.Uv);
+                }
                 gm.PendingDynamicVertices = verts;
             }
             RequestFrame();
@@ -954,9 +994,20 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
         public void SetBackdropMode(string mode)
         {
             transparentBackground = string.Equals(mode, "transparent", StringComparison.OrdinalIgnoreCase);
-            backgroundColour = string.Equals(mode, "light", StringComparison.OrdinalIgnoreCase)
-                ? new Color4(0.898f, 0.902f, 0.918f, 1f)
-                : new Color4(0.102f, 0.102f, 0.106f, 1f);
+            backgroundColour = GetBackdropColor(mode);
+            RequestFrame();
+        }
+
+        private static Color4 GetBackdropColor(string mode) => mode switch
+        {
+            "transparent" => new Color4(0, 0, 0, 0),
+            "light" => new Color4(0.898f, 0.902f, 0.918f, 1f),
+            _ => new Color4(0.102f, 0.102f, 0.106f, 1f)
+        };
+
+        internal void SetRenderPreview(ModelRenderCamera? camera)
+        {
+            renderPreview = camera;
             RequestFrame();
         }
 
@@ -1034,6 +1085,7 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
 
         public void SetStandardView(string view)
         {
+            SetPerspective();
             isInspectingModSpot = false;
             modFlightActive = false;
             targetCameraTarget = sceneBoundsCenter;
@@ -1049,6 +1101,27 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
             RequestFrame();
         }
 
+        internal void AlignToViewAxis(int axis, bool flipIfAligned = true)
+        {
+            isInspectingModSpot = false;
+            modFlightActive = false;
+            alignedViewAxis = flipIfAligned && alignedViewAxis == axis ? -axis : axis;
+            orthographicView = true;
+            // Render space uses (GTA X, GTA Z, -GTA Y).
+            var (desiredYaw, desiredPitch) = alignedViewAxis switch
+            {
+                1 => (MathF.PI / 2f, 0f),
+                -1 => (-MathF.PI / 2f, 0f),
+                2 => (0f, 0f),
+                -2 => (MathF.PI, 0f),
+                3 => (MathF.PI, MathF.PI / 2f),
+                _ => (MathF.PI, -MathF.PI / 2f)
+            };
+            targetYaw = WrapAngleNear(desiredYaw, yaw);
+            targetPitch = desiredPitch;
+            RequestFrame();
+        }
+
         public void SetMeshVisible(int index, bool visible)
         {
             if (index >= 0 && index < gpuMeshes.Count) { gpuMeshes[index].Visible = visible; RequestFrame(); }
@@ -1057,8 +1130,9 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
         private void LoadContent(object sender, DrawingSurfaceEventArgs e)
         {
             device = e.Device;
+            deviceContext = e.Context;
             var ecoMode = string.Equals(ExplorerSettings.Current.RustPerformanceProfile, "Eco", StringComparison.OrdinalIgnoreCase);
-            msaaSampleCount = ecoMode ? 1 : DetectMaxMsaaSamples(device);
+            msaaSampleCount = ecoMode || !UseMultisampling ? 1 : DetectMaxMsaaSamples(device);
             CreateShaders();
             solidState = device.CreateRasterizerState(new RasterizerDescription(CullMode.None, FillMode.Solid)
             {
@@ -1191,6 +1265,7 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
             return new CompiledShaderBytecodes
             {
                 VsBytes = CompileBytecode(ShaderSource, "VSMain", "native-model.hlsl", "vs_5_0"),
+                SkinVsBytes = CompileBytecode(ShaderSource + SkinShaderSource, "VSSkin", "native-skin.hlsl", "vs_5_0"),
                 PsBytes = CompileBytecode(ShaderSource, "PSMain", "native-model.hlsl", "ps_5_0"),
                 LineVsBytes = CompileBytecode(LineShaderSource, "VSLine", "native-lines.hlsl", "vs_5_0"),
                 ColoredLineVsBytes = CompileBytecode(LineShaderSource, "VSColoredLine", "native-lines.hlsl", "vs_5_0"),
@@ -1227,6 +1302,7 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
                 new InputElementDescription("TEXCOORD", 0, Format.R32G32_Float, 24, 0)
             }, shaders.VsBytes);
             pixelShader = device.CreatePixelShader(shaders.PsBytes);
+            CreateSkinPipeline(shaders.SkinVsBytes);
 
             lineVertexShader = device.CreateVertexShader(shaders.LineVsBytes);
             lineInputLayout = device.CreateInputLayout(new[]
@@ -1766,6 +1842,7 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
             }
 
             targetCameraTarget = modCenter;
+            SetPerspective();
             targetDistance = spotDist;
             targetYaw = desiredYaw;
             targetPitch = desiredPitch;
@@ -1865,14 +1942,7 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
             }
             if (device != null)
             {
-                skeletonBuffer?.Dispose();
-                skeletonBuffer = null;
-                if (mesh.Length > 0)
-                {
-                    skeletonBuffer = device.CreateBuffer(mesh, BindFlags.VertexBuffer);
-                    skeletonVertexCount = (uint)mesh.Length;
-                }
-                else skeletonVertexCount = 0;
+                UploadSkeletonMesh(deviceContext, mesh);
             }
             RequestFrame();
         }
@@ -1923,52 +1993,24 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
             if (bones == null || bones.Count == 0) return Array.Empty<SkeletonVertex>();
             var positions = new Vector3[bones.Count];
             var parents = new int[bones.Count];
-            var names = new string[bones.Count];
             for (var i = 0; i < bones.Count; i++)
             {
                 positions[i] = bones[i].Position;
                 parents[i] = bones[i].ParentIndex;
-                names[i] = bones[i].Name ?? string.Empty;
             }
-            return BuildSkeletonMeshFromPositions(positions, parents, names, center, scale);
+            return BuildSkeletonMeshFromPositions(positions, parents, center, scale);
         }
 
         private static SkeletonVertex[] BuildSkeletonMeshFromPositions(
             IReadOnlyList<Vector3> positions,
             IReadOnlyList<int> parents,
-            IReadOnlyList<string> names,
             Vector3 center,
             float scale)
         {
             if (positions == null || positions.Count == 0) return Array.Empty<SkeletonVertex>();
             var vertices = new List<SkeletonVertex>(positions.Count * 48);
-            var jointColor = new Vector4(0.99f, 0.82f, 0.18f, 0.96f);
-
-            static Vector4 GetBoneColor(string name)
-            {
-                if (string.IsNullOrEmpty(name)) return new Vector4(0.28f, 0.86f, 0.72f, 0.90f);
-                if (name.IndexOf("_L_", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                    name.IndexOf("Left", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                    name.EndsWith(".L", StringComparison.OrdinalIgnoreCase))
-                {
-                    return new Vector4(0.13f, 0.83f, 0.93f, 0.90f);
-                }
-                if (name.IndexOf("_R_", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                    name.IndexOf("Right", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                    name.EndsWith(".R", StringComparison.OrdinalIgnoreCase))
-                {
-                    return new Vector4(0.98f, 0.45f, 0.38f, 0.90f);
-                }
-                if (name.IndexOf("Spine", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                    name.IndexOf("Head", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                    name.IndexOf("Neck", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                    name.IndexOf("Pelvis", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                    name.IndexOf("Root", StringComparison.OrdinalIgnoreCase) >= 0)
-                {
-                    return new Vector4(0.24f, 0.56f, 1.00f, 0.92f);
-                }
-                return new Vector4(0.28f, 0.86f, 0.72f, 0.90f);
-            }
+            var jointColor = new Vector4(0.92f, 0.95f, 1f, 0.94f);
+            var boneColor = new Vector4(0.64f, 0.72f, 0.84f, 0.86f);
 
             static void AddTri(List<SkeletonVertex> list, Vector3 v0, Vector3 v1, Vector3 v2, Vector4 color)
             {
@@ -2004,7 +2046,8 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
             for (var i = 0; i < positions.Count; i++)
             {
                 var p = (positions[i] - center) * scale;
-                AddOctahedron(vertices, p - Vector3.UnitY * 0.011f, p + Vector3.UnitY * 0.011f, p, 0.011f, Vector3.UnitY, jointColor);
+                const float jointRadius = 0.0045f;
+                AddOctahedron(vertices, p - Vector3.UnitY * jointRadius, p + Vector3.UnitY * jointRadius, p, jointRadius, Vector3.UnitY, jointColor);
 
                 var parentIdx = parents != null && i < parents.Count ? parents[i] : -1;
                 if (parentIdx < 0 || parentIdx >= positions.Count) continue;
@@ -2015,10 +2058,9 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
                 if (len <= 0.0005f) continue;
 
                 var axis = diff / len;
-                var mid = a + axis * (len * 0.18f);
-                var radius = Math.Clamp(len * 0.13f, 0.006f, 0.026f);
-                var boneName = names != null && i < names.Count ? names[i] : string.Empty;
-                AddOctahedron(vertices, a, p, mid, radius, axis, GetBoneColor(boneName));
+                var mid = a + axis * (len * 0.22f);
+                var radius = Math.Min(len * 0.07f, 0.013f);
+                AddOctahedron(vertices, a, p, mid, radius, axis, boneColor);
             }
 
             return vertices.ToArray();
@@ -2061,7 +2103,7 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
         {
             var stride = width * 4;
             var format = srgb ? Format.B8G8R8A8_UNorm_SRgb : Format.B8G8R8A8_UNorm;
-            var canMip = width >= 4 && height >= 4 && device?.ImmediateContext != null;
+            var canMip = width >= 4 && height >= 4 && deviceContext != null;
             var handle = GCHandle.Alloc(pixels, GCHandleType.Pinned);
             try
             {
@@ -2079,9 +2121,9 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
                         BindFlags = BindFlags.ShaderResource | BindFlags.RenderTarget,
                         MiscFlags = ResourceOptionFlags.GenerateMips
                     });
-                    device.ImmediateContext.UpdateSubresource(texture, 0, null, handle.AddrOfPinnedObject(), (uint)stride, (uint)pixels.Length);
+                    deviceContext.UpdateSubresource(texture, 0, null, handle.AddrOfPinnedObject(), (uint)stride, (uint)pixels.Length);
                     var view = device.CreateShaderResourceView(texture);
-                    device.ImmediateContext.GenerateMips(view);
+                    deviceContext.GenerateMips(view);
                     return new TextureGpuResource(texture, view);
                 }
 
@@ -2125,20 +2167,24 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
             {
                 modFlightActive = false;
             }
+            if (IsCameraDampingActive()) RequestFrame();
         }
 
         internal bool CaptureOffscreenPng(string outputPath, int width, int height, string backdropMode, bool includeGrid = false)
+            => CaptureOffscreen(outputPath, new ModelRenderCamera(width, height, 1f, StudioFovRadians, backdropMode),
+                null, includeGrid, useCurrentCamera: false);
+
+        internal bool CaptureOffscreen(string outputPath, ModelRenderCamera camera, int? webpQuality,
+            bool includeGrid = false, bool useCurrentCamera = true)
         {
             var hasParticles = particleBatches != null && particleBatches.Count > 0;
             var hasSkeleton = showSkeleton && (skeletonVertexCount > 0 || animation != null);
             if (disposed || device == null || (gpuMeshes.Count == 0 && !hasParticles && !hasSkeleton) || string.IsNullOrWhiteSpace(outputPath)) return false;
 
-            var context = device.ImmediateContext;
-            var clearColor = string.Equals(backdropMode, "transparent", StringComparison.OrdinalIgnoreCase)
-                ? new Color4(0, 0, 0, 0)
-                : string.Equals(backdropMode, "light", StringComparison.OrdinalIgnoreCase)
-                    ? new Color4(0.898f, 0.902f, 0.918f, 1f)
-                    : new Color4(0.102f, 0.102f, 0.106f, 1f);
+            var context = deviceContext;
+            var clearColor = GetBackdropColor(camera.Backdrop);
+            var width = camera.Width;
+            var height = camera.Height;
 
             ID3D11Texture2D colorTex = null;
             ID3D11RenderTargetView rtv = null;
@@ -2187,14 +2233,16 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
                     CPUAccessFlags = CpuAccessFlags.Read
                 });
 
-                StepModInstallAnimations();
-                yaw = targetYaw;
-                pitch = targetPitch;
-                distance = targetDistance;
-                cameraTarget = targetCameraTarget;
+                if (!useCurrentCamera)
+                {
+                    StepModInstallAnimations();
+                    yaw = targetYaw;
+                    pitch = targetPitch;
+                    distance = targetDistance;
+                    cameraTarget = targetCameraTarget;
+                }
 
                 context.OMSetRenderTargets(rtv, dsv);
-                context.RSSetViewport(new Viewport(0f, 0f, width, height, 0f, 1f));
                 if (msaaSampleCount > 1)
                 {
                     ID3D11Texture2D msaaPngColor = null;
@@ -2219,7 +2267,8 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
                         });
                         msaaPngDsv = device.CreateDepthStencilView(msaaPngDepth);
                         context.OMSetRenderTargets(msaaPngRtv, msaaPngDsv);
-                        RenderScenePass(context, width, height, msaaPngRtv, msaaPngDsv, clearColor, includeGridAndGuides: includeGrid);
+                        RenderScenePass(context, width, height, msaaPngRtv, msaaPngDsv, clearColor, includeGrid,
+                            camera, advanceAnimation: !useCurrentCamera);
                         context.OMSetRenderTargets((ID3D11RenderTargetView)null, null);
                         context.ResolveSubresource(colorTex, 0, msaaPngColor, 0, Format.B8G8R8A8_UNorm);
                     }
@@ -2230,7 +2279,8 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
                 }
                 else
                 {
-                    RenderScenePass(context, width, height, rtv, dsv, clearColor, includeGridAndGuides: includeGrid);
+                    RenderScenePass(context, width, height, rtv, dsv, clearColor, includeGrid,
+                        camera, advanceAnimation: !useCurrentCamera);
                     context.OMSetRenderTargets((ID3D11RenderTargetView)null, null);
                 }
                 context.CopyResource(stagingTex, colorTex);
@@ -2252,12 +2302,19 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
 
                 var dir = Path.GetDirectoryName(outputPath);
                 if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-                var bitmap = BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgra32, null, pixels, rowBytes);
-                bitmap.Freeze();
-                var encoder = new PngBitmapEncoder();
-                encoder.Frames.Add(BitmapFrame.Create(bitmap));
-                using var stream = File.Create(outputPath);
-                encoder.Save(stream);
+                if (webpQuality.HasValue)
+                {
+                    RasterImage.WriteBgraWebp(outputPath, pixels, width, height, webpQuality.Value);
+                }
+                else
+                {
+                    var bitmap = BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgra32, null, pixels, rowBytes);
+                    bitmap.Freeze();
+                    var encoder = new PngBitmapEncoder();
+                    encoder.Frames.Add(BitmapFrame.Create(bitmap));
+                    using var stream = File.Create(outputPath);
+                    encoder.Save(stream);
+                }
                 return true;
             }
             finally
@@ -2283,13 +2340,14 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
 
             var width = Math.Max(1, surface.TextureWidth);
             var height = Math.Max(1, surface.TextureHeight);
-            var clearColor = transparentBackground ? new Color4(0, 0, 0, 0) : backgroundColour;
+            var clearColor = renderPreview is { } preview
+                ? GetBackdropColor(preview.Backdrop)
+                : transparentBackground ? new Color4(0, 0, 0, 0) : backgroundColour;
 
             if (surface.ColorTexture != null && EnsureMsaaTargets(width, height))
             {
                 e.Context.OMSetRenderTargets(msaaRtv, msaaDsv);
-                e.Context.RSSetViewport(new Viewport(0f, 0f, width, height, 0f, 1f));
-                RenderScenePass(e.Context, width, height, msaaRtv, msaaDsv, clearColor, includeGridAndGuides: true);
+                RenderScenePass(e.Context, width, height, msaaRtv, msaaDsv, clearColor, !renderPreview.HasValue, renderPreview, fitFrame: true);
                 e.Context.OMSetRenderTargets((ID3D11RenderTargetView)null, null);
                 e.Context.ResolveSubresource(surface.ColorTexture, 0, msaaColorTex, 0, Format.B8G8R8A8_UNorm);
                 e.Context.OMSetRenderTargets(surface.ColorTextureView, surface.DepthStencilView);
@@ -2303,7 +2361,9 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
                     surface.ColorTextureView,
                     surface.DepthStencilView,
                     clearColor,
-                    includeGridAndGuides: true);
+                    !renderPreview.HasValue,
+                    renderPreview,
+                    fitFrame: true);
             }
 
             if (captureFirstFrame)
@@ -2323,9 +2383,16 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
             ID3D11RenderTargetView renderTargetView,
             ID3D11DepthStencilView depthStencilView,
             Color4 clearColor,
-            bool includeGridAndGuides)
+            bool includeGridAndGuides,
+            ModelRenderCamera? renderCamera,
+            bool fitFrame = false,
+            bool advanceAnimation = true)
         {
-            var isTransparentPass = transparentBackground || clearColor.A < 0.5f;
+            var frame = fitFrame && renderCamera is { } camera
+                ? camera.FitFrame(targetWidth, targetHeight)
+                : (X: 0d, Y: 0d, Width: (double)targetWidth, Height: (double)targetHeight);
+            context.RSSetViewport(new Viewport((float)frame.X, (float)frame.Y, (float)frame.Width, (float)frame.Height, 0f, 1f));
+            var isTransparentPass = clearColor.A < 0.5f;
             context.ClearRenderTargetView(renderTargetView, clearColor);
             if (depthStencilView != null) context.ClearDepthStencilView(depthStencilView, DepthStencilClearFlags.Depth, 1, 0);
             if (!isTransparentPass && clearColor.R < 0.25f)
@@ -2340,33 +2407,35 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
                 context.IASetInputLayout(inputLayout);
                 context.VSSetShader(vertexShader);
                 context.PSSetShader(pixelShader);
-                var aspect = Math.Max(0.1f, (float)targetWidth / Math.Max(1, targetHeight));
+                var aspect = (float)(frame.Width / frame.Height);
                 // Match Miami Graphics portrait studio camera & orbit math.
                 var world = Matrix4x4.Identity;
-                var cosPitch = MathF.Cos(pitch);
-                var cameraPosition = new Vector3(
-                    MathF.Sin(yaw) * cosPitch * distance,
-                    MathF.Sin(pitch) * distance,
-                    -MathF.Cos(yaw) * cosPitch * distance) + cameraTarget;
-                var nearPlane = Math.Clamp(distance * 0.004f, 0.004f, 1.5f);
-                var farPlane = Math.Max(400f, distance * 25f);
-                var view = Matrix4x4.CreateLookAt(cameraPosition, cameraTarget, Vector3.UnitY);
-                var projection = Matrix4x4.CreatePerspectiveFieldOfView(StudioFovRadians, aspect, nearPlane, farPlane);
+                var (camRight, camUp, camBack) = ViewBasis;
+                var orthographic = orthographicView;
+                var (lensDistance, halfFovTangent) = renderCamera?.GetLens(distance, orthographic)
+                    ?? (distance, ModelRenderCamera.DefaultHalfFovTangent);
+                var viewDistance = orthographic
+                    ? Math.Max(lensDistance, 2f * sceneBoundsRadius + Vector3.Distance(sceneBoundsCenter, cameraTarget) + 1f)
+                    : lensDistance;
+                var cameraPosition = camBack * viewDistance + cameraTarget;
+                var nearPlane = Math.Clamp(lensDistance * 0.004f, 0.004f, 1.5f);
+                var farPlane = Math.Max(400f, viewDistance * 25f);
+                var view = Matrix4x4.CreateLookAt(cameraPosition, cameraTarget, camUp);
+                var orthoHeight = 2f * lensDistance * halfFovTangent;
+                var projection = orthographic
+                    ? Matrix4x4.CreateOrthographic(orthoHeight * aspect, orthoHeight, nearPlane, farPlane)
+                    : Matrix4x4.CreatePerspectiveFieldOfView(2f * MathF.Atan(halfFovTangent), aspect, nearPlane, farPlane);
                 var transform = world * view * projection;
                 var camData = new CameraTransformData { Transform = transform, ModelTransform = Matrix4x4.Identity };
                 context.UpdateSubresource(in camData, cameraBuffer);
                 context.VSSetConstantBuffer(0, cameraBuffer);
-                if (animation != null) UpdateAnimationSkeleton(context);
+                if (animation != null) UpdateAnimationSkeleton(context, advanceAnimation);
                 if (gpuMeshes.Count > 0)
                 {
                     UpdateAnimationMeshes(context);
                     FlushPendingDynamicVertices(context);
                 }
                 if (includeGridAndGuides && !isTransparentPass) DrawGridLines(context, cameraPosition, cameraTarget, clearColor.R > 0.5f);
-                var forward = Vector3.Normalize(cameraTarget - cameraPosition);
-                var camRight = Vector3.Normalize(Vector3.Cross(forward, Vector3.UnitY));
-                var camUp = Vector3.Normalize(Vector3.Cross(camRight, forward));
-                var camBack = -forward;
 
                 if (gpuMeshes.Count > 0)
                 {
@@ -2402,6 +2471,7 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
                     : 0.22f * Math.Clamp(ambientIntensity / 0.60f, 0.15f, 2.5f);
 
                 var lastModelTransform = Matrix4x4.Identity;
+                var skinPipelineBound = false;
                 var anyNonHitbox = sortedDrawOrder.Any(m => !m.IsHitboxMesh);
                 context.RSSetState(wireframe ? wireState : solidState);
                 for (var i = 0; i < sortedDrawOrder.Length; i++)
@@ -2482,7 +2552,7 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
                     };
                     context.UpdateSubresource(in lighting, lightingBuffer);
                     context.PSSetConstantBuffer(1, lightingBuffer);
-                    context.IASetVertexBuffer(0, mesh.VertexBuffer, (uint)Marshal.SizeOf<NativeVertex>());
+                    BindMeshVertices(context, mesh, ref skinPipelineBound);
                     context.IASetIndexBuffer(mesh.IndexBuffer, Format.R32_UInt, 0);
                     context.DrawIndexed(mesh.IndexCount, 0, 0);
                 }
@@ -2522,19 +2592,24 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
                 context.OMSetBlendState(batch.Additive ? additiveBlendState : alphaBlendState);
 
                 var billboards = batch.Billboards;
-                IList<ParticleBillboard> ordered = billboards as IList<ParticleBillboard> ?? billboards.ToList();
+                IReadOnlyList<ParticleBillboard> ordered = billboards;
                 if (!batch.Additive && ordered.Count > 1)
                 {
-                    ordered = ordered
-                        .OrderByDescending(b => Vector3.DistanceSquared(cameraPosition, b.Position))
-                        .ToList();
+                    sortedParticles.Clear();
+                    sortedParticles.AddRange(billboards);
+                    sortedParticles.Sort((left, right) => Vector3.DistanceSquared(cameraPosition, right.Position)
+                        .CompareTo(Vector3.DistanceSquared(cameraPosition, left.Position)));
+                    ordered = sortedParticles;
                 }
 
                 var vertCount = ordered.Count * 6;
                 EnsureParticleVertexBuffer(vertCount);
                 if (particleVertexBuffer == null) continue;
 
-                var floats = new float[vertCount * 9];
+                var floatCount = vertCount * 9;
+                if (particleUploadFloats.Length < floatCount)
+                    particleUploadFloats = new float[Math.Max(floatCount, particleUploadFloats.Length * 2)];
+                var floats = particleUploadFloats;
                 var f = 0;
                 void Emit(Vector3 p, float u, float tv, Vector4 col)
                 {
@@ -2575,7 +2650,7 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
                 var mapped = context.Map(particleVertexBuffer, 0, MapMode.WriteDiscard, Vortice.Direct3D11.MapFlags.None);
                 try
                 {
-                    Marshal.Copy(floats, 0, mapped.DataPointer, floats.Length);
+                    Marshal.Copy(floats, 0, mapped.DataPointer, floatCount);
                 }
                 finally
                 {
@@ -2725,10 +2800,10 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
             }
         }
 
-        private void UpdateAnimationSkeleton(ID3D11DeviceContext context)
+        private void UpdateAnimationSkeleton(ID3D11DeviceContext context, bool advanceAnimation)
         {
             if (animation == null) return;
-            if (animationPlaying)
+            if (animationPlaying && advanceAnimation)
             {
                 animationTime += (float)animationClock.Elapsed.TotalSeconds * animationSpeed;
                 animationClock.Restart();
@@ -2740,14 +2815,23 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
             }
             var positions = animation.Evaluate(animationTime);
             var parents = new int[animation.Bones.Count];
-            var names = new string[animation.Bones.Count];
             for (var i = 0; i < animation.Bones.Count; i++)
             {
                 parents[i] = animation.Bones[i].ParentIndex;
-                names[i] = animation.Bones[i].Name;
             }
-            var skeletonMesh = BuildSkeletonMeshFromPositions(positions, parents, names, normalizationCenter, normalizationScale);
-            if (skeletonMesh.Length == 0) return;
+            UploadSkeletonMesh(context, BuildSkeletonMeshFromPositions(positions, parents, normalizationCenter, normalizationScale));
+            if (animationPlaying) RequestFrame();
+        }
+
+        private void UploadSkeletonMesh(ID3D11DeviceContext context, SkeletonVertex[] skeletonMesh)
+        {
+            if (skeletonMesh.Length == 0)
+            {
+                skeletonBuffer?.Dispose();
+                skeletonBuffer = null;
+                skeletonVertexCount = 0;
+                return;
+            }
             if (skeletonBuffer == null || skeletonVertexCount != (uint)skeletonMesh.Length)
             {
                 skeletonBuffer?.Dispose();
@@ -2755,7 +2839,6 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
                 skeletonVertexCount = (uint)skeletonMesh.Length;
             }
             else context.UpdateSubresource(skeletonMesh, skeletonBuffer);
-            if (animationPlaying) RequestFrame();
         }
 
         private void FlushPendingDynamicVertices(ID3D11DeviceContext context)
@@ -2763,18 +2846,12 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
             for (var i = 0; i < gpuMeshes.Count; i++)
             {
                 var gm = gpuMeshes[i];
-                NativeVertex[] pending = null;
-                if (gm.PendingDynamicVertices != null)
+                if (gm.PendingDynamicVertices == null) continue;
+                lock (dynamicVertexLock)
                 {
-                    lock (dynamicVertexLock)
-                    {
-                        pending = gm.PendingDynamicVertices;
-                        gm.PendingDynamicVertices = null;
-                    }
-                }
-                if (pending != null && gm.VertexBuffer != null)
-                {
-                    context.UpdateSubresource(pending, gm.VertexBuffer);
+                    if (gm.PendingDynamicVertices != null && gm.VertexBuffer != null)
+                        context.UpdateSubresource(gm.PendingDynamicVertices, gm.VertexBuffer);
+                    gm.PendingDynamicVertices = null;
                 }
             }
         }
@@ -2817,6 +2894,7 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
             DisposeMsaaTargets();
             DisposeMeshes();
             diffuseView?.Dispose(); diffuseTexture?.Dispose(); sampler?.Dispose(); cameraBuffer?.Dispose(); lightingBuffer?.Dispose(); gridCameraBuffer?.Dispose();
+            DisposeSkinPipeline();
             alphaBlendState?.Dispose(); additiveBlendState?.Dispose(); depthReadState?.Dispose(); depthDisabledState?.Dispose();
             gridBuffer?.Dispose(); contactShadowBuffer?.Dispose(); boundsBuffer?.Dispose(); skeletonBuffer?.Dispose(); particleVertexBuffer?.Dispose();
             fallbackParticleTexture?.Dispose();
@@ -2833,6 +2911,7 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
             skeletonPixelShader = null; boundsPixelShader = null; backdropPixelShader = null; contactShadowPixelShader = null; gridPixelShader = null; particlePixelShader = null;
             lineVertexShader = null; coloredLineVertexShader = null; backdropVertexShader = null; skeleton3DVertexShader = null; particleVertexShader = null;
             wireState = null; solidState = null; solidBackCullState = null; inputLayout = null; pixelShader = null; vertexShader = null; device = null;
+            deviceContext = null;
         }
 
         private void DisposeMeshes()
@@ -2963,6 +3042,7 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
         private sealed class CompiledShaderBytecodes
         {
             public byte[] VsBytes;
+            public byte[] SkinVsBytes;
             public byte[] PsBytes;
             public byte[] LineVsBytes;
             public byte[] ColoredLineVsBytes;
@@ -3049,6 +3129,9 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
             public SkeletonVertex(Vector3 position, Vector3 normal, Vector4 color) { Position = position; Normal = normal; Color = color; }
         }
 
+        private readonly List<ParticleBillboard> sortedParticles = new();
+        private float[] particleUploadFloats = Array.Empty<float>();
+
         [StructLayout(LayoutKind.Sequential)]
         private readonly struct ParticleVertex
         {
@@ -3102,6 +3185,7 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
         {
             public NativeVertex[] BaseVertices;
             public NativeVertex[] PendingDynamicVertices;
+            public NativeVertex[] DynamicVertexScratch;
             public ID3D11Buffer VertexBuffer;
             public ID3D11Buffer IndexBuffer;
             public uint IndexCount;
@@ -3136,7 +3220,11 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
             public bool IsTransparent => IsTransparentBucket(ShaderBucket, RenderBucket, ShaderFileHash);
             public bool IsCutout => (ShaderBucket ?? string.Empty).StartsWith("Cutout", StringComparison.OrdinalIgnoreCase);
             public bool IsDecal => string.Equals(ShaderBucket, "Decal", StringComparison.OrdinalIgnoreCase);
-            public void Dispose() { IndexBuffer?.Dispose(); VertexBuffer?.Dispose(); }
+            public ID3D11Buffer SkinVertexBuffer;
+            public NativeMesh SkinSource;
+            public int SkinBoneCount;
+            public bool UseGpuSkinning;
+            public void Dispose() { IndexBuffer?.Dispose(); VertexBuffer?.Dispose(); SkinVertexBuffer?.Dispose(); }
         }
     }
 }

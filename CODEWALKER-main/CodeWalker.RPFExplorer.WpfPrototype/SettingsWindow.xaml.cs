@@ -50,6 +50,8 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 "M 3,3 H 9 V 9 H 3 Z M 11,3 H 17 V 9 H 11 Z M 3,11 H 9 V 17 H 3 Z M 11,11 H 17 V 17 H 11 Z", PageGeneral));
             categories.Add(new NavCategory("appearance", "Внешний вид и тема", "Цвета RGB, плотность, шрифт",
                 "M 10,2 A 8,8 0 1 0 18,10 A 2.5,2.5 0 0 1 15.5,12.5 H 14 A 2,2 0 0 0 12,14.5 A 2.5,2.5 0 0 0 14.5,17 A 8,8 0 0 0 10,2 Z", PageAppearance));
+            categories.Add(new NavCategory("context-menus", "Контекстное меню", "Пункты, порядок и предпросмотр",
+                "M 3,4 H 17 V 6 H 3 Z M 3,9 H 17 V 11 H 3 Z M 3,14 H 13 V 16 H 3 Z", PageContextMenus));
             categories.Add(new NavCategory("animations", "Анимации и плавность", "Группы, дерево, окна, меню",
                 "M 3,12 L 7,5 L 11,14 L 14.5,7.5 L 18,12", PageAnimations));
             categories.Add(new NavCategory("presets", "Пресеты профилей", "Просмотр и редактирование",
@@ -85,6 +87,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             Add("general", "Общие и проводник", "Подтверждения удаления и вложенных RPF", "Защита от случайного удаления и правки вложенных архивов");
             Add("appearance", "Внешний вид и тема", "Тема и палитра RGB акцента", "Dark/Light/System тема, Cobalt/Emerald/Violet/Amber/Rose/Cyan и RGB-палитра");
             Add("appearance", "Внешний вид и тема", "Плотность списка и шрифт", "Компактная, стандартная или свободная высота строк, масштаб шрифта");
+            Add("context-menus", "Контекстное меню", "Порядок, названия и видимость команд", "Меню ПКМ для файлов, папок, архивов и дерева");
             Add("animations", "Анимации и плавность", "Главное включение и скорость анимаций", "Быстрые плавные анимации (по умолчанию отключены), темп UltraFast / Fast / Smooth");
             Add("animations", "Анимации и плавность", "Сворачивание категорий RPF Archive", "Плавный слайд и поворот шеврона при открытии и закрытии групп");
             Add("animations", "Анимации и плавность", "Окна, дерево, навигация, меню, кнопки", "Анимация таблицы, вкладок, дерева слева, контекстных меню и зума текстур");
@@ -109,9 +112,11 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             isInitializing = true;
             try
             {
+                LoadContextMenuEditor();
                 // General & Explorer
                 EditModeBox.IsChecked = settings.StartInEditMode;
                 ThumbnailsBox.IsChecked = settings.ShowThumbnails;
+                SelectByTag(YtdThumbnailSizeBox, settings.YtdThumbnailSize.ToString(CultureInfo.InvariantCulture), 0);
                 GroupsBox.IsChecked = settings.GroupFileCategories;
                 ShowInspectorBox.IsChecked = settings.ShowInspector;
                 HighlightActiveTreePathBox.IsChecked = settings.HighlightActiveTreePath;
@@ -352,6 +357,9 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             {
                 c.Panel.Visibility = ReferenceEquals(c, cat) ? Visibility.Visible : Visibility.Collapsed;
             }
+            var showMenuPreview = cat.Key == "context-menus";
+            ContextMenuPreviewPane.Visibility = showMenuPreview ? Visibility.Visible : Visibility.Collapsed;
+            DefaultSettingsPreviewPane.Visibility = showMenuPreview ? Visibility.Collapsed : Visibility.Visible;
             if (string.IsNullOrWhiteSpace(SettingsSearchBox?.Text))
             {
                 SearchResultsPanel.Visibility = Visibility.Collapsed;
@@ -418,6 +426,9 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             var cat = categories.FirstOrDefault(c => string.Equals(c.Key, key, StringComparison.OrdinalIgnoreCase));
             if (cat != null) CategoryList.SelectedItem = cat;
         }
+
+        private int GetYtdThumbnailSize() =>
+            int.TryParse(SelectedTag(YtdThumbnailSizeBox, "18"), out var size) ? size : 18;
 
         private void SettingControl_Changed(object sender, RoutedEventArgs e) => MarkDirty();
 
@@ -569,6 +580,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             ListDensity = SelectedTag(DensityBox, "Standard"),
             UiFontSize = Math.Round(Math.Clamp(FontSizeSlider.Value, 11.0, 15.0), 1),
             ShowThumbnails = ThumbnailsBox.IsChecked == true,
+            YtdThumbnailSize = GetYtdThumbnailSize(),
             GroupFileCategories = GroupsBox.IsChecked == true,
             ShowInspector = ShowInspectorBox.IsChecked == true,
             ModelShowGrid = ModelGridBox.IsChecked == true,
@@ -597,6 +609,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 FontSizeSlider.Value = Math.Clamp(p.UiFontSize, 11.0, 15.0);
                 FontSizeValueText.Text = FontSizeSlider.Value.ToString("0.0", CultureInfo.InvariantCulture);
                 ThumbnailsBox.IsChecked = p.ShowThumbnails;
+                SelectByTag(YtdThumbnailSizeBox, p.YtdThumbnailSize.ToString(CultureInfo.InvariantCulture), 0);
                 GroupsBox.IsChecked = p.GroupFileCategories;
                 ShowInspectorBox.IsChecked = p.ShowInspector;
                 ModelGridBox.IsChecked = p.ModelShowGrid;
@@ -680,6 +693,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 {
                     case "general":
                         EditModeBox.IsChecked = def.StartInEditMode; ThumbnailsBox.IsChecked = def.ShowThumbnails;
+                        SelectByTag(YtdThumbnailSizeBox, def.YtdThumbnailSize.ToString(CultureInfo.InvariantCulture), 0);
                         GroupsBox.IsChecked = def.GroupFileCategories; ShowInspectorBox.IsChecked = def.ShowInspector;
                         ConfirmDeleteBox.IsChecked = def.ConfirmDelete; ConfirmNestedBox.IsChecked = def.ConfirmNestedRpfMutation;
                         SelectByTag(ImportConflictBox, def.DefaultImportConflict, 0);
@@ -689,6 +703,9 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                     case "appearance":
                         SelectByTag(ThemeBox, def.Theme, 0); UpdateSelectedAccentUi(def.AccentColorHex);
                         SelectByTag(DensityBox, def.ListDensity, 1); FontSizeSlider.Value = def.UiFontSize;
+                        break;
+                    case "context-menus":
+                        ResetContextMenuEditor();
                         break;
                     case "animations":
                         AnimationsMasterBox.IsChecked = def.EnableAnimations;
@@ -771,6 +788,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             // General & Explorer
             settings.StartInEditMode = EditModeBox.IsChecked == true;
             settings.ShowThumbnails = ThumbnailsBox.IsChecked == true;
+            settings.YtdThumbnailSize = GetYtdThumbnailSize();
             settings.GroupFileCategories = GroupsBox.IsChecked == true;
             settings.ShowInspector = ShowInspectorBox.IsChecked == true;
             settings.HighlightActiveTreePath = HighlightActiveTreePathBox.IsChecked == true;
@@ -793,6 +811,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             settings.AccentColorHex = $"#{parsedAccent.R:X2}{parsedAccent.G:X2}{parsedAccent.B:X2}";
             settings.ListDensity = SelectedTag(DensityBox, "Standard");
             settings.UiFontSize = Math.Round(Math.Clamp(FontSizeSlider.Value, 11.0, 15.0), 1);
+            settings.ContextMenus = contextMenuDraft.ToDictionary(pair => pair.Key, pair => pair.Value.ToList());
 
             // Animations
             settings.EnableAnimations = AnimationsMasterBox.IsChecked == true;

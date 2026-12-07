@@ -121,11 +121,18 @@ namespace CodeWalker.ModernImaging
         }
 
         public static void WriteBgraPng(string path, ReadOnlySpan<byte> pixels, int width, int height)
+            => WriteBgra(path, pixels, width, height, MagickFormat.Png);
+
+        public static void WriteBgraWebp(string path, ReadOnlySpan<byte> pixels, int width, int height, int quality)
+            => WriteBgra(path, pixels, width, height, MagickFormat.WebP, quality);
+
+        private static void WriteBgra(string path, ReadOnlySpan<byte> pixels, int width, int height, MagickFormat format, int? quality = null)
         {
             if (pixels.Length != ValidateSize(width, height) * 4)
                 throw new InvalidDataException("Неверная длина буфера изображения.");
             using var image = new MagickImage(pixels, new PixelReadSettings((uint)width, (uint)height, StorageType.Char, PixelMapping.BGRA));
-            image.Write(path, MagickFormat.Png);
+            if (quality.HasValue) image.Quality = (uint)Math.Clamp(quality.Value, 1, 100);
+            image.Write(path, format);
         }
 
         private static MagickFormat DetectFormat(Stream stream, string extension)

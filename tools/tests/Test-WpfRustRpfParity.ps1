@@ -1,8 +1,8 @@
 param(
     [string]$BuildDir = "",
-    [Parameter(Mandatory)][string]$OpenRpf,
-    [Parameter(Mandatory)][string]$DlcRpf,
-    [Parameter(Mandatory)][string]$GtaFolder
+    [string]$OpenRpf = "C:\Users\night\Desktop\nightzmodz.rpf",
+    [string]$DlcRpf = "C:\Users\night\Desktop\dlc.rpf",
+    [string]$GtaFolder = "D:\GTAV"
 )
 
 $ErrorActionPreference = "Stop"
@@ -252,7 +252,7 @@ public static class Program
         }
 
         var tryExtractBytesMethod = nativeBridge.GetMethod("TryExtractEntryBytes", AllStatic);
-        var loadYtdMethod = ytdDecoderType.GetMethod("LoadYtd", AllStatic);
+        var loadYtdMethod = ytdDecoderType.GetMethod("LoadYtd", AllStatic, new[] { typeof(string) });
 
         var idx = 0;
         foreach (var c in extractCases)
@@ -287,7 +287,7 @@ public static class Program
                 throw new InvalidOperationException($"Raw SHA256 mismatch for {c.Label} ({selector}): CLI={refRawHash} Rust={rustRawHash}");
 
             // Check in-memory TryExtractEntryBytes parity too
-            object[] memArgs = { c.Archive, selector, true, gtaFolder, false, null, null };
+            object[] memArgs = { c.Archive, selector, true, gtaFolder, false, null, null, CancellationToken.None };
             var memOk = (bool)tryExtractBytesMethod.Invoke(null, memArgs);
             if (!memOk) throw new InvalidOperationException($"TryExtractEntryBytes failed for {c.Label}: {memArgs[6]}");
             var memHash = Sha256Hex((byte[])memArgs[5]);

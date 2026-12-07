@@ -97,12 +97,13 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
 
         /// <summary>Show generated YTD previews in the file list.</summary>
         public bool ShowThumbnails { get; set; } = true;
+        public int YtdThumbnailSize { get; set; } = 18;
         /// <summary>Group file rows by the same category headings used by the WinForms explorer.</summary>
         public bool GroupFileCategories { get; set; } = true;
         /// <summary>Show the collapsible right-hand details inspector pane.</summary>
         public bool ShowInspector { get; set; } = false;
-        /// <summary>Highlight, expand, and scroll to the active folder path in the left tree.</summary>
-        public bool HighlightActiveTreePath { get; set; } = false;
+        /// <summary>Highlight the active folder after revealing it in the left tree.</summary>
+        public bool HighlightActiveTreePath { get; set; } = true;
         /// <summary>Show the Debug console menu item and enable verbose diagnostics logging.</summary>
         public bool EnableDebugConsole { get; set; } = false;
         /// <summary>Maximum temporary preview/cache size in megabytes.</summary>
@@ -111,6 +112,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         public int CacheMaxAgeDays { get; set; } = 14;
         /// <summary>Explorer keyboard shortcuts, keyed by the command id.</summary>
         public Dictionary<string, string> KeyBindings { get; set; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        public Dictionary<string, List<ExplorerMenuItemSetting>> ContextMenus { get; set; } = new();
         /// <summary>Last GTA mods folder used by the Copy to mods workflow.</summary>
         public string ModsPath { get; set; }
         public double WindowLeft { get; set; } = double.NaN;
@@ -263,6 +265,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             UiFontSize = fresh.UiFontSize;
             ListDensity = fresh.ListDensity;
             ShowThumbnails = fresh.ShowThumbnails;
+            YtdThumbnailSize = fresh.YtdThumbnailSize;
             GroupFileCategories = fresh.GroupFileCategories;
             ShowInspector = fresh.ShowInspector;
             HighlightActiveTreePath = fresh.HighlightActiveTreePath;
@@ -279,6 +282,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             AnimateMenusAndPopups = fresh.AnimateMenusAndPopups;
             AnimateMicroInteractions = fresh.AnimateMicroInteractions;
             VisibleColumns = new List<string>(fresh.VisibleColumns);
+            ContextMenus = fresh.ContextMenus;
 
             ModelShowGrid = fresh.ModelShowGrid;
             ModelViewerDefaultsVersion = 1;
@@ -379,6 +383,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         public string ListDensity { get; set; } = "Standard";
         public double UiFontSize { get; set; } = 12.5;
         public bool ShowThumbnails { get; set; } = true;
+        public int YtdThumbnailSize { get; set; } = 18;
         public bool GroupFileCategories { get; set; } = true;
         public bool ShowInspector { get; set; } = false;
         public bool ModelShowGrid { get; set; } = true;
