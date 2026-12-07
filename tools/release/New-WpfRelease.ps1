@@ -73,6 +73,12 @@ foreach ($file in Get-ChildItem -LiteralPath $build -Recurse -File) {
     [IO.File]::Copy($file.FullName, $target)
 }
 
+# The 1.0.3 installer bundled this DLL before the WPF interop code moved into Walker.
+$retiredWpfInterop = 'System\Vortice.Wpf.dll'
+if (!(Test-Path -LiteralPath (Join-Path $payload $retiredWpfInterop) -PathType Leaf)) {
+    $oldLayoutFiles.Add($retiredWpfInterop)
+}
+
 foreach ($name in @('System\RPF Walker.dll', 'System\rpfcli.exe', 'System\rpfcli.dll',
     'System\CodeWalker.ModelConverter.exe', 'System\CodeWalker.ModelConverter.dll', 'System\rpf_native.dll', 'System\coreclr.dll',
     'Keys\gtav_ng_encrypt_luts.dat', 'Assets\ThirdPartyNotices\Magick.NET.txt')) {
