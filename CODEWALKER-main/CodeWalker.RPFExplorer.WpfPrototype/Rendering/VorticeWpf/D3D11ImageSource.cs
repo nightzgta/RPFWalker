@@ -14,17 +14,25 @@ namespace CodeWalker.RpfExplorer.WpfPrototype.Rendering;
 public class D3D11ImageSource : D3DImage, IDisposable
 {
     private IDirect3DTexture9? _renderTarget;
+    private bool _disposed;
 
     public D3D11ImageSource(Window parentWindow)
     {
-        D3D9DeviceService.Start(parentWindow);
+        D3D9DeviceService.Start(parentWindow.Dispatcher);
     }
 
     public void Dispose()
     {
-        SetRenderTargetDX10(null);
-        D3D9DeviceService.End();
-        GC.SuppressFinalize(this);
+        if (_disposed) return;
+        _disposed = true;
+        try { SetRenderTargetDX10(null); }
+        finally
+        {
+            _renderTarget?.Dispose();
+            _renderTarget = null;
+            D3D9DeviceService.End();
+            GC.SuppressFinalize(this);
+        }
     }
 
     internal void InvalidateD3DImage()

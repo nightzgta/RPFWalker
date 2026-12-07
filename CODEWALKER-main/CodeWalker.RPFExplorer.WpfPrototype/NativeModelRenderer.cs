@@ -19,7 +19,7 @@ using CodeWalker.RpfExplorer.WpfPrototype.Rendering;
 
 namespace CodeWalker.RpfExplorer.WpfPrototype
 {
-    internal sealed class NativeModelRenderer : IDisposable
+    internal sealed partial class NativeModelRenderer : IDisposable
     {
         private const string ShaderSource = @"
 cbuffer Camera : register(b0) { row_major float4x4 transform; row_major float4x4 modelTransform; };
@@ -363,6 +363,7 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
         private ID3D11Texture2D msaaDepthTex;
         private ID3D11DepthStencilView msaaDsv;
         private int msaaSampleCount = 1;
+        internal bool UseMultisampling { get; set; } = true;
         private readonly bool renderOnDemand;
         private int frameRequested = 1;
         private ID3D11Texture2D lastFrameTarget;
@@ -943,6 +944,7 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
             if ((uint)meshIndex >= (uint)gpuMeshes.Count) return;
             var gm = gpuMeshes[meshIndex];
             if (gm.BaseVertices == null || positionsYUp == null || positionsYUp.Length != gm.BaseVertices.Length) return;
+            gm.UseGpuSkinning = false;
 
             lock (dynamicVertexLock)
             {
@@ -1130,7 +1132,7 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
             device = e.Device;
             deviceContext = e.Context;
             var ecoMode = string.Equals(ExplorerSettings.Current.RustPerformanceProfile, "Eco", StringComparison.OrdinalIgnoreCase);
-            msaaSampleCount = ecoMode ? 1 : DetectMaxMsaaSamples(device);
+            msaaSampleCount = ecoMode || !UseMultisampling ? 1 : DetectMaxMsaaSamples(device);
             CreateShaders();
             solidState = device.CreateRasterizerState(new RasterizerDescription(CullMode.None, FillMode.Solid)
             {
@@ -1263,6 +1265,7 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
             return new CompiledShaderBytecodes
             {
                 VsBytes = CompileBytecode(ShaderSource, "VSMain", "native-model.hlsl", "vs_5_0"),
+                SkinVsBytes = CompileBytecode(ShaderSource + SkinShaderSource, "VSSkin", "native-skin.hlsl", "vs_5_0"),
                 PsBytes = CompileBytecode(ShaderSource, "PSMain", "native-model.hlsl", "ps_5_0"),
                 LineVsBytes = CompileBytecode(LineShaderSource, "VSLine", "native-lines.hlsl", "vs_5_0"),
                 ColoredLineVsBytes = CompileBytecode(LineShaderSource, "VSColoredLine", "native-lines.hlsl", "vs_5_0"),
@@ -1299,6 +1302,7 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
                 new InputElementDescription("TEXCOORD", 0, Format.R32G32_Float, 24, 0)
             }, shaders.VsBytes);
             pixelShader = device.CreatePixelShader(shaders.PsBytes);
+            CreateSkinPipeline(shaders.SkinVsBytes);
 
             lineVertexShader = device.CreateVertexShader(shaders.LineVsBytes);
             lineInputLayout = device.CreateInputLayout(new[]
@@ -2163,6 +2167,7 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
             {
                 modFlightActive = false;
             }
+            if (IsCameraDampingActive()) RequestFrame();
         }
 
         internal bool CaptureOffscreenPng(string outputPath, int width, int height, string backdropMode, bool includeGrid = false)
@@ -2466,6 +2471,7 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
                     : 0.22f * Math.Clamp(ambientIntensity / 0.60f, 0.15f, 2.5f);
 
                 var lastModelTransform = Matrix4x4.Identity;
+                var skinPipelineBound = false;
                 var anyNonHitbox = sortedDrawOrder.Any(m => !m.IsHitboxMesh);
                 context.RSSetState(wireframe ? wireState : solidState);
                 for (var i = 0; i < sortedDrawOrder.Length; i++)
@@ -2546,7 +2552,7 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
                     };
                     context.UpdateSubresource(in lighting, lightingBuffer);
                     context.PSSetConstantBuffer(1, lightingBuffer);
-                    context.IASetVertexBuffer(0, mesh.VertexBuffer, (uint)Marshal.SizeOf<NativeVertex>());
+                    BindMeshVertices(context, mesh, ref skinPipelineBound);
                     context.IASetIndexBuffer(mesh.IndexBuffer, Format.R32_UInt, 0);
                     context.DrawIndexed(mesh.IndexCount, 0, 0);
                 }
@@ -2586,19 +2592,24 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
                 context.OMSetBlendState(batch.Additive ? additiveBlendState : alphaBlendState);
 
                 var billboards = batch.Billboards;
-                IList<ParticleBillboard> ordered = billboards as IList<ParticleBillboard> ?? billboards.ToList();
+                IReadOnlyList<ParticleBillboard> ordered = billboards;
                 if (!batch.Additive && ordered.Count > 1)
                 {
-                    ordered = ordered
-                        .OrderByDescending(b => Vector3.DistanceSquared(cameraPosition, b.Position))
-                        .ToList();
+                    sortedParticles.Clear();
+                    sortedParticles.AddRange(billboards);
+                    sortedParticles.Sort((left, right) => Vector3.DistanceSquared(cameraPosition, right.Position)
+                        .CompareTo(Vector3.DistanceSquared(cameraPosition, left.Position)));
+                    ordered = sortedParticles;
                 }
 
                 var vertCount = ordered.Count * 6;
                 EnsureParticleVertexBuffer(vertCount);
                 if (particleVertexBuffer == null) continue;
 
-                var floats = new float[vertCount * 9];
+                var floatCount = vertCount * 9;
+                if (particleUploadFloats.Length < floatCount)
+                    particleUploadFloats = new float[Math.Max(floatCount, particleUploadFloats.Length * 2)];
+                var floats = particleUploadFloats;
                 var f = 0;
                 void Emit(Vector3 p, float u, float tv, Vector4 col)
                 {
@@ -2639,7 +2650,7 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
                 var mapped = context.Map(particleVertexBuffer, 0, MapMode.WriteDiscard, Vortice.Direct3D11.MapFlags.None);
                 try
                 {
-                    Marshal.Copy(floats, 0, mapped.DataPointer, floats.Length);
+                    Marshal.Copy(floats, 0, mapped.DataPointer, floatCount);
                 }
                 finally
                 {
@@ -2883,6 +2894,7 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
             DisposeMsaaTargets();
             DisposeMeshes();
             diffuseView?.Dispose(); diffuseTexture?.Dispose(); sampler?.Dispose(); cameraBuffer?.Dispose(); lightingBuffer?.Dispose(); gridCameraBuffer?.Dispose();
+            DisposeSkinPipeline();
             alphaBlendState?.Dispose(); additiveBlendState?.Dispose(); depthReadState?.Dispose(); depthDisabledState?.Dispose();
             gridBuffer?.Dispose(); contactShadowBuffer?.Dispose(); boundsBuffer?.Dispose(); skeletonBuffer?.Dispose(); particleVertexBuffer?.Dispose();
             fallbackParticleTexture?.Dispose();
@@ -3030,6 +3042,7 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
         private sealed class CompiledShaderBytecodes
         {
             public byte[] VsBytes;
+            public byte[] SkinVsBytes;
             public byte[] PsBytes;
             public byte[] LineVsBytes;
             public byte[] ColoredLineVsBytes;
@@ -3115,6 +3128,9 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
             public readonly Vector4 Color;
             public SkeletonVertex(Vector3 position, Vector3 normal, Vector4 color) { Position = position; Normal = normal; Color = color; }
         }
+
+        private readonly List<ParticleBillboard> sortedParticles = new();
+        private float[] particleUploadFloats = Array.Empty<float>();
 
         [StructLayout(LayoutKind.Sequential)]
         private readonly struct ParticleVertex
@@ -3204,7 +3220,11 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
             public bool IsTransparent => IsTransparentBucket(ShaderBucket, RenderBucket, ShaderFileHash);
             public bool IsCutout => (ShaderBucket ?? string.Empty).StartsWith("Cutout", StringComparison.OrdinalIgnoreCase);
             public bool IsDecal => string.Equals(ShaderBucket, "Decal", StringComparison.OrdinalIgnoreCase);
-            public void Dispose() { IndexBuffer?.Dispose(); VertexBuffer?.Dispose(); }
+            public ID3D11Buffer SkinVertexBuffer;
+            public NativeMesh SkinSource;
+            public int SkinBoneCount;
+            public bool UseGpuSkinning;
+            public void Dispose() { IndexBuffer?.Dispose(); VertexBuffer?.Dispose(); SkinVertexBuffer?.Dispose(); }
         }
     }
 }

@@ -190,7 +190,8 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 TexFrameMin = pr != null ? (int)pr.TexFrameIDMin : 0,
                 TexFrameMax = pr != null ? (int)pr.TexFrameIDMax : 0,
                 TextureName = textureName,
-                DirectTexture = directTexture
+                DirectTexture = directTexture,
+                Models = pr?.Drawables?.data_items?.Where(model => model != null).ToArray() ?? Array.Empty<ParticleDrawable>()
             };
 
             if (pr?.AllBehaviours?.data_items != null)
@@ -275,6 +276,53 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             return Color.FromRgb(210, 72, 72);
         }
 
+        private PtfxEffectDescriptor seededEffect;
+        private ParticleSeed[][] particleSeeds;
+
+        private readonly record struct ParticleSeed(float SpawnTime, float Life, float PhaseOffset, float ColorMix,
+            float RotationMix, float SizeMix, Vector3 Position, Vector3 Velocity);
+
+        private ParticleSeed[][] PrepareParticleSeeds(PtfxEffectDescriptor effect)
+        {
+            if (ReferenceEquals(seededEffect, effect)) return particleSeeds;
+            var duration = Math.Max(.4f, effect.Duration);
+            var cycle = effect.PreviewDuration;
+            var effectHash = effect.Name.GetHashCode(StringComparison.OrdinalIgnoreCase);
+            var seeds = new ParticleSeed[effect.Emitters.Count][];
+            for (var index = 0; index < seeds.Length; index++)
+            {
+                var emitter = effect.Emitters[index];
+                var start = emitter.StartRatio * duration;
+                var end = Math.Max(start + .08f, emitter.EndRatio * duration);
+                var emitWindow = Math.Max(.12f, end - start);
+                var count = emitter.IsOneShot
+                    ? Math.Clamp((int)MathF.Ceiling(emitter.SpawnRate * 2.2f), 8, 90)
+                    : Math.Clamp((int)MathF.Ceiling(emitter.SpawnRate * emitWindow), 10, 140);
+                var target = new Vector3(Math.Max(.25f, Math.Abs(emitter.TargetSize.X)),
+                    Math.Max(.25f, Math.Abs(emitter.TargetSize.Y)), Math.Max(.25f, Math.Abs(emitter.TargetSize.Z))) * .42f;
+                var emitterSeeds = new ParticleSeed[count];
+                var seedBase = unchecked(index * 7919 + effectHash);
+                for (var particle = 0; particle < count; particle++)
+                {
+                    var h0 = Hash01(seedBase + particle * 31 + 1);
+                    var h1 = Hash01(seedBase + particle * 31 + 2);
+                    var h2 = Hash01(seedBase + particle * 31 + 3);
+                    var h3 = Hash01(seedBase + particle * 31 + 4);
+                    var h4 = Hash01(seedBase + particle * 31 + 5);
+                    var life = Math.Clamp(emitter.LifeMin + (emitter.LifeMax - emitter.LifeMin) * h0, .18f, 6);
+                    var spawn = emitter.IsOneShot ? start + h1 * h1 * .45f * emitWindow : (particle / (float)count + h1 * .15f) * cycle;
+                    var position = emitter.CreationPos + RandomUnitVector(h2, h3) * emitter.CreationSize * MathF.Cbrt(h4);
+                    var direction = RandomUnitVector(Hash01(seedBase + particle * 53 + 7), Hash01(seedBase + particle * 53 + 9));
+                    var speed = emitter.SpeedMin + (emitter.SpeedMax - emitter.SpeedMin) * h2;
+                    var velocity = direction * target * Math.Clamp(speed * .45f, .25f, 2.4f);
+                    emitterSeeds[particle] = new ParticleSeed(spawn, life, h0, h1, h2, h3, position, velocity);
+                }
+                seeds[index] = emitterSeeds;
+            }
+            seededEffect = effect;
+            return particleSeeds = seeds;
+        }
+
         public bool BuildFrame(
             string effectName,
             double timeSec,
@@ -291,7 +339,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             if (string.IsNullOrWhiteSpace(effectName) || !effectsByName.TryGetValue(effectName, out var desc)) return false;
             if (!showParticles || desc.Emitters.Count == 0) return true;
 
-            var dur = Math.Max(0.4f, desc.Duration);
+            var seeds = PrepareParticleSeeds(desc);
             var cycle = desc.PreviewDuration;
             var localTime = (float)(timeSec % cycle);
             if (localTime < 0) localTime += cycle;
@@ -318,100 +366,54 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 }
                 var list = (List<NativeModelRenderer.ParticleBillboard>)batch.Billboards;
 
-                var tStart = em.StartRatio * dur;
-                var tEnd = Math.Max(tStart + 0.08f, em.EndRatio * dur);
-                var emitWindow = Math.Max(0.12f, tEnd - tStart);
-                var totalToSpawn = em.IsOneShot
-                    ? Math.Clamp((int)MathF.Ceiling(em.SpawnRate * 2.2f), 8, 90)
-                    : Math.Clamp((int)MathF.Ceiling(em.SpawnRate * emitWindow), 10, 140);
-
                 var (cols, rows) = ComputeSpriteGrid(sprite, Math.Max(em.AnimLastFrameId, em.TexFrameMax));
                 var minFrame = Math.Clamp(em.TexFrameMin, 0, cols * rows - 1);
                 var maxFrame = Math.Clamp(Math.Max(minFrame, Math.Max(em.TexFrameMax, em.AnimLastFrameId)), minFrame, cols * rows - 1);
 
-                // Elevate the GTA emitter origin slightly above Y=0 so downward gravity arcs meet the Blender grid naturally.
-                const float originLiftY = 0.85f;
-                var seedBase = unchecked(eIdx * 7919 + effectName.GetHashCode(StringComparison.OrdinalIgnoreCase));
+                var accelGta = em.Acceleration * .18f;
+                if (em.HasGravity && accelGta.Z > -2f) accelGta.Z -= 6.5f;
+                accelGta.Z = Math.Clamp(accelGta.Z, -16f, 12f);
+                var damp = Math.Max(.25f, em.Dampening);
+                var sizeMul = em.SizeScalar > 25f ? .105f : Math.Clamp(em.SizeScalar * .095f, .08f, .30f);
+                var aspect = sprite != null && sprite.Height > 0
+                    ? Math.Clamp((sprite.Width / (float)cols) / Math.Max(1f, sprite.Height / (float)rows), .35f, 2.5f) : 1f;
+                var invC = 1f / cols;
+                var invR = 1f / rows;
 
-                for (var p = 0; p < totalToSpawn; p++)
+                foreach (var seed in seeds[eIdx])
                 {
-                    var h0 = Hash01(seedBase + p * 31 + 1);
-                    var h1 = Hash01(seedBase + p * 31 + 2);
-                    var h2 = Hash01(seedBase + p * 31 + 3);
-                    var h3 = Hash01(seedBase + p * 31 + 4);
-                    var h4 = Hash01(seedBase + p * 31 + 5);
-
-                    var life = em.LifeMin + (em.LifeMax - em.LifeMin) * h0;
-                    life = Math.Clamp(life, 0.18f, 6.0f);
-
-                    float age;
-                    if (em.IsOneShot)
+                    var age = localTime - seed.SpawnTime;
+                    if (!em.IsOneShot)
                     {
-                        // One-shot burst biased heavily toward tStart while spreading slightly along the emitter window.
-                        var spawnFrac = h1 * h1 * 0.45f;
-                        var spawnT = tStart + spawnFrac * emitWindow;
-                        age = localTime - spawnT;
-                        if (age < 0f || age > life) continue;
-                    }
-                    else
-                    {
-                        var phase = (p / (float)totalToSpawn + h1 * 0.15f) * cycle;
-                        age = (localTime - phase) % cycle;
+                        age %= cycle;
                         if (age < 0f) age += cycle;
-                        if (age > life) continue;
                     }
+                    if (age < 0f || age > seed.Life) continue;
 
-                    var u = Math.Clamp(age / life, 0f, 1f);
-
-                    // Spawn position inside CreationDomain (GTA Z-up).
-                    var dir = RandomUnitVector(h2, h3);
-                    var rMag = MathF.Cbrt(h4);
-                    var spawnGta = em.CreationPos + new Vector3(
-                        dir.X * em.CreationSize.X * rMag,
-                        dir.Y * em.CreationSize.Y * rMag,
-                        dir.Z * em.CreationSize.Z * rMag);
-
-                    // Initial velocity derived from TargetDomain & m_speedScalarKFP.
-                    var spd = em.SpeedMin + (em.SpeedMax - em.SpeedMin) * h2;
-                    var vDir = RandomUnitVector(Hash01(seedBase + p * 53 + 7), Hash01(seedBase + p * 53 + 9));
-                    var velGta = new Vector3(
-                        vDir.X * Math.Max(0.25f, Math.Abs(em.TargetSize.X)) * 0.42f,
-                        vDir.Y * Math.Max(0.25f, Math.Abs(em.TargetSize.Y)) * 0.42f,
-                        vDir.Z * Math.Max(0.25f, Math.Abs(em.TargetSize.Z)) * 0.42f) * Math.Clamp(spd * 0.45f, 0.25f, 2.4f);
-
-                    // Scale GTA acceleration down into meter-scale preview space + optional gravity.
-                    var accelGta = em.Acceleration * 0.18f;
-                    if (em.HasGravity && accelGta.Z > -2f) accelGta.Z -= 6.5f;
-                    accelGta.Z = Math.Clamp(accelGta.Z, -16f, 12f);
-
-                    var damp = Math.Max(0.25f, em.Dampening);
+                    var u = Math.Clamp(age / seed.Life, 0f, 1f);
                     var effT = (1f - MathF.Exp(-damp * age)) / damp;
-                    var gtaPos = spawnGta + velGta * effT + accelGta * (0.5f * age * age);
-
-                    var worldPos = new Vector3(gtaPos.X, Math.Max(0.025f, gtaPos.Z + originLiftY), -gtaPos.Y);
+                    var gtaPos = seed.Position + seed.Velocity * effT + accelGta * (.5f * age * age);
+                    const float originLiftY = .85f;
+                    var worldPos = new Vector3(gtaPos.X, Math.Max(.025f, gtaPos.Z + originLiftY), -gtaPos.Y);
 
                     // Size over particle life.
                     var sMin = SampleKeyVector(em.SizeKeysMin, u, new Vector4(0.8f, 0.8f, 0.8f, 1f));
                     var sMax = em.SizeKeysMax.Count > 0 ? SampleKeyVector(em.SizeKeysMax, u, sMin) : sMin;
-                    var rawW = Math.Max(0.02f, sMin.X + (sMax.X - sMin.X) * h3);
-                    var rawH = Math.Max(0.02f, (sMin.Y > 0.001f ? sMin.Y : sMin.X) + ((sMax.Y > 0.001f ? sMax.Y : sMax.X) - (sMin.Y > 0.001f ? sMin.Y : sMin.X)) * h3);
-                    var sizeMul = em.SizeScalar > 25f ? 0.105f : Math.Clamp(em.SizeScalar * 0.095f, 0.08f, 0.30f);
-                    var aspect = sprite != null && sprite.Height > 0
-                        ? Math.Clamp((sprite.Width / (float)cols) / Math.Max(1f, sprite.Height / (float)rows), 0.35f, 2.5f)
-                        : 1f;
+                    var rawW = Math.Max(0.02f, sMin.X + (sMax.X - sMin.X) * seed.SizeMix);
+                    var rawH = Math.Max(0.02f, (sMin.Y > 0.001f ? sMin.Y : sMin.X) + ((sMax.Y > 0.001f ? sMax.Y : sMax.X) - (sMin.Y > 0.001f ? sMin.Y : sMin.X)) * seed.SizeMix);
                     var wMeters = Math.Clamp(rawW * sizeMul, 0.06f, 1.65f);
                     var hMeters = Math.Clamp(rawH * sizeMul / MathF.Max(0.5f, aspect), 0.06f, 1.65f);
 
                     // Smooth fade-in and fade-out plus real RGBA curve + linear color lift so crimson reads accurately.
                     var cMin = SampleKeyVector(em.ColorKeysMin, u, Vector4.One);
                     var cMax = em.ColorKeysMax.Count > 0 ? SampleKeyVector(em.ColorKeysMax, u, cMin) : cMin;
-                    var rgba = Vector4.Lerp(cMin, cMax, h1);
+                    var rgba = Vector4.Lerp(cMin, cMax, seed.ColorMix);
                     if (em.CanTint) rgba *= em.EventTint;
                     var alphaEnv = MathF.Sin(Math.Clamp(u, 0f, 1f) * MathF.PI);
                     rgba.W = Math.Clamp(rgba.W * (0.45f + 0.55f * alphaEnv), 0f, 1f);
                     if (rgba.W < 0.015f) continue;
 
-                    var rotRad = (em.InitialRotationDeg * (0.5f + h2) + em.RotationRateDeg * age) * (MathF.PI / 180f);
+                    var rotRad = (em.InitialRotationDeg * (0.5f + seed.RotationMix) + em.RotationRateDeg * age) * (MathF.PI / 180f);
 
                     int frameIdx;
                     if (maxFrame <= minFrame)
@@ -425,14 +427,12 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                     else
                     {
                         var span = maxFrame - minFrame + 1;
-                        var step = (int)MathF.Floor((age * em.AnimRate + h0 * span) % span);
+                        var step = (int)MathF.Floor((age * em.AnimRate + seed.PhaseOffset * span) % span);
                         frameIdx = minFrame + step;
                     }
                     frameIdx = Math.Clamp(frameIdx, 0, cols * rows - 1);
                     var col = frameIdx % cols;
                     var row = frameIdx / cols;
-                    var invC = 1f / cols;
-                    var invR = 1f / rows;
                     var uvRect = new Vector4(col * invC, row * invR, (col + 1) * invC, (row + 1) * invR);
 
                     list.Add(new NativeModelRenderer.ParticleBillboard(worldPos, wMeters, hMeters, rotRad, rgba, uvRect));
@@ -691,6 +691,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             public int TexFrameMax { get; set; }
             public string TextureName { get; set; }
             public Texture DirectTexture { get; set; }
+            public IReadOnlyList<ParticleDrawable> Models { get; init; }
             public List<KeyPoint> ColorKeysMin { get; set; } = new List<KeyPoint>();
             public List<KeyPoint> ColorKeysMax { get; set; } = new List<KeyPoint>();
             public bool CanTint { get; set; } = true;

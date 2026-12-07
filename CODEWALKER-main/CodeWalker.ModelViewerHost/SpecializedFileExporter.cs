@@ -11,11 +11,24 @@ namespace CodeWalker.ModelViewerHost
     {
         public static void ExportXml(string inputPath, string outputPath)
         {
+            var xml = ConvertXml(inputPath, Path.GetDirectoryName(outputPath), out _);
+            File.WriteAllText(outputPath, xml, Encoding.UTF8);
+        }
+
+        public static void ExportXmlToDirectory(string inputPath, string outputDirectory)
+        {
+            Directory.CreateDirectory(outputDirectory);
+            var xml = ConvertXml(inputPath, outputDirectory, out var fileName);
+            File.WriteAllText(Path.Combine(outputDirectory, Path.GetFileName(fileName)), xml, Encoding.UTF8);
+        }
+
+        private static string ConvertXml(string inputPath, string outputDirectory, out string fileName)
+        {
             var data = File.ReadAllBytes(inputPath);
             var entry = CreateEntry(inputPath, ref data);
-            var xml = MetaXml.GetXml(entry, data, out var ignoredName, Path.GetDirectoryName(outputPath));
+            var xml = MetaXml.GetXml(entry, data, out fileName, outputDirectory);
             if (string.IsNullOrWhiteSpace(xml)) throw new InvalidDataException("Формат не поддерживает XML-представление");
-            File.WriteAllText(outputPath, xml, Encoding.UTF8);
+            return xml;
         }
 
         public static int ExportAwc(string inputPath, string outputDirectory)

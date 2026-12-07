@@ -252,7 +252,7 @@ public static class Program
         }
 
         var tryExtractBytesMethod = nativeBridge.GetMethod("TryExtractEntryBytes", AllStatic);
-        var loadYtdMethod = ytdDecoderType.GetMethod("LoadYtd", AllStatic);
+        var loadYtdMethod = ytdDecoderType.GetMethod("LoadYtd", AllStatic, new[] { typeof(string) });
 
         var idx = 0;
         foreach (var c in extractCases)

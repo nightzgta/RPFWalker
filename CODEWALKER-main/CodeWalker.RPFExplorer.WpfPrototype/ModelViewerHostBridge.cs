@@ -8,11 +8,18 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
 {
     internal static class ModelViewerHostBridge
     {
-        public static async Task ExportTextureThumbnailAsync(string ytdPath, string outputPath, CancellationToken cancellationToken)
+        public static Task ExportTextureThumbnailAsync(string ytdPath, string outputPath, CancellationToken cancellationToken) =>
+            RunConverterAsync("--export-thumbnail", ytdPath, outputPath, cancellationToken, verifyOutputFile: true);
+
+        public static Task ExportFileXmlAsync(string sourcePath, string outputDirectory, CancellationToken cancellationToken) =>
+            RunConverterAsync("--export-file-xml-directory", sourcePath, outputDirectory, cancellationToken);
+
+        private static async Task RunConverterAsync(string command, string sourcePath, string outputPath,
+            CancellationToken cancellationToken, bool verifyOutputFile = false)
         {
             var hostPath = ConverterExecutable.Modern;
             if (!File.Exists(hostPath))
-                throw new FileNotFoundException("Не найден конвертер Texture Viewer.", hostPath);
+                throw new FileNotFoundException("Не найден CodeWalker.ModelConverter.", hostPath);
 
             var startInfo = new ProcessStartInfo
             {
@@ -23,8 +30,8 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 RedirectStandardError = true,
                 RedirectStandardOutput = true
             };
-            startInfo.ArgumentList.Add("--export-thumbnail");
-            startInfo.ArgumentList.Add(ytdPath);
+            startInfo.ArgumentList.Add(command);
+            startInfo.ArgumentList.Add(sourcePath);
             startInfo.ArgumentList.Add(outputPath);
 
             using var process = new Process { StartInfo = startInfo };
@@ -36,11 +43,11 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 await process.WaitForExitAsync(cancellationToken);
                 var stdout = await stdoutTask;
                 var stderr = await stderrTask;
-                if (process.ExitCode != 0 || !File.Exists(outputPath))
+                if (process.ExitCode != 0 || (verifyOutputFile && !File.Exists(outputPath)))
                 {
                     var detail = string.IsNullOrWhiteSpace(stderr) ? stdout : stderr;
                     throw new InvalidDataException(string.IsNullOrWhiteSpace(detail)
-                        ? "Не удалось создать миниатюру YTD (код " + process.ExitCode + ")."
+                        ? "Ошибка конвертера (код " + process.ExitCode + ")."
                         : detail.Trim());
                 }
             }

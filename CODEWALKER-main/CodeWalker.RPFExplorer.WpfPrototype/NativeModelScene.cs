@@ -11,6 +11,8 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
 {
     internal sealed class NativeModelScene
     {
+        public string AppliedYtdName { get; set; }
+        public string AppliedYtdTextureName { get; set; }
         public List<NativeMesh> Meshes { get; } = new List<NativeMesh>();
         public List<NativeBone> Bones { get; } = new List<NativeBone>();
         public Dictionary<string, NativeTexturePixels> EmbeddedTextures { get; } = new Dictionary<string, NativeTexturePixels>(StringComparer.OrdinalIgnoreCase);

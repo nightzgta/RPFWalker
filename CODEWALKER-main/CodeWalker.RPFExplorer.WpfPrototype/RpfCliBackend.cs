@@ -126,6 +126,10 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             {
                 var (ok, nativeNode, nativeError) = await Task.Run(() =>
                 {
+                    if (string.IsNullOrEmpty(folderPath))
+                    {
+                        RpfNativeBridge.RecoverPendingArchiveFix(archivePath, context?.GtaPath, context?.IsGen9 == true, cancellationToken);
+                    }
                     var res = RpfNativeBridge.TryBrowseArchive(
                         archivePath,
                         folderPath,
@@ -651,15 +655,57 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             return await RunArchiveMutationAsync(archivePath, arguments, cancellationToken, progress);
         }
 
+        public async Task<string> TryMoveManyInProcessAsync(string sourceArchive, string destinationArchive, string destinationFolder,
+            IReadOnlyList<string> entryPaths, string conflict, IProgress<string> progress, CancellationToken token)
+        {
+            if (!RpfNativeBridge.IsAvailable || entryPaths.Count == 0) return null;
+            var mode = (conflict ?? "replace").ToLowerInvariant() switch
+            {
+                "replace" => (byte)0, "skip" => (byte)1, "error" => (byte)2,
+                _ => throw new ArgumentException("Unknown move conflict policy.", nameof(conflict))
+            };
+            progress?.Report("Перемещение через Rust-движок...");
+            var folder = NormalizeArchiveSubPath(destinationArchive, destinationFolder);
+            var entries = entryPaths.Select(path => NormalizeArchiveSubPath(sourceArchive, path)).ToArray();
+            var result = await Task.Run(() =>
+            {
+                using var mutex = new Mutex(false, "Local\\RpfExplorerWrite_Global");
+                int signaled;
+                try { signaled = WaitHandle.WaitAny(new WaitHandle[] { mutex, token.WaitHandle }, TimeSpan.FromSeconds(2)); }
+                catch (AbandonedMutexException) { signaled = 0; }
+                if (signaled == 1) token.ThrowIfCancellationRequested();
+                if (signaled != 0) throw new IOException("Другой процесс уже изменяет архив RPF.");
+                try
+                {
+                    var ok = RpfNativeBridge.TryRpfMoveMany(sourceArchive, destinationArchive, folder, entries, mode, token,
+                        out var status, out var moved, out var skipped, out var error);
+                    return (ok, status, moved, skipped, error);
+                }
+                finally { mutex.ReleaseMutex(); }
+            }, token).ConfigureAwait(false);
+            if (!result.ok)
+            {
+                if (result.status == RpfNativeBridge.NativeStatusFallbackRequired) return null;
+                throw new IOException(result.error ?? "Не удалось переместить записи RPF.");
+            }
+            if (result.moved > 0)
+            {
+                await InvalidateBrowseCacheAsync(sourceArchive, CancellationToken.None);
+                if (!string.Equals(sourceArchive, destinationArchive, StringComparison.OrdinalIgnoreCase))
+                    await InvalidateBrowseCacheAsync(destinationArchive, CancellationToken.None);
+            }
+            return JsonSerializer.Serialize(new { ok = true, moved = result.moved, skipped = result.skipped, engine = "rust" });
+        }
+
         public async Task<string> MoveManyAsync(string sourceArchive, string destinationArchive, string destinationFolder,
             IReadOnlyList<string> entryPaths, IReadOnlyList<string> stagedSources, string conflict, IProgress<string> progress, CancellationToken cancellationToken)
         {
             if (entryPaths.Count != stagedSources.Count) throw new ArgumentException("Move entry/source counts do not match.");
-            destinationFolder = NormalizeArchiveSubPath(destinationArchive, destinationFolder);
+            destinationFolder = CliMoveSelector(destinationArchive, destinationFolder);
             var arguments = new List<string> { "move-many", sourceArchive, destinationArchive, destinationFolder, "--conflict", conflict ?? "replace", "--json" };
             for (var index = 0; index < entryPaths.Count; index++)
             {
-                arguments.Add("--move-entry"); arguments.Add(NormalizeArchiveSubPath(sourceArchive, entryPaths[index]));
+                arguments.Add("--move-entry"); arguments.Add(CliMoveSelector(sourceArchive, entryPaths[index]));
                 arguments.Add("--move-source"); arguments.Add(stagedSources[index]);
             }
             try
@@ -673,6 +719,17 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 {
                     await InvalidateBrowseCacheAsync(destinationArchive, CancellationToken.None);
                 }
+            }
+
+            static string CliMoveSelector(string archivePath, string path)
+            {
+                var name = Path.GetFileName(archivePath);
+                var selector = NormalizeArchiveSubPath(archivePath, path);
+                if (selector.Length == 0) return name;
+                if (selector.Equals(name, StringComparison.OrdinalIgnoreCase) ||
+                    selector.StartsWith(name + "\\", StringComparison.OrdinalIgnoreCase))
+                    return selector;
+                return name + "\\" + selector;
             }
         }
 
@@ -742,13 +799,14 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 progress?.Report("Дефрагментация через Rust-движок...");
                 int status = RpfNativeBridge.NativeStatusFallbackRequired;
                 long origLen = 0, newLen = 0, filesWritten = 0;
+                string[] preservedNested = null;
                 string error = null;
                 var ok = await Task.Run(() => RpfNativeBridge.TryRpfDefragment(
-                    archivePath, cancellationToken, out status, out origLen, out newLen, out filesWritten, out error), cancellationToken);
+                    archivePath, cancellationToken, out status, out origLen, out newLen, out filesWritten, out preservedNested, out error), cancellationToken);
                 if (ok)
                 {
                     await InvalidateBrowseCacheAsync(archivePath, CancellationToken.None);
-                    return JsonSerializer.Serialize(new { originalSize = origLen, newSize = newLen, files = filesWritten, engine = "rust" });
+                    return JsonSerializer.Serialize(new { originalSize = origLen, newSize = newLen, files = filesWritten, preservedNested, engine = "rust" });
                 }
                 if (status != RpfNativeBridge.NativeStatusFallbackRequired)
                 {
@@ -766,32 +824,32 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             return changed;
         }
 
-        public async Task<string> FullFixAsync(string archivePath, CancellationToken cancellationToken)
+        internal readonly record struct ArchiveFixResult(int? Scanned, int? Fixed, int? AlreadyEncrypted)
+        {
+            internal bool Changed => Fixed != 0;
+        }
+
+        public async Task<ArchiveFixResult> FullFixAsync(string archivePath, CancellationToken cancellationToken)
         {
             if (RpfNativeBridge.IsAvailable)
             {
                 var data = await Task.Run(() =>
                 {
-                    var ok = RpfNativeBridge.TryNativeArchiveFullFix(archivePath, out var scanned, out var fixedCount, out var alreadyEncrypted, out var error);
+                    var ok = RpfNativeBridge.TryNativeArchiveFullFix(archivePath, cancellationToken, out var scanned, out var fixedCount, out var alreadyEncrypted, out var error);
                     return (ok, scanned, fixedCount, alreadyEncrypted, error);
                 }, cancellationToken).ConfigureAwait(false);
                 if (data.ok)
                 {
-                    await InvalidateBrowseCacheAsync(archivePath, CancellationToken.None).ConfigureAwait(false);
-                    return JsonSerializer.Serialize(new
-                    {
-                        scanned = data.scanned,
-                        @fixed = data.fixedCount,
-                        alreadyEncrypted = data.alreadyEncrypted,
-                        engine = "rust"
-                    });
+                    if (data.fixedCount > 0) await InvalidateBrowseCacheAsync(archivePath, CancellationToken.None).ConfigureAwait(false);
+                    return new ArchiveFixResult(data.scanned, data.fixedCount, data.alreadyEncrypted);
                 }
                 if (!string.IsNullOrWhiteSpace(data.error))
                 {
                     throw new InvalidOperationException(data.error);
                 }
             }
-            return await RunArchiveMutationAsync(archivePath, new[] { "fullfix", archivePath, "--json" }, cancellationToken);
+            await RunArchiveMutationAsync(archivePath, new[] { "fullfix", archivePath, "--json" }, cancellationToken);
+            return default;
         }
 
         private async Task<string> RunArchiveMutationAsync(string archivePath, IReadOnlyList<string> arguments, CancellationToken cancellationToken, IProgress<string> progress = null)

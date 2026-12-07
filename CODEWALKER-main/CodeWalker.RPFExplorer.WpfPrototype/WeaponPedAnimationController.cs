@@ -199,8 +199,8 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                     dynamicPedMeshes.Add((
                         i,
                         m,
-                        new NumericsVector3[m.GtaPositions.Length],
-                        new NumericsVector3[m.GtaNormals?.Length ?? m.GtaPositions.Length]));
+                        null,
+                        null));
                 }
                 else if (!isWeaponMode && !m.IsPedMesh && !string.IsNullOrWhiteSpace(m.PedPropBoneName) &&
                          boneByName.TryGetValue(m.PedPropBoneName, out var anchorInfo))
@@ -442,15 +442,23 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 renderer.SetDynamicBones(overlayBones);
             }
 
-            // 1. Skin all dynamic Freemode PED meshes
+            // Upload the pose once for all PED meshes. Keep CPU skinning for unsupported palettes.
+            var gpuSkinning = dynamicPedMeshes.Count != 0 && renderer.SetPedSkinPalette(skinMatricesGta, pedPlacementOffset);
             for (var mi = 0; mi < dynamicPedMeshes.Count; mi++)
             {
                 var (meshIndex, mesh, outPos, outNorm) = dynamicPedMeshes[mi];
+                if (gpuSkinning && renderer.SetGpuSkinnedMesh(meshIndex, mesh, skinMatricesGta.Length)) continue;
                 var srcPos = mesh.GtaPositions;
                 var srcNorm = mesh.GtaNormals;
                 var indices = mesh.SkinBoneIndices;
                 var weights = mesh.SkinBoneWeights;
                 var vCount = srcPos.Length;
+                if (outPos == null)
+                {
+                    outPos = new NumericsVector3[vCount];
+                    outNorm = new NumericsVector3[vCount];
+                    dynamicPedMeshes[mi] = (meshIndex, mesh, outPos, outNorm);
+                }
 
                 for (var v = 0; v < vCount; v++)
                 {

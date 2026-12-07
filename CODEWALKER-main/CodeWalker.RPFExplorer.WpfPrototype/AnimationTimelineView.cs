@@ -8,10 +8,16 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
 {
     internal sealed class AnimationTimelineView : FrameworkElement
     {
-        internal readonly record struct Track(string Name, double Duration);
-        private const double HeaderWidth = 136;
-        private const double RulerHeight = 24;
-        private const double RowHeight = 24;
+        internal readonly record struct Track(string Name, double Duration, double Start = 0)
+        {
+            public bool Enabled { get; init; } = true;
+            public bool Guide { get; init; }
+        }
+
+        internal const double RulerHeight = 20;
+        internal const double RowHeight = 20;
+        public double HeaderWidth { get; set; } = 136;
+        public bool PinTrackHeaders { get; set; }
         private readonly Typeface font = new Typeface("Consolas");
         private double visibleLeft;
         private double visibleWidth;
@@ -20,12 +26,22 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         public double Duration { get; set; }
         public IReadOnlyList<Track> Tracks { get; set; } = Array.Empty<Track>();
         public double PixelAt(double time) => HeaderWidth + time * PixelsPerSecond;
-        public double TimeAt(double x) => Math.Clamp((x - HeaderWidth) / PixelsPerSecond, 0, Duration);
+        public bool AllowSeekPastDuration { get; set; }
+        public double SeekEnd => AllowSeekPastDuration ? Math.Max(Duration, (Width - HeaderWidth) / PixelsPerSecond) : Duration;
+        public double TimeAt(double x) => Math.Clamp((x - HeaderWidth) / PixelsPerSecond, 0, SeekEnd);
 
-        public void UpdateExtent(double viewportWidth, double viewportHeight)
+        public double TrackHeaderLeft => PinTrackHeaders ? visibleLeft : 0;
+        public int TrackAt(double y) => y < RulerHeight ? -1 : (int)((y - RulerHeight) / RowHeight);
+
+        internal static string FormatTime(double seconds) => TimeSpan.FromSeconds(seconds).ToString(@"mm\:ss\.fff");
+        internal static double HeightLimit(double windowHeight) => Math.Clamp(windowHeight * .24, 64, 180);
+
+        public void UpdateExtent(double viewportWidth)
         {
-            Width = Math.Max(Math.Max(1, viewportWidth), PixelAt(Duration) + 72);
-            Height = Math.Max(Math.Max(1, viewportHeight), RulerHeight + RowHeight * Math.Max(1, Tracks.Count));
+            var timelineEnd = AllowSeekPastDuration ? Math.Max(6, Duration * 3) : Duration;
+            var viewportExtent = AllowSeekPastDuration ? viewportWidth * 2.5 : viewportWidth;
+            Width = Math.Max(Math.Max(1, viewportExtent), PixelAt(timelineEnd) + 72);
+            Height = RulerHeight + RowHeight * Tracks.Count;
             InvalidateVisual();
         }
 
@@ -49,35 +65,67 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             bar.Opacity = .28;
             var grid = new Pen(border.Brush, .6);
 
+            var headerLeft = TrackHeaderLeft;
+            var graphLeft = headerLeft + HeaderWidth;
+            var graphWidth = Math.Max(0, RenderSize.Width - graphLeft);
             dc.DrawRectangle(canvas, null, new Rect(RenderSize));
             dc.DrawRectangle(panel, null, new Rect(0, 0, RenderSize.Width, RulerHeight));
-            dc.DrawRectangle(panel, null, new Rect(0, RulerHeight, HeaderWidth, RenderSize.Height - RulerHeight));
-            dc.DrawLine(border, new Point(HeaderWidth, 0), new Point(HeaderWidth, RenderSize.Height));
-            DrawText("СЛОЙ", muted, 10, 9, 6, HeaderWidth - 16);
+
+            dc.PushClip(new RectangleGeometry(new Rect(graphLeft, 0, graphWidth, RenderSize.Height)));
+            if (AllowSeekPastDuration)
+            {
+                var after = PixelAt(Duration);
+                if (after < RenderSize.Width)
+                {
+                    var shade = panel.CloneCurrentValue();
+                    shade.Opacity = .55;
+                    dc.DrawRectangle(shade, null, new Rect(after, RulerHeight, RenderSize.Width - after, RenderSize.Height - RulerHeight));
+                    dc.DrawLine(new Pen(muted, .75) { DashStyle = DashStyles.Dash },
+                        new Point(after, RulerHeight), new Point(after, RenderSize.Height));
+                }
+            }
 
             var roughStep = 82 / PixelsPerSecond;
             var scale = Math.Pow(10, Math.Floor(Math.Log10(roughStep)));
             var step = roughStep <= scale ? scale : roughStep <= 2 * scale ? 2 * scale : roughStep <= 5 * scale ? 5 * scale : 10 * scale;
             var tickSpacing = step * PixelsPerSecond / 5;
-            var firstTick = (int)Math.Max(0, Math.Floor((visibleLeft - HeaderWidth) / tickSpacing));
+            var firstTick = (int)Math.Max(0, Math.Floor((Math.Max(visibleLeft, graphLeft) - HeaderWidth) / tickSpacing));
             var right = visibleWidth > 0 ? Math.Min(RenderSize.Width, visibleLeft + visibleWidth + tickSpacing) : RenderSize.Width;
             for (var index = firstTick; PixelAt(index * step / 5) <= right; index++)
             {
                 var t = index * step / 5;
                 var x = PixelAt(t);
                 var major = index % 5 == 0;
-                dc.DrawLine(major ? border : grid, new Point(x, major ? 15 : 20), new Point(x, RenderSize.Height));
-                if (major) DrawText(t.ToString("0.##", CultureInfo.InvariantCulture) + " с", muted, 10, x + 3, 4, step * PixelsPerSecond - 5);
+                dc.DrawLine(major ? border : grid, new Point(x, major ? 13 : 17), new Point(x, RenderSize.Height));
+                if (major) DrawText($"{t.ToString("0.###", CultureInfo.InvariantCulture)} с", muted, 10, x + 3, 3, step * PixelsPerSecond - 5);
             }
 
+            var guideFill = muted.CloneCurrentValue();
+            guideFill.Opacity = .18;
+            var disabledFill = muted.CloneCurrentValue();
+            disabledFill.Opacity = .08;
+            var barOutline = new Pen(accent, .6);
+            var guideOutline = new Pen(muted, .6) { DashStyle = DashStyles.Dash };
             for (var index = 0; index < Tracks.Count; index++)
             {
                 var track = Tracks[index];
                 var y = RulerHeight + index * RowHeight;
-                dc.DrawLine(border, new Point(0, y), new Point(RenderSize.Width, y));
-                DrawText(track.Name, text, 10, 9, y + 6, HeaderWidth - 16);
-                var rect = new Rect(PixelAt(0), y + 4, Math.Max(1, track.Duration * PixelsPerSecond), RowHeight - 8);
-                dc.DrawRoundedRectangle(bar, new Pen(accent, .6), rect, 2, 2);
+                var rect = new Rect(PixelAt(track.Start), y + 3, Math.Max(1, track.Duration * PixelsPerSecond), RowHeight - 6);
+                dc.DrawRoundedRectangle(track.Enabled ? track.Guide ? guideFill : bar : disabledFill,
+                    track.Enabled ? track.Guide ? guideOutline : barOutline : null, rect, 2, 2);
+            }
+            dc.Pop();
+
+            dc.DrawRectangle(panel, null, new Rect(headerLeft, 0, HeaderWidth, RenderSize.Height));
+            dc.DrawLine(border, new Point(graphLeft, 0), new Point(graphLeft, RenderSize.Height));
+            DrawText("СЛОЙ", muted, 10, headerLeft + 9, 4, HeaderWidth - 16);
+            var labelInset = PinTrackHeaders ? 32d : 9d;
+            for (var index = 0; index < Tracks.Count; index++)
+            {
+                var track = Tracks[index];
+                var y = RulerHeight + index * RowHeight;
+                dc.DrawLine(border, new Point(headerLeft, y), new Point(RenderSize.Width, y));
+                DrawText(track.Name, track.Enabled ? text : muted, 10, headerLeft + labelInset, y + 4, HeaderWidth - labelInset - 7);
             }
 
             void DrawText(string value, Brush brush, double size, double x, double y, double maxWidth)

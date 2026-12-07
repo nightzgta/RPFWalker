@@ -94,14 +94,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
 
         internal string FindCompatiblePed(ClipDescriptor clip, string archiveEntry, CancellationToken token)
         {
-            var animations = clip.AnimationLayers is { Count: > 0 }
-                ? clip.AnimationLayers.Select(layer => layer.Animation)
-                : Enumerable.Repeat(clip.PrimaryAnimation, 1);
-            var bones = animations.Where(anim => anim?.BoneIds?.data_items != null)
-                .SelectMany(anim => anim.BoneIds.data_items)
-                .Where(track => track.Track <= 2 && track.BoneId != 0)
-                .Select(track => track.BoneId)
-                .Distinct().ToArray();
+            var bones = GetAnimatedBones(clip);
             if (bones.Length == 0) return null;
 
             var clipHint = GetPedHint(clip.Name + "/" + clip.AnimationName);
@@ -123,6 +116,22 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 var map = FreemodePedService.GetAnimationSkeleton(ped, token)?.BonesMap;
                 return map == null ? 0d : bones.Count(map.ContainsKey) / (double)bones.Length;
             }
+        }
+
+        internal static bool MatchesSkeleton(ClipDescriptor clip, Skeleton skeleton)
+        {
+            var bones = GetAnimatedBones(clip);
+            return bones.Length == 0 || bones.Count(skeleton.BonesMap.ContainsKey) >= bones.Length * .6;
+        }
+
+        private static ushort[] GetAnimatedBones(ClipDescriptor clip)
+        {
+            var animations = clip.AnimationLayers is { Count: > 0 } ? clip.AnimationLayers.Select(layer => layer.Animation)
+                : Enumerable.Repeat(clip.PrimaryAnimation, 1);
+            return animations.Where(anim => anim?.BoneIds?.data_items != null)
+                .SelectMany(anim => anim.BoneIds.data_items)
+                .Where(track => track.Track <= 2 && track.BoneId != 0)
+                .Select(track => track.BoneId).Distinct().ToArray();
         }
 
         private static string GetPedHint(string name)
@@ -355,159 +364,65 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             return scene;
         }
 
-        public NativeAnimationClip BuildAnimationClip(int clipIndex)
+        public NativeAnimationClip BuildAnimationClip(int clipIndex) => BuildAnimationClip(clipIndex, CancellationToken.None);
+
+        internal NativeAnimationClip BuildAnimationClip(int clipIndex, CancellationToken token)
         {
             if (clipIndex < 0 || clipIndex >= clips.Count) return null;
             var desc = clips[clipIndex];
-            var anim = desc.PrimaryAnimation;
-            var skel = FreemodePedService.GetPedSkeletonClone("male");
-            var bones = skel?.Bones?.Items;
+            var skeleton = FreemodePedService.GetPedSkeletonClone("male", token);
+            var bones = skeleton?.Bones?.Items;
             if (bones == null || bones.Length == 0) return null;
 
-            skel.ResetBoneTransforms();
-            var minY = float.MaxValue;
-            foreach (var b in bones)
+            var segment = WeaponPedAnimationController.CreateYcdStance(desc).PrimarySegment;
+            var nativeBones = bones.Select(bone => new NativeAnimationBone
             {
-                var py = b.AnimTransform.TranslationVector.Z;
-                if (py < minY) minY = py;
-            }
-            var yShift = float.IsFinite(minY) && minY < 0f ? -minY : 0f;
+                Name = bone.Name ?? "Bone",
+                Tag = bone.Tag,
+                ParentIndex = bone.ParentIndex
+            }).ToArray();
 
-            var nativeBones = new List<NativeAnimationBone>(bones.Length);
-            foreach (var b in bones)
-            {
-                nativeBones.Add(new NativeAnimationBone
-                {
-                    Name = b.Name ?? "Bone",
-                    Tag = b.Tag,
-                    ParentIndex = b.ParentIndex
-                });
-            }
-
-            if (anim == null || anim.Duration <= 0.001f || anim.SequenceFrameLimit == 0 || anim.BoneIds?.data_items == null || anim.Sequences?.data_items == null)
-            {
-                var restFrame = new NumericsVector3[bones.Length];
-                for (var bi = 0; bi < bones.Length; bi++)
-                {
-                    var p = bones[bi].AnimTransform.TranslationVector;
-                    restFrame[bi] = new NumericsVector3(p.X, p.Z + yShift, -p.Y);
-                }
-                return NativeAnimationClip.Create(desc.Name, 30f, desc.Duration, nativeBones, new[] { restFrame, restFrame });
-            }
-
-            const float TargetFps = 30f;
-            var animDur = Math.Max(0.001f, anim.Duration);
-            var segStart = Math.Clamp(desc.StartTime, 0f, animDur);
-            var segDur = desc.EndTime > desc.StartTime + 0.001f
-                ? Math.Clamp(desc.EndTime - desc.StartTime, 0.033f, Math.Max(0.033f, animDur - segStart))
-                : Math.Clamp(desc.Duration, 0.033f, Math.Max(0.033f, animDur - segStart));
-            var duration = Math.Max(0.033f, segDur);
-            var sampleCount = Math.Clamp((int)MathF.Ceiling(duration * TargetFps) + 1, 2, 240);
+            var rootIndex = Array.FindIndex(bones, bone => bone.ParentIndex < 0);
+            if (rootIndex < 0) rootIndex = 0;
+            var centerIndex = Array.FindIndex(bones, bone => string.Equals(bone.Name, "SKEL_Spine2", StringComparison.OrdinalIgnoreCase));
+            if (centerIndex < 0) centerIndex = rootIndex;
+            var duration = Math.Max(.033f, desc.Duration);
+            var sampleCount = Math.Clamp((int)MathF.Ceiling(duration * 60) + 1, 2, 480);
             var frames = new NumericsVector3[sampleCount][];
-            var boneIds = anim.BoneIds.data_items;
-            var maxSafeTime = Math.Max(0f, animDur - MathF.Min(0.0005f, animDur * 0.001f));
+            var origin = NumericsVector3.Zero;
+            var orientation = System.Numerics.Matrix4x4.Identity;
 
-            for (var s = 0; s < sampleCount; s++)
+            for (var sample = 0; sample < sampleCount; sample++)
             {
-                var u = sampleCount > 1 ? s / (float)(sampleCount - 1) : 0f;
-                var t = Math.Clamp(segStart + u * segDur, 0f, maxSafeTime);
+                token.ThrowIfCancellationRequested();
+                foreach (var bone in bones) bone.ResetAnimTransform();
+                var time = Math.Min(MathF.BitDecrement(duration), duration * sample / (sampleCount - 1));
+                segment.Apply(skeleton, time, lockToStart: false);
+                foreach (var bone in bones) bone.UpdateAnimTransform();
 
-                foreach (var b in bones) b.ResetAnimTransform();
-
-                Animation.FramePosition fp;
-                if (anim.Frames <= 1)
+                if (sample == 0)
                 {
-                    fp = new Animation.FramePosition { Frame0 = 0, Frame1 = 0, Alpha0 = 1f, Alpha1 = 0f };
+                    origin = Position(bones[centerIndex]);
+                    var root = bones[rootIndex];
+                    orientation = System.Numerics.Matrix4x4.CreateRotationY(Heading(root.Rotation) - Heading(root.AnimRotation));
                 }
-                else
-                {
-                    fp = anim.GetFramePosition(t);
-                    var maxFrameIdx = Math.Max(0, anim.Frames - 1);
-                    if (fp.Frame0 >= maxFrameIdx)
-                    {
-                        fp.Frame0 = maxFrameIdx;
-                        fp.Frame1 = maxFrameIdx;
-                        fp.Alpha0 = 1f;
-                        fp.Alpha1 = 0f;
-                    }
-                    else if (fp.Frame1 > maxFrameIdx)
-                    {
-                        fp.Frame1 = maxFrameIdx;
-                    }
-                }
-
-                for (var ti = 0; ti < boneIds.Length; ti++)
-                {
-                    var bid = boneIds[ti];
-                    Bone bone = null;
-                    if (skel.BonesMap == null || !skel.BonesMap.TryGetValue(bid.BoneId, out bone) || bone == null)
-                    {
-                        continue;
-                    }
-
-                    try
-                    {
-                        switch (bid.Track)
-                        {
-                            case 0:
-                            {
-                                var v = anim.EvaluateVector4(fp, ti, anim.Frames > 1);
-                                bone.AnimTranslation = new SharpDX.Vector3(v.X, v.Y, v.Z);
-                                break;
-                            }
-                            case 1:
-                            {
-                                var q = anim.EvaluateQuaternion(fp, ti, anim.Frames > 1);
-                                if (!float.IsNaN(q.X) && q.LengthSquared() > 1e-6f)
-                                {
-                                    q.Normalize();
-                                    bone.AnimRotation = q;
-                                }
-                                break;
-                            }
-                            case 2:
-                            {
-                                var v = anim.EvaluateVector4(fp, ti, anim.Frames > 1);
-                                if (v.X > 0.01f && v.Y > 0.01f && v.Z > 0.01f)
-                                {
-                                    bone.AnimScale = new SharpDX.Vector3(v.X, v.Y, v.Z);
-                                }
-                                break;
-                            }
-                        }
-                    }
-                    catch
-                    {
-                        // Ignore malformed individual track sequence while evaluating remaining bones.
-                    }
-                }
-
-                var framePositions = new NumericsVector3[bones.Length];
-                for (var bi = 0; bi < bones.Length; bi++)
-                {
-                    bones[bi].UpdateAnimTransform();
-                    var p = bones[bi].AnimTransform.TranslationVector;
-                    framePositions[bi] = new NumericsVector3(p.X, p.Z, -p.Y);
-                }
-                frames[s] = framePositions;
-            }
-
-            // Ground frame 0 on Y = 0 so every animation (standing or seated) frames nicely on the grid.
-            if (frames.Length > 0 && frames[0].Length > 0)
-            {
-                var minAnimY = frames[0].Min(p => p.Y);
-                var groundShift = float.IsFinite(minAnimY) ? -minAnimY : yShift;
-                for (var s = 0; s < frames.Length; s++)
-                {
-                    for (var bi = 0; bi < frames[s].Length; bi++)
-                    {
-                        var v = frames[s][bi];
-                        frames[s][bi] = new NumericsVector3(v.X, v.Y + groundShift, v.Z);
-                    }
-                }
+                frames[sample] = bones.Select(bone => NumericsVector3.Transform(Position(bone) - origin, orientation)).ToArray();
             }
 
             return NativeAnimationClip.Create(desc.Name, (sampleCount - 1) / duration, duration, nativeBones, frames);
+
+            static NumericsVector3 Position(Bone bone)
+            {
+                var p = bone.AnimTransform.TranslationVector;
+                return new NumericsVector3(p.X, p.Z, -p.Y);
+            }
+
+            static float Heading(SharpDX.Quaternion rotation)
+            {
+                var forward = SharpDX.Vector3.Transform(SharpDX.Vector3.UnitY, rotation);
+                return forward.X * forward.X + forward.Y * forward.Y > 1e-6f
+                    ? MathF.Atan2(forward.X, -forward.Y) : 0f;
+            }
         }
 
         public static NativeModelScene BuildSceneFromClipPose(NativeAnimationClip clip)

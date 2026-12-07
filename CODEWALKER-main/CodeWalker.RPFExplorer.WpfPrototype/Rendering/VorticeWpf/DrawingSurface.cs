@@ -5,10 +5,13 @@
 // Based on Vortice.Wpf 3.8.2 (6f9ca59c0c37f5178f15e7fa4e2cd197e4733d08).
 
 using System;
+using System.Threading;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Threading;
 using Vortice.Direct3D;
 using Vortice.Direct3D11;
 using Vortice.DXGI;
@@ -18,6 +21,9 @@ namespace CodeWalker.RpfExplorer.WpfPrototype.Rendering;
 
 public class DrawingSurface : Image
 {
+    [ThreadStatic] private static (ID3D11Device1 Device, ID3D11DeviceContext1 Context)? _idleDevice;
+    [ThreadStatic] private static DispatcherTimer? _idleDeviceTimer;
+
     /// <summary>
     /// Occurs when the control has initialized the GraphicsDevice.
     /// </summary>
@@ -38,9 +44,11 @@ public class DrawingSurface : Image
     private D3D11ImageSource? _d3dSurface;
     private Window? _window;
 
+    internal event EventHandler<RenderingEventArgs>? BeforeFrame;
+
     private bool _isRendering;
     private bool _renderingSubscribed;
-    private bool _contentNeedsRefresh;
+    private int _contentNeedsRefresh;
 
     /// <summary>
     /// Gets or sets a value indicating whether this control will redraw every time the CompositionTarget.Rendering event is fired.
@@ -50,6 +58,9 @@ public class DrawingSurface : Image
 
     public int TextureWidth { get; private set; }
     public int TextureHeight { get; private set; }
+    internal double LastD3D11SetupMs { get; private set; }
+    internal double LastD3D9SetupMs { get; private set; }
+    internal double LastRenderTargetSetupMs { get; private set; }
 
     public Format ColorFormat { get; set; } = Format.B8G8R8A8_UNorm;
     public ID3D11Texture2D? ColorTexture { get; private set; }
@@ -69,6 +80,7 @@ public class DrawingSurface : Image
     {
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
+        IsVisibleChanged += (_, _) => Invalidate();
     }
 
     private void OnLoaded(object? sender, RoutedEventArgs e)
@@ -102,42 +114,26 @@ public class DrawingSurface : Image
 
     private void StartD3D()
     {
-        {
-            DeviceCreationFlags creationFlags = DeviceCreationFlags.BgraSupport;
-#if DEBUG
-            if (SdkLayersAvailable())
-            {
-                creationFlags |= DeviceCreationFlags.Debug;
-            }
-#endif
-            D3D11CreateDevice(IntPtr.Zero,
-                DriverType.Hardware,
-                creationFlags,
-                FeatureLevel.Level_11_0,
-                out ID3D11Device? tempDevice, out ID3D11DeviceContext? tempContext).CheckError();
+        var timer = Stopwatch.StartNew();
+        (_device, _deviceContext) = RentDevice();
+        LastD3D11SetupMs = timer.Elapsed.TotalMilliseconds;
 
-            using (tempDevice)
-            using (tempContext)
-            {
-                _device = tempDevice!.QueryInterface<ID3D11Device1>();
-                _deviceContext = tempContext!.QueryInterface<ID3D11DeviceContext1>();
-            }
-        }
-
-        Window window = Window.GetWindow(this);
-
-        window.Closed -= Window_Closed;
-        window.Closed += Window_Closed;
-        _d3dSurface = new D3D11ImageSource(window);
+        timer.Restart();
+        _window = Window.GetWindow(this) ?? throw new InvalidOperationException("The viewport has no host window.");
+        _window.Closed += Window_Closed;
+        _d3dSurface = new D3D11ImageSource(_window);
         _d3dSurface.IsFrontBufferAvailableChanged += OnIsFrontBufferAvailableChanged;
+        LastD3D9SetupMs = timer.Elapsed.TotalMilliseconds;
 
+        timer.Restart();
         CreateAndBindTargets();
 
         Source = _d3dSurface;
 
         RaiseLoadContent(new DrawingSurfaceEventArgs(_device, _deviceContext));
+        LastRenderTargetSetupMs = timer.Elapsed.TotalMilliseconds;
 
-        _contentNeedsRefresh = true;
+        Invalidate();
         _isRendering = true;
     }
 
@@ -164,21 +160,83 @@ public class DrawingSurface : Image
         }
         finally
         {
-            if (_d3dSurface != null)
-                _d3dSurface.IsFrontBufferAvailableChanged -= OnIsFrontBufferAvailableChanged;
-
-            Source = null;
-            _d3dSurface?.Dispose();
+            var surface = _d3dSurface;
+            var context = _deviceContext;
+            var device = _device;
             _d3dSurface = null;
-            DisposeTextures();
-
-            _deviceContext?.ClearState();
-            _deviceContext?.Flush();
-            _deviceContext?.Dispose();
             _deviceContext = null;
-            _device?.Dispose();
             _device = null;
+            try
+            {
+                if (surface != null)
+                    surface.IsFrontBufferAvailableChanged -= OnIsFrontBufferAvailableChanged;
+                Source = null;
+                surface?.Dispose();
+            }
+            finally
+            {
+                DisposeTextures();
+                if (device != null && context != null)
+                {
+                    context.ClearState();
+                    context.Flush();
+                    ReturnDevice(device, context, Dispatcher);
+                }
+            }
         }
+    }
+
+    private static (ID3D11Device1, ID3D11DeviceContext1) RentDevice()
+    {
+        _idleDeviceTimer?.Stop();
+        if (_idleDevice is { } cached && cached.Device.DeviceRemovedReason.Success)
+        {
+            _idleDevice = null;
+            return (cached.Device, cached.Context);
+        }
+        DisposeIdleDevice();
+
+        var creationFlags = DeviceCreationFlags.BgraSupport;
+#if DEBUG
+        if (SdkLayersAvailable()) creationFlags |= DeviceCreationFlags.Debug;
+#endif
+        D3D11CreateDevice(IntPtr.Zero, DriverType.Hardware, creationFlags, FeatureLevel.Level_11_0,
+            out ID3D11Device? device, out ID3D11DeviceContext? context).CheckError();
+        using (device)
+        using (context)
+        {
+            var device1 = device!.QueryInterface<ID3D11Device1>();
+            try { return (device1, context!.QueryInterface<ID3D11DeviceContext1>()); }
+            catch { device1.Dispose(); throw; }
+        }
+    }
+
+    private static void ReturnDevice(ID3D11Device1 device, ID3D11DeviceContext1 context, Dispatcher dispatcher)
+    {
+        if (_idleDevice.HasValue || dispatcher.HasShutdownStarted || device.DeviceRemovedReason.Failure)
+        {
+            context.Dispose();
+            device.Dispose();
+            return;
+        }
+
+        if (_idleDeviceTimer == null)
+        {
+            _idleDeviceTimer = new DispatcherTimer(DispatcherPriority.Background, dispatcher) { Interval = TimeSpan.FromSeconds(2) };
+            _idleDeviceTimer.Tick += (_, _) => DisposeIdleDevice();
+            dispatcher.ShutdownStarted += (_, _) => DisposeIdleDevice();
+        }
+        _idleDevice = (device, context);
+        _idleDeviceTimer.Start();
+    }
+
+    private static void DisposeIdleDevice()
+    {
+        _idleDeviceTimer?.Stop();
+        if (_idleDevice is not { } idle) return;
+        _idleDevice = null;
+        idle.Context.Dispose();
+        idle.Device.Dispose();
     }
 
     private void CreateAndBindTargets()
@@ -259,10 +317,14 @@ public class DrawingSurface : Image
 
     private void OnRendering(object? sender, EventArgs e)
     {
-        if (!_isRendering)
+        if (!_isRendering || !IsVisible || _window?.WindowState == WindowState.Minimized)
             return;
 
-        if (_contentNeedsRefresh || AlwaysRefresh)
+        if (e is RenderingEventArgs frame)
+            BeforeFrame?.Invoke(this, frame);
+
+        // Consume the request before drawing so requests raised by Draw reach the next frame.
+        if (Interlocked.Exchange(ref _contentNeedsRefresh, 0) != 0 || AlwaysRefresh)
         {
             Render();
             _d3dSurface!.InvalidateD3DImage();
@@ -301,7 +363,7 @@ public class DrawingSurface : Image
     protected override void OnRenderSizeChanged(SizeChangedInfo sizeInfo)
     {
         CreateAndBindTargets();
-        _contentNeedsRefresh = true;
+        Invalidate();
 
         base.OnRenderSizeChanged(sizeInfo);
     }
@@ -313,7 +375,7 @@ public class DrawingSurface : Image
         if (sender is D3D11ImageSource { IsFrontBufferAvailable: true })
         {
             CreateAndBindTargets();
-            _contentNeedsRefresh = true;
+            Invalidate();
             StartRendering();
         }
         else
@@ -330,6 +392,6 @@ public class DrawingSurface : Image
 
     public void Invalidate()
     {
-        _contentNeedsRefresh = true;
+        Volatile.Write(ref _contentNeedsRefresh, 1);
     }
 }

@@ -33,7 +33,6 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="..\CodeWalker\Tools\WeatherTool.cs" Link="Shared\WeatherTool.cs" />
-    <Compile Include="..\CodeWalker\Tools\ArmorCatalog.cs" Link="Shared\ArmorCatalog.cs" />
     <Compile Include="..\CodeWalker\Tools\SpriteSheetTool.cs" Link="Shared\SpriteSheetTool.cs" />
     <Compile Include="..\CodeWalker\ModelViewer\ModelViewerSession.cs" Link="ModelViewer\ModelViewerSession.cs" />
     <Compile Include="..\CodeWalker\ModelViewer\ModelViewerSceneAdapter.cs" Link="ModelViewer\ModelViewerSceneAdapter.cs" />

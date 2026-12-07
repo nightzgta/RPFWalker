@@ -1,26 +1,24 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
-using System.Windows.Controls;
 
 namespace CodeWalker.RpfExplorer.WpfPrototype
 {
     public partial class MainWindow
     {
-        private MenuItem MakeFolderArchiveFixMenuItem(RpfNode folder) =>
-            MakeContextMenuItem("Archive Fix для всех RPF…",
-                async (_, _) => await ExecuteFolderArchiveFixAsync(folder.SourcePath),
-                BuildArchiveFixMenuIcon());
-
         private Task ExecuteFolderArchiveFixAsync(string directory) =>
             RunPhysicalArchiveOperationAsync("Archive Fix для папки", async token =>
             {
                 var (archives, errors) = await Task.Run(() => FindFolderArchives(directory, token), token);
                 var processed = 0;
+                var scanned = 0;
+                var fixedCount = 0;
+                var anyChanged = false;
                 var cancelled = false;
                 try
                 {
@@ -29,11 +27,17 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                         token.ThrowIfCancellationRequested();
                         var archive = archives[index];
                         var relativePath = Path.GetRelativePath(directory, archive);
-                        SetBusy(true, $"Archive Fix · {index + 1}/{archives.Count} · {relativePath}");
+                        BusyText.Text = $"Archive Fix · {index + 1}/{archives.Count} · {relativePath}";
+                        RpfCliBackend.ArchiveFixResult report;
                         try
                         {
-                            await ApplyPhysicalArchiveMutationAsync("Archive Fix", archive, backend.FullFixAsync, token);
+                            var timer = Stopwatch.StartNew();
+                            report = await backend.FullFixAsync(archive, token);
+                            scanned += report.Scanned ?? 0;
+                            fixedCount += report.Fixed ?? 0;
+                            anyChanged |= report.Changed;
                             processed++;
+                            AppLog.Write($"Folder Archive Fix: {relativePath}, checked={report.Scanned}, fixed={report.Fixed}, elapsed={timer.ElapsedMilliseconds} ms");
                         }
                         catch (Exception ex) when (ex is not OperationCanceledException)
                         {
@@ -42,8 +46,8 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                             continue;
                         }
 
-                        if (string.Equals(currentArchivePath, archive, StringComparison.OrdinalIgnoreCase) ||
-                            rootArchivePaths.Values.Contains(archive, StringComparer.OrdinalIgnoreCase))
+                        if (report.Changed && (string.Equals(currentArchivePath, archive, StringComparison.OrdinalIgnoreCase) ||
+                            rootArchivePaths.Values.Contains(archive, StringComparer.OrdinalIgnoreCase)))
                         {
                             try { await RefreshAfterPhysicalArchiveMutationAsync(archive); }
                             catch (Exception ex) { AppLog.Write("Folder Archive Fix view refresh FAILED: " + archive + " · " + ex); }
@@ -55,7 +59,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                     cancelled = true;
                 }
 
-                if (processed > 0 && currentNode?.IsPhysicalDirectory == true)
+                if (anyChanged && currentNode?.IsPhysicalDirectory == true)
                 {
                     try { await RefreshPhysicalProjectionAsync((FileList.SelectedItem as FileRow)?.Name); }
                     catch (Exception ex) { AppLog.Write("Folder Archive Fix view refresh FAILED: " + ex); }
@@ -64,7 +68,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 var result = cancelled ? "Archive Fix остановлен" : "Archive Fix завершён";
                 StatusText.Text = archives.Count == 0 && errors.Count == 0
                     ? "В папке и подпапках нет файлов .rpf"
-                    : $"{result} · обработано файлов RPF: {processed}/{archives.Count} · ошибок: {errors.Count}";
+                    : $"{result} · файлов: {processed}/{archives.Count} · проверено RPF: {scanned} · исправлено: {fixedCount} · ошибок: {errors.Count}";
                 if (errors.Count > 0)
                 {
                     var details = string.Join(Environment.NewLine, errors.Take(5));

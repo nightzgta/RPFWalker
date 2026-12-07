@@ -40,6 +40,7 @@ pub(crate) enum RpfErr {
     Failed(String),
     Cancelled,
     Fallback(String),
+    InvalidToc(String),
 }
 
 impl RpfErr {
@@ -48,7 +49,7 @@ impl RpfErr {
             RpfErr::Usage(_) => STATUS_USAGE,
             RpfErr::KeysRequired(_) => STATUS_KEYS_REQUIRED,
             RpfErr::NotFound(_) => STATUS_NOT_FOUND,
-            RpfErr::Failed(_) => STATUS_FAILED,
+            RpfErr::Failed(_) | RpfErr::InvalidToc(_) => STATUS_FAILED,
             RpfErr::Cancelled => STATUS_CANCELLED,
             RpfErr::Fallback(_) => STATUS_FALLBACK_REQUIRED,
         }
@@ -60,7 +61,8 @@ impl RpfErr {
             | RpfErr::KeysRequired(m)
             | RpfErr::NotFound(m)
             | RpfErr::Failed(m)
-            | RpfErr::Fallback(m) => m,
+            | RpfErr::Fallback(m)
+            | RpfErr::InvalidToc(m) => m,
             RpfErr::Cancelled => "Operation cancelled.",
         }
     }
@@ -506,9 +508,10 @@ fn parse_rpf_header_impl(
         .and_then(|v| v.checked_add(names_bytes_len))
         .ok_or_else(|| RpfErr::Failed("Archive TOC size overflow.".to_string()))?;
     if toc_end > toc_limit || toc_end - start_pos > MAX_TOC_BYTES || entry_count > MAX_ENTRIES {
-        return Err(RpfErr::Failed(
-            "Archive TOC extends beyond physical file bounds.".to_string(),
-        ));
+        return Err(RpfErr::InvalidToc(format!(
+            "{archive_name}: invalid RPF table (entries: {entry_count}, names: {names_bytes_len} bytes, table ends at byte {}, archive size: {archive_file_size} bytes).",
+            toc_end - start_pos
+        )));
     }
 
     let mut entries_data = vec![0u8; entries_bytes_len as usize];
@@ -526,8 +529,9 @@ fn parse_rpf_header_impl(
         }
         RpfEnc::Ng | RpfEnc::Unknown(_) => {
             let k = keys.unwrap();
-            crypto::decrypt_ng(&mut entries_data, archive_name, archive_file_size as u32, k);
-            crypto::decrypt_ng(&mut names_data, archive_name, archive_file_size as u32, k);
+            crate::archivefix::decrypt_ng_tables(
+                &mut entries_data, &mut names_data, archive_name, archive_file_size as u32, k,
+            ).map_err(|error| RpfErr::InvalidToc(format!("{archive_name}: {error}")))?;
         }
     }
 
@@ -1258,26 +1262,7 @@ fn extract_entry_bytes_from(
             }
         }
         EntryKind::Resource { name, res, .. } => {
-            if res.file_size <= 0x10 {
-                return Err(RpfErr::Failed("Resource entry has no payload.".to_string()));
-            }
-            let off = archive.start_pos + (res.file_offset as u64) * 512 + 0x10;
-            let totlen = (res.file_size - 0x10) as usize;
-            if off.saturating_add(totlen as u64) > stream_len {
-                return Err(RpfErr::Failed("Resource entry extends beyond file end.".to_string()));
-            }
-            let mut decr = vec![0u8; totlen];
-            read_exact_at(file, off, &mut decr)?;
-            if res.is_encrypted {
-                let keys = crypto::get_keys().ok_or_else(|| {
-                    RpfErr::KeysRequired("GTA V encryption keys are not loaded.".to_string())
-                })?;
-                if archive.encryption == RpfEnc::Aes {
-                    crypto::decrypt_aes(&mut decr, &keys);
-                } else {
-                    crypto::decrypt_ng(&mut decr, name, res.file_size, &keys);
-                }
-            }
+            let decr = read_resource_payload(file, stream_len, archive, name, res)?;
             if raw_mode {
                 match inflate_deflate(&decr) {
                     Ok((decompressed, _)) => Ok(decompressed),
@@ -1310,29 +1295,123 @@ fn extract_entry_bytes_from(
     }
 }
 
-fn extract_entry_internal(archive_path: &str, entry_path: &str, raw_mode: bool) -> Result<Vec<u8>, RpfErr> {
+fn read_resource_payload(
+    file: &mut File,
+    stream_len: u64,
+    archive: &ParsedRpf,
+    name: &str,
+    res: &ResourceEntry,
+) -> Result<Vec<u8>, RpfErr> {
+    if res.file_size <= 0x10 {
+        return Err(RpfErr::Failed("Resource entry has no payload.".to_string()));
+    }
+    let relative = u64::from(res.file_offset) * 512;
+    let offset = archive.start_pos + relative;
+    let length = u64::from(res.file_size);
+    if relative.saturating_add(length) > archive.file_size || offset.saturating_add(length) > stream_len {
+        return Err(RpfErr::Failed("Resource entry extends beyond its archive.".to_string()));
+    }
+    let mut payload = vec![0; (length - 16) as usize];
+    read_exact_at(file, offset + 16, &mut payload)?;
+    if res.is_encrypted {
+        let keys = crypto::get_keys().ok_or_else(|| {
+            RpfErr::KeysRequired("GTA V encryption keys are not loaded.".to_string())
+        })?;
+        if archive.encryption == RpfEnc::Aes {
+            crypto::decrypt_aes(&mut payload, &keys);
+        } else {
+            crypto::decrypt_ng(&mut payload, name, res.file_size, &keys);
+        }
+    }
+    Ok(payload)
+}
+
+fn resolve_entry_path(
+    file: &mut File,
+    stream_len: u64,
+    cache_key: &str,
+    mut archive: Arc<ParsedRpf>,
+    relative: &str,
+) -> Result<Option<(Arc<ParsedRpf>, usize)>, RpfErr> {
+    let mut directory = 0;
+    let mut segments = relative.split('\\').filter(|segment| !segment.is_empty()).peekable();
+    while let Some(segment) = segments.next() {
+        let EntryKind::Directory(dir) = &archive.entries[directory] else {
+            return Ok(None);
+        };
+        let matching_file = dir.files.iter().copied()
+            .find(|&index| archive.entries[index].name_lower() == segment);
+        if segments.peek().is_none() {
+            return Ok(matching_file.map(|index| (archive, index)));
+        }
+        if let Some(index) = dir.dirs.iter().copied()
+            .find(|&index| archive.entries[index].name_lower() == segment)
+        {
+            directory = index;
+        } else if let Some(index) = matching_file.filter(|&index| archive.entries[index].is_nested_rpf_candidate()) {
+            archive = get_or_load_nested(cache_key, true, file, stream_len, &archive, index)?;
+            directory = 0;
+        } else {
+            return Ok(None);
+        }
+    }
+    Ok(None)
+}
+
+fn open_archive_entry(archive_path: &str, entry_path: &str) -> Result<(File, u64, Arc<ParsedRpf>, usize), RpfErr> {
     if entry_path.trim().is_empty() {
         return Err(RpfErr::Usage("No entry path provided.".to_string()));
     }
     let target_norm = normalize_archive_selector(entry_path);
     let (mut file, stream_len, cache_key, root) = get_or_load_root(archive_path, true)?;
 
-    // Fast path: search already loaded root + nested first, then lazily traverse remaining nested RPFs
+    let root_path = root.entries[0].path();
+    if let Some(relative) = target_norm.strip_prefix(root_path).and_then(|path| path.strip_prefix('\\')) {
+        if let Some((archive, index)) = resolve_entry_path(&mut file, stream_len, &cache_key, Arc::clone(&root), relative)? {
+            return Ok((file, stream_len, archive, index));
+        }
+    }
+
+    // Keep the existing lookup for basename selectors and legacy paths.
     let all = collect_all_rpfs(&mut file, stream_len, &cache_key, true, root)?;
     for archive in all {
-        for entry in &archive.entries {
+        for (index, entry) in archive.entries.iter().enumerate() {
             if entry.path().is_empty() || matches!(entry, EntryKind::Directory(_)) {
                 continue;
             }
             if normalize_archive_selector(entry.path()) == target_norm
                 || normalize_archive_selector(entry.name()) == target_norm
             {
-                return extract_entry_bytes_from(&mut file, stream_len, &archive, entry, raw_mode);
+                return Ok((file, stream_len, archive, index));
             }
         }
     }
 
     Err(RpfErr::NotFound(format!("Entry not found in archive: {}", entry_path)))
+}
+
+fn extract_entry_internal(archive_path: &str, entry_path: &str, raw_mode: bool) -> Result<Vec<u8>, RpfErr> {
+    let (mut file, stream_len, archive, index) = open_archive_entry(archive_path, entry_path)?;
+    extract_entry_bytes_from(&mut file, stream_len, &archive, &archive.entries[index], raw_mode)
+}
+
+fn read_preview_resource(archive_path: &str, entry_path: &str) -> Result<(Vec<u8>, u32, u32, u64), RpfErr> {
+    let (mut file, stream_len, archive, index) = open_archive_entry(archive_path, entry_path)?;
+    let EntryKind::Resource { name, res, .. } = &archive.entries[index] else {
+        return Err(RpfErr::Fallback("Archive entry is not an RSC7 resource.".to_string()));
+    };
+    let payload = read_resource_payload(&mut file, stream_len, &archive, name, res)?;
+    let (bytes, packed_size) = match inflate_deflate(&payload) {
+        Ok((bytes, consumed)) => (bytes, 16 + consumed as u64),
+        Err(_) => {
+            let length = payload.len() as u64;
+            (payload, 16 + length + 5 * length.div_ceil(65_535))
+        }
+    };
+    if (bytes.len() as u64) < u64::from(res.system_size()) + u64::from(res.graphics_size()) {
+        return Err(RpfErr::Failed("Decoded RSC7 resource is shorter than its page flags require.".to_string()));
+    }
+    Ok((bytes, res.sys_flags, res.gfx_flags, packed_size))
 }
 
 fn wildcard_matches(pattern_lower: &[char], text_lower: &[char]) -> bool {
@@ -2005,6 +2084,34 @@ pub unsafe extern "C" fn rpf_native_rpf_extract_entry(
 }
 
 #[no_mangle]
+pub unsafe extern "C" fn rpf_native_rpf_read_preview_resource(
+    archive_utf16: *const u16,
+    entry_path_utf16: *const u16,
+    out_system_flags: *mut u32,
+    out_graphics_flags: *mut u32,
+    out_packed_size: *mut u64,
+    out_ptr: *mut *mut u8,
+    out_len: *mut usize,
+) -> i32 {
+    if out_system_flags.is_null() || out_graphics_flags.is_null() || out_packed_size.is_null() {
+        return STATUS_USAGE;
+    }
+    let Some(archive) = utf16_ptr_to_string(archive_utf16) else {
+        return STATUS_USAGE;
+    };
+    let Some(entry_path) = utf16_ptr_to_string(entry_path_utf16) else {
+        return STATUS_USAGE;
+    };
+    let result = read_preview_resource(&archive, &entry_path).map(|(data, system, graphics, size)| {
+        *out_system_flags = system;
+        *out_graphics_flags = graphics;
+        *out_packed_size = size;
+        data
+    });
+    emit_result(result, out_ptr, out_len)
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn rpf_native_rpf_extract_to_dir(
     archive_utf16: *const u16,
     selector_utf16: *const u16,
@@ -2128,6 +2235,55 @@ mod tests {
         assert_eq!(flags_size((1 << 11) | 0), 16384);
         assert_eq!(flags_size((5 << 17) | (1 << 5) | (1 << 4) | 0), 237568);
         assert_eq!(flags_size((13 << 17) | (5 << 7) | 5), 8650752);
+    }
+
+    #[test]
+    fn preview_reads_only_the_requested_branch_and_preserves_resource_flags() {
+        use crate::rpf7_write::{create_internal, import_internal};
+        use std::io::Write;
+
+        let dir = std::env::temp_dir().join(format!("rpf-preview-resource-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let outer = dir.join("outer.rpf");
+        let chosen = dir.join("chosen.rpf");
+        let sibling = dir.join("sibling.rpf");
+        let model = dir.join("sample.ydd");
+        for path in [&outer, &chosen, &sibling] {
+            create_internal(path).unwrap();
+        }
+
+        let system = 1u32 << 27;
+        let graphics = (0xdu32 << 28) | (1 << 27);
+        let body: Vec<u8> = (0..1024).map(|i| (i % 251) as u8).collect();
+        let mut packed = Vec::new();
+        for field in [RSC7_MAGIC, 0xD, system, graphics] {
+            packed.extend_from_slice(&field.to_le_bytes());
+        }
+        packed.extend_from_slice(&encode_stored_deflate(&body));
+        fs::write(&model, &packed).unwrap();
+        import_internal(&chosen, None, model.to_str().unwrap(), 0, None).unwrap();
+        import_internal(&outer, None, sibling.to_str().unwrap(), 0, None).unwrap();
+        import_internal(&outer, None, chosen.to_str().unwrap(), 0, None).unwrap();
+        let archive = outer.to_str().unwrap();
+
+        let (file, _, parsed, index) = open_archive_entry(archive, "outer.rpf\\sibling.rpf").unwrap();
+        drop(file);
+        let EntryKind::Binary { bin, .. } = &parsed.entries[index] else { panic!("missing sibling entry") };
+        let mut file = OpenOptions::new().write(true).open(&outer).unwrap();
+        file.seek(SeekFrom::Start(u64::from(bin.file_offset) * 512)).unwrap();
+        file.write_all(&[0; 4]).unwrap();
+        drop(file);
+        invalidate_cache_for_path(Some(archive));
+
+        let path = "OUTER.RPF/CHOSEN.RPF/SAMPLE.YDD";
+        let (decoded, sys_flags, gfx_flags, packed_size) = read_preview_resource(archive, path).unwrap();
+        assert_eq!(decoded, body);
+        assert_eq!((sys_flags, gfx_flags), (system, graphics));
+        assert_eq!(packed_size, packed.len() as u64);
+        assert_eq!(extract_entry_internal(archive, path, false).unwrap(), packed);
+        assert!(read_preview_resource(archive, "outer.rpf\\sibling.rpf").is_err());
+        invalidate_cache_for_path(Some(archive));
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

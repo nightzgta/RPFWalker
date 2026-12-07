@@ -137,6 +137,12 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             out UIntPtr outLen);
 
         [DllImport(DllName, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode)]
+        private static extern int rpf_native_archive_fix_recover_pending(
+            string archivePath,
+            out IntPtr outPtr,
+            out UIntPtr outLen);
+
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode)]
         private static extern int rpf_native_rpf_info(
             string archivePath,
             out IntPtr outPtr,
@@ -156,6 +162,11 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             byte rawMode,
             out IntPtr outPtr,
             out UIntPtr outLen);
+
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode)]
+        private static extern int rpf_native_rpf_read_preview_resource(
+            string archivePath, string entryPath, out uint systemFlags, out uint graphicsFlags,
+            out ulong packedSize, out IntPtr outPtr, out UIntPtr outLen);
 
         [DllImport(DllName, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode)]
         private static extern int rpf_native_rpf_extract_to_dir(
@@ -266,6 +277,17 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             string archivePath,
             string entriesNewlineDelimited,
             IntPtr cancelFlag,
+            out IntPtr outPtr,
+            out UIntPtr outLen);
+
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode)]
+        private static extern int rpf_native_rpf_move_many(
+            [MarshalAs(UnmanagedType.LPWStr)] string sourceArchive,
+            [MarshalAs(UnmanagedType.LPWStr)] string destinationArchive,
+            [MarshalAs(UnmanagedType.LPWStr)] string folder,
+            [MarshalAs(UnmanagedType.LPWStr)] string entries,
+            byte conflictMode,
+            IntPtr cancel,
             out IntPtr outPtr,
             out UIntPtr outLen);
 
@@ -629,6 +651,25 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             return true;
         }
 
+        internal static void RecoverPendingArchiveFix(string archivePath, string gtaPath, bool isGen9, CancellationToken token)
+        {
+            var journal = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(archivePath)),
+                $".{Path.GetFileName(archivePath)}.rpfwalker-fix-journal");
+            if (!File.Exists(journal)) return;
+
+            if (!InvokeWithKeyRetry(gtaPath, isGen9, token,
+                (out IntPtr ptr, out UIntPtr len) => rpf_native_archive_fix_recover_pending(archivePath, out ptr, out len),
+                out var result, out _, out var error))
+            {
+                throw new InvalidDataException("Не удалось автоматически восстановить прерванный Archive Fix. " +
+                    (error ?? "Встроенное восстановление RPF недоступно."));
+            }
+            if (result.Length == 1 && result[0] == 1)
+            {
+                AppLog.Write("Archive Fix: восстановлены таблицы после прерванной записи: " + archivePath);
+            }
+        }
+
         public static bool TryReadArchiveInfo(
             string archivePath,
             string gtaPath,
@@ -671,6 +712,21 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 return false;
             }
             return true;
+        }
+
+        internal static RpfPreviewResource TryReadPreviewResource(string archivePath, string entryPath, string gtaPath,
+            CancellationToken token)
+        {
+            if (!IsAvailable) return null;
+            uint systemFlags = 0;
+            uint graphicsFlags = 0;
+            ulong packedSize = 0;
+            if (!InvokeWithKeyRetry(gtaPath, false, token,
+                (out IntPtr ptr, out UIntPtr len) => rpf_native_rpf_read_preview_resource(archivePath, entryPath,
+                    out systemFlags, out graphicsFlags, out packedSize, out ptr, out len),
+                out var bytes, out _, out _))
+                return null;
+            return new RpfPreviewResource(bytes, systemFlags, graphicsFlags, checked((long)packedSize));
         }
 
         public static bool TryExtractEntryBytes(
@@ -1824,9 +1880,11 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             out long origLen,
             out long newLen,
             out long filesWritten,
+            out string[] preservedNested,
             out string error)
         {
             origLen = 0; newLen = 0; filesWritten = 0;
+            preservedNested = Array.Empty<string>();
             if (!IsAvailable || string.IsNullOrWhiteSpace(archivePath))
             {
                 status = NativeStatusFallbackRequired;
@@ -1855,6 +1913,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 origLen = checked((long)BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan(0, 8)));
                 newLen = checked((long)BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan(8, 8)));
                 filesWritten = checked((long)BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan(16, 8)));
+                preservedNested = Encoding.UTF8.GetString(data.AsSpan(24)).Split('\n', StringSplitOptions.RemoveEmptyEntries);
                 return true;
             }
             finally
@@ -1905,6 +1964,32 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 return true;
             }
             finally { Marshal.FreeHGlobal(cancelFlag); }
+        }
+
+        internal static bool TryRpfMoveMany(string source, string destination, string folder,
+            IReadOnlyList<string> entries, byte conflictMode, CancellationToken token,
+            out int status, out int moved, out int skipped, out string error)
+        {
+            moved = 0;
+            skipped = 0;
+            var joined = string.Join("\n", entries);
+            token.ThrowIfCancellationRequested();
+            var cancel = Marshal.AllocHGlobal(1);
+            try
+            {
+                Marshal.WriteByte(cancel, 0);
+                using var registration = token.Register(() => Marshal.WriteByte(cancel, 1));
+                if (!InvokeNativeWrite(
+                    (out IntPtr ptr, out UIntPtr len) =>
+                        rpf_native_rpf_move_many(source, destination, folder, joined, conflictMode, cancel, out ptr, out len),
+                    token, out var data, out status, out error, reportCommittedResult: true))
+                    return false;
+                if (data.Length != 8) throw new InvalidDataException("Invalid Rust RPF batch move response.");
+                moved = BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(0, 4));
+                skipped = BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(4, 4));
+                return true;
+            }
+            finally { Marshal.FreeHGlobal(cancel); }
         }
 
         internal static bool TryRpfImportMany(
@@ -1995,6 +2080,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
 
         internal static bool TryNativeArchiveFullFix(
             string archivePath,
+            CancellationToken token,
             out int scanned,
             out int fixedCount,
             out int alreadyEncrypted,
@@ -2010,7 +2096,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             }
             try
             {
-                (scanned, fixedCount, alreadyEncrypted) = NativeArchiveFix.Fix(archivePath);
+                (scanned, fixedCount, alreadyEncrypted) = NativeArchiveFix.FixCancellable(archivePath, token);
                 return true;
             }
             catch (DllNotFoundException) { return false; }

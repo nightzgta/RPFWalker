@@ -67,7 +67,6 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         private readonly List<StructuredSceneBuilder.MloRoomData> ytypMloRooms = new List<StructuredSceneBuilder.MloRoomData>();
         private readonly List<StructuredSceneBuilder.MloPortalData> ytypMloPortals = new List<StructuredSceneBuilder.MloPortalData>();
         private readonly HashSet<string> disabledYmapLods = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        private readonly HashSet<int> disabledYptEmitters = new();
         private readonly DispatcherTimer previewTimer;
         private PtfxPreviewEngine ptfxEngine;
         private YcdPreviewEngine ycdEngine;
@@ -79,11 +78,8 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         private bool ycdSceneInitialized;
         private int lastRenderedYcdClipIndex = -1;
         private bool playing;
+        private long lastPreviewTick;
         private double previewTime;
-        private int[] yptEmitterCounts = Array.Empty<int>();
-        private readonly List<TextBlock> yptStatistics = new();
-        private int? yptSolo;
-        private HashSet<int> yptSoloMask;
         private long lastYptUiUpdate;
         private StructuredRow typedRow;
         private string parsedXmlText;
@@ -91,7 +87,6 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         private bool ymapHasExtents;
         private Vec3D ymapEntitiesMin;
         private Vec3D ymapEntitiesMax;
-        private string lastYptEmitterEffectName;
         private bool isGridVisible = true;
         private bool isWireframe;
         private TaskCompletionSource<bool> firstFrameTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -120,7 +115,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             Title = displayName + " — " + ViewerName(extension);
             ModeBadge.Text = extension.ToUpperInvariant().TrimStart('.') + " · " + ViewerName(extension);
 
-            renderer = new NativeModelRenderer(NativeViewport);
+            renderer = new NativeModelRenderer(NativeViewport) { UseMultisampling = extension != ".ypt" };
             isGridVisible = ExplorerSettings.Current.ModelShowGrid;
             GridAxesToggle.IsChecked = isGridVisible;
             renderer.SetGrid(isGridVisible);
@@ -128,31 +123,27 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             renderer.FirstFrameRendered += _ => firstFrameTcs.TrySetResult(true);
 
             previewTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
-            var lastPreviewTick = System.Diagnostics.Stopwatch.GetTimestamp();
             previewTimer.Tick += (_, __) =>
             {
                 var now = System.Diagnostics.Stopwatch.GetTimestamp();
                 var elapsed = Math.Min(0.25, System.Diagnostics.Stopwatch.GetElapsedTime(lastPreviewTick, now).TotalSeconds);
                 lastPreviewTick = now;
-                if (!playing) return;
-                previewTime += elapsed;
-                if (extension == ".ypt")
+                if (extension == ".ycd")
                 {
-                    RenderYptParticlesFrame();
-                }
-                else if (extension == ".ycd")
-                {
+                    previewTime += elapsed;
                     if (attachedVehicleScene != null) RenderVehicleYcdFrame();
                     else if (ycdPedStance != null) ycdPedController?.ApplyYcdPose(renderer, ycdPedStance, (float)previewTime);
                 }
             };
-            previewTimer.Start();
+            IsVisibleChanged += (_, _) => UpdatePreviewTimer();
+            StateChanged += (_, _) => UpdatePreviewTimer();
             Closed += (_, __) =>
             {
                 ycdSelectionCancellation?.Cancel();
                 streamCts.Cancel();
                 streamCts.Dispose();
                 previewTimer.Stop();
+                NativeViewport.BeforeFrame -= YptRenderTick;
                 renderer?.Dispose();
             };
             Loaded += async (_, __) => await LoadAsync();
@@ -202,18 +193,18 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                             _ = LoadYptArchiveContextAsync(effects, streamCts.Token);
                         }
                         var initialCount = Math.Min(3, effects.Count);
+                        var query = FilterBox.Text.Trim();
                         for (var i = 0; i < initialCount; i++)
                         {
                             var row = CreateYptRowFromEngine(effects[i]);
                             allRows.Add(row);
-                            visibleRows.Add(row);
+                            if (query.Length == 0 || RowMatchesQuery(row, query)) visibleRows.Add(row);
                         }
 
                         UpdateItemsCountBadge();
                         ConfigureControls(initialLoad: true);
-                        playing = true;
-                        PlayButton.Content = "❚❚ Пауза";
-                        PlayButton.Visibility = Visibility.Visible;
+                        SetPreviewPlaying(true);
+                        PlayButton.Visibility = Visibility.Collapsed;
                         AttachModelButton.Visibility = Visibility.Collapsed;
 
                         if (visibleRows.Count > 0) ItemsList.SelectedIndex = 0;
@@ -250,8 +241,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
 
                         UpdateItemsCountBadge();
                         ConfigureControls(initialLoad: true);
-                        playing = true;
-                        PlayButton.Content = "❚❚ Пауза";
+                        SetPreviewPlaying(true);
                         PlayButton.Visibility = Visibility.Visible;
                         AttachModelButton.Visibility = Visibility.Visible;
 
@@ -279,9 +269,8 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 await EnsureXmlLoadedAsync(rebuildTreeAndRows: true);
                 ConfigureControls(initialLoad: true);
 
-                playing = extension == ".ypt" || extension == ".ycd";
-                PlayButton.Content = playing ? "❚❚ Пауза" : "▶ Превью";
-                PlayButton.Visibility = extension == ".ypt" || extension == ".ycd" ? Visibility.Visible : Visibility.Collapsed;
+                SetPreviewPlaying(extension == ".ypt" || extension == ".ycd");
+                PlayButton.Visibility = extension == ".ycd" ? Visibility.Visible : Visibility.Collapsed;
                 AttachModelButton.Visibility = extension == ".ycd" ? Visibility.Visible : Visibility.Collapsed;
 
                 StatusText.Text = allRows.Count.ToString("N0") + " объектов · " + ViewerName(extension) +
@@ -337,6 +326,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 ZValue = desc.Emitters.Count,
                 SpawnRate = 8,
                 ParticleLife = Math.Max(0.4, desc.MaxParticleLife),
+                ParticleEffectDuration = desc.PreviewDuration,
                 ParticleDomain = domain,
                 ParticleColour = desc.PrimaryColor,
                 SwatchBrush = CreateFrozenBrush(desc.PrimaryColor),
@@ -398,6 +388,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                                 visibleRows.Add(row);
                             }
                         }
+                        if (ItemsList.SelectedIndex < 0 && visibleRows.Count > 0) ItemsList.SelectedIndex = 0;
                         UpdateItemsCountBadge();
                     }, DispatcherPriority.Background, cancellationToken);
 
@@ -436,40 +427,17 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                     await RunHostAsync("--export-file-xml", sourcePath, xmlPath);
                 }
 
-                var fileInfo = new FileInfo(xmlPath);
-                const long MaxEditorBytes = 3 * 1024 * 1024;
-                if (fileInfo.Length <= MaxEditorBytes)
+                var loaded = await Task.Run(() =>
                 {
-                    var loadedDoc = await Task.Run(() => XDocument.Load(xmlPath));
-                    document = loadedDoc;
-                    DocumentTree.Items.Clear();
-                    if (document.Root != null) DocumentTree.Items.Add(BuildNode(document.Root, 0));
-                    XmlEditor.Text = document.ToString();
-                    parsedXmlText = XmlEditor.Text;
-                    if (rebuildTreeAndRows) RebuildParsedData();
-                }
-                else
-                {
-                    var previewText = await Task.Run(() =>
-                    {
-                        using var fs = File.OpenRead(xmlPath);
-                        using var sr = new StreamReader(fs, Encoding.UTF8, true);
-                        var buffer = new char[120000];
-                        var read = sr.ReadBlock(buffer, 0, buffer.Length);
-                        return $"<!-- XML размер: {fileInfo.Length / (1024.0 * 1024.0):0.0} МБ — показаны первые символы. Для сохранения полного файла используйте «Экспорт XML». -->" +
-                               Environment.NewLine + new string(buffer, 0, read);
-                    });
-                    XmlEditor.Text = previewText;
-                    parsedXmlText = previewText;
-                    DocumentTree.Items.Clear();
-                    DocumentTree.Items.Add(new TreeViewItem { Header = $"XML файл ({fileInfo.Length / (1024.0 * 1024.0):0.0} МБ) — полный экспорт по кнопке «Экспорт XML»" });
-                    if (rebuildTreeAndRows)
-                    {
-                        var loadedDoc = await Task.Run(() => XDocument.Load(xmlPath));
-                        document = loadedDoc;
-                        RebuildParsedData();
-                    }
-                }
+                    var text = File.ReadAllText(xmlPath);
+                    return (Text: text, Document: XDocument.Parse(text));
+                });
+                document = loaded.Document;
+                DocumentTree.Items.Clear();
+                if (document.Root != null) DocumentTree.Items.Add(BuildNode(document.Root));
+                XmlEditor.Text = loaded.Text;
+                parsedXmlText = loaded.Text;
+                if (rebuildTreeAndRows) RebuildParsedData();
                 xmlLoaded = true;
                 StatusText.Text = allRows.Count.ToString("N0") + " объектов · XML готов";
             }
@@ -491,7 +459,6 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             ytypMloPortals.Clear();
             disabledYmapLods.Clear();
             disabledYptEmitters.Clear();
-            lastYptEmitterEffectName = null;
             ymapHasExtents = false;
 
             if (document != null)
@@ -966,12 +933,11 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 YbnControlsPanel.Visibility = extension == ".ybn" ? Visibility.Visible : Visibility.Collapsed;
                 YmapControlsPanel.Visibility = extension == ".ymap" ? Visibility.Visible : Visibility.Collapsed;
                 YtypControlsPanel.Visibility = extension == ".ytyp" ? Visibility.Visible : Visibility.Collapsed;
-                YptControlsPanel.Visibility = extension == ".ypt" ? Visibility.Visible : Visibility.Collapsed;
                 YnvControlsPanel.Visibility = extension == ".ynv" ? Visibility.Visible : Visibility.Collapsed;
                 YcdControlsPanel.Visibility = extension == ".ycd" ? Visibility.Visible : Visibility.Collapsed;
                 Ymap3DToggle.Visibility = extension == ".ymap" ? Visibility.Visible : Visibility.Collapsed;
 
-                var hasLayerPanel = extension == ".ybn" || extension == ".ymap" || extension == ".ytyp" || extension == ".ypt" || extension == ".ynv" || extension == ".ycd";
+                var hasLayerPanel = extension == ".ybn" || extension == ".ymap" || extension == ".ytyp" || extension == ".ynv" || extension == ".ycd";
                 LayersSectionBorder.Visibility = hasLayerPanel ? Visibility.Visible : Visibility.Collapsed;
 
                 if (extension == ".ytyp")
@@ -1052,71 +1018,6 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                     }
                 };
                 YmapLodLayersPanel.Children.Add(pill);
-            }
-        }
-
-        private void RebuildYptEmitterPills(StructuredRow effectRow)
-        {
-            var effectName = effectRow?.Name ?? string.Empty;
-            if (string.Equals(lastYptEmitterEffectName, effectName, StringComparison.OrdinalIgnoreCase)) return;
-            lastYptEmitterEffectName = effectName;
-            previewTime = 0;
-            disabledYptEmitters.Clear();
-            yptSolo = null;
-            yptSoloMask = null;
-            yptStatistics.Clear();
-            YptEmittersPanel.Children.Clear();
-
-            if (ptfxEngine == null || string.IsNullOrWhiteSpace(effectName) || !ptfxEngine.Effects.TryGetValue(effectName, out var desc) || desc.Emitters.Count == 0)
-            {
-                return;
-            }
-
-            yptEmitterCounts = new int[desc.Emitters.Count];
-            var style = (Style)FindResource("TogglePillButton");
-            for (var index = 0; index < desc.Emitters.Count; index++)
-            {
-                var em = desc.Emitters[index];
-                var layerIndex = index;
-                var emName = em.Name;
-                var pill = new ToggleButton
-                {
-                    Style = style,
-                    Content = emName,
-                    IsChecked = true,
-                    Padding = new Thickness(7, 2, 7, 2),
-                    FontSize = 10,
-                    Margin = new Thickness(0, 0, 4, 4),
-                    ToolTip = $"Включить / выключить эмиттер {emName}" + (string.IsNullOrWhiteSpace(em.TextureName) ? "" : $" ({em.TextureName})")
-                };
-                pill.Click += (_, _) =>
-                {
-                    if (pill.IsChecked == true) disabledYptEmitters.Remove(layerIndex);
-                    else disabledYptEmitters.Add(layerIndex);
-                    DrawVisualization(preserveCamera: true);
-                };
-                var solo = new ToggleButton
-                {
-                    Style = style, Content = "S", FontSize = 9, Padding = new Thickness(5, 2, 5, 2),
-                    Margin = new Thickness(0, 0, 8, 4), ToolTip = "Solo · " + emName, Tag = layerIndex
-                };
-                solo.Click += (_, _) =>
-                {
-                    yptSolo = solo.IsChecked == true ? layerIndex : null;
-                    yptSoloMask = yptSolo == null ? null : Enumerable.Range(0, desc.Emitters.Count).Where(i => i != layerIndex).ToHashSet();
-                    foreach (var panel in YptEmittersPanel.Children.OfType<StackPanel>())
-                        if (panel.Children[1] is ToggleButton { Tag: int otherIndex } other) other.IsChecked = otherIndex == yptSolo;
-                    DrawVisualization(preserveCamera: true);
-                };
-                var stats = new TextBlock { FontSize = 9, Margin = new Thickness(2, 0, 0, 4), VerticalAlignment = VerticalAlignment.Center };
-                stats.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
-                stats.ToolTip = $"Время жизни {em.LifeMin:0.##}–{em.LifeMax:0.##} с";
-                yptStatistics.Add(stats);
-                var line = new StackPanel { Orientation = Orientation.Horizontal };
-                line.Children.Add(pill);
-                line.Children.Add(solo);
-                line.Children.Add(stats);
-                YptEmittersPanel.Children.Add(line);
             }
         }
 
@@ -1331,37 +1232,41 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         private void DrawYpt3D(IReadOnlyList<StructuredRow> rows, bool preserveCamera)
         {
             var selected = (ItemsList.SelectedItem as StructuredRow) ?? rows.FirstOrDefault(r => r.IsVisible) ?? rows.FirstOrDefault();
-            if (selected != null) RebuildYptEmitterPills(selected);
-
             PtfxPreviewEngine.PtfxEffectDescriptor desc = null;
             if (selected != null && ptfxEngine != null)
-            {
                 ptfxEngine.Effects.TryGetValue(selected.Name, out desc);
-            }
 
-            var guidesScene = StructuredSceneBuilder.BuildYptGuidesScene(
-                desc,
-                yptSoloMask ?? disabledYptEmitters,
-                YptDomainToggle?.IsChecked == true,
-                YptOriginToggle?.IsChecked == true);
-            renderer.SetScene(guidesScene, preserveCamera);
+            SetYptTimeline(selected, desc);
+            var guidesScene = StructuredSceneBuilder.BuildYptGuidesScene(desc, yptSoloMask ?? disabledYptEmitters, yptShowDomain, yptShowOrigin);
             lastYptUiUpdate = 0;
+            UpdateYptModels(selected, desc, guidesScene);
+            renderer.SetScene(guidesScene, preserveCamera);
             RenderYptParticlesFrame(selected, desc);
         }
 
         private void RenderYptParticlesFrame(StructuredRow explicitSelected = null, PtfxPreviewEngine.PtfxEffectDescriptor explicitDesc = null)
         {
-            var selected = explicitSelected ?? (ItemsList.SelectedItem as StructuredRow) ?? allRows.FirstOrDefault(r => r.IsVisible) ?? allRows.FirstOrDefault();
+            var selected = explicitSelected ?? timelineEffect;
             if (selected == null || !selected.IsVisible)
             {
                 renderer.SetParticleBatches(Array.Empty<NativeModelRenderer.ParticleRenderBatch>());
                 ViewportHint.Text = "Эффект скрыт или не выбран";
+                ParticleCountText.Text = "0";
                 return;
             }
 
-            var showParticles = YptParticlesToggle?.IsChecked != false;
+            if (timelineEffect != null && previewTime > YptTimeline.Duration)
+            {
+                renderer.SetParticleBatches(Array.Empty<NativeModelRenderer.ParticleRenderBatch>());
+                ParticleCountText.Text = "0";
+                ViewportHint.Text = selected.Name + " · вне интервала эффекта";
+                return;
+            }
+
+            var showParticles = ParticleVisibilityToggle.IsChecked == true;
+            var sampleTime = Math.Min(previewTime, Math.BitDecrement(YptTimeline.Duration));
             if (ptfxEngine != null &&
-                ptfxEngine.BuildFrame(selected.Name, previewTime, yptSoloMask ?? disabledYptEmitters, showParticles, out var batches, out var activeCount, yptEmitterCounts))
+                ptfxEngine.BuildFrame(selected.Name, sampleTime, yptSoloMask ?? disabledYptEmitters, showParticles, out var batches, out var activeCount, yptEmitterCounts))
             {
                 renderer.SetParticleBatches(batches);
                 var tick = Environment.TickCount64;
@@ -1371,8 +1276,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                     var desc = explicitDesc ?? (ptfxEngine.Effects.TryGetValue(selected.Name, out var effect) ? effect : null);
                     var activeEmitters = yptEmitterCounts.Count(count => count > 0);
                     ViewportHint.Text = $"PTFX 3D · {selected.Name} · активных эмиттеров {activeEmitters}/{desc?.Emitters.Count ?? 0} · частиц {activeCount}";
-                    for (var i = 0; i < yptStatistics.Count; i++)
-                        yptStatistics[i].Text = i < yptEmitterCounts.Length ? yptEmitterCounts[i].ToString() : "0";
+                    ParticleCountText.Text = activeCount.ToString("N0");
                 }
                 return;
             }
@@ -1398,7 +1302,9 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 fallback.Add(new NativeModelRenderer.ParticleRenderBatch { TextureKey = "__soft_glow__", TexturePixels = null, Additive = false, Billboards = list });
             }
             renderer.SetParticleBatches(fallback);
-            ViewportHint.Text = $"PTFX 3D · {selected.Name} · частиц {fallback.Sum(b => b.Billboards.Count)}";
+            var particles = fallback.Sum(batch => batch.Billboards.Count);
+            ParticleCountText.Text = particles.ToString("N0");
+            ViewportHint.Text = $"PTFX 3D · {selected.Name} · частиц {particles}";
         }
 
         private async Task TryAutoLoadCompanionVehicleModelForYcdAsync(CancellationToken token)
@@ -1696,6 +1602,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
 
         private void ItemsList_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
+            if (filteringYptEffects) return;
             if (ItemsList.SelectedItem is StructuredRow row)
             {
                 if (row.Element != null)
@@ -1738,6 +1645,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         private void FilterBox_TextChanged(object sender, TextChangedEventArgs e)
         {
             var query = FilterBox.Text.Trim();
+            if (extension == ".ypt") { FilterYptEffects(query); return; }
             visibleRows.Clear();
             foreach (var row in allRows)
             {
@@ -1752,23 +1660,52 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
 
         private void Play_Click(object sender, RoutedEventArgs e)
         {
-            playing = !playing;
+            if (extension == ".ypt" && !playing && timelineEffect != null && previewTime >= YptTimeline.Duration)
+                SeekYpt(0);
+            SetPreviewPlaying(!playing);
+        }
+
+        private void SetPreviewPlaying(bool value)
+        {
+            playing = value;
             PlayButton.Content = playing ? "❚❚ Пауза" : "▶ Превью";
-            if (extension == ".ycd")
+            if (extension == ".ypt") YptPlayIcon.Data = playing ? YptPauseGeometry : YptPlayGeometry;
+            UpdatePreviewTimer();
+        }
+
+        private void UpdatePreviewTimer()
+        {
+            var active = playing && !yptScrubbing && IsVisible && WindowState != WindowState.Minimized;
+            if (extension == ".ypt")
             {
-                renderer?.SetAnimationPlaying(playing);
+                SetYptRendering(active && timelineEffect != null && YptTimelineArea.IsVisible);
+                return;
             }
+            if (active && !previewTimer.IsEnabled)
+            {
+                lastPreviewTick = System.Diagnostics.Stopwatch.GetTimestamp();
+                previewTimer.Start();
+            }
+            else if (!active && previewTimer.IsEnabled) previewTimer.Stop();
+            if (extension == ".ycd") renderer?.SetAnimationPlaying(active);
         }
 
         private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
         {
-            if (Keyboard.FocusedElement is TextBoxBase) return;
+            if (Keyboard.FocusedElement is TextBoxBase or ComboBoxItem) return;
             if (!Is3DModeActive()) return;
+            if (extension == ".ypt" && MainTabs.SelectedItem == OverviewTab)
+            {
+                if (e.Key == Key.Space && Keyboard.FocusedElement is not ButtonBase) { Play_Click(sender, e); e.Handled = true; return; }
+                if (e.Key == Key.Home) { YptStart_Click(sender, e); e.Handled = true; return; }
+                if (e.Key == Key.End) { YptEnd_Click(sender, e); e.Handled = true; return; }
+            }
 
             if (e.Key == Key.G)
             {
                 isGridVisible = !isGridVisible;
                 GridAxesToggle.IsChecked = isGridVisible;
+                ParticleGridToggle.IsChecked = isGridVisible;
                 renderer?.SetGrid(isGridVisible);
                 e.Handled = true;
             }
@@ -2008,7 +1945,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             XmlEditor.Text = document?.ToString() ?? XmlEditor.Text;
             parsedXmlText = XmlEditor.Text;
             DocumentTree.Items.Clear();
-            if (document?.Root != null) DocumentTree.Items.Add(BuildNode(document.Root, 0));
+            if (document?.Root != null) DocumentTree.Items.Add(BuildNode(document.Root));
             RebuildParsedData();
             ConfigureControls(initialLoad: false);
             if (allRows.Count > 0) ItemsList.SelectedIndex = Math.Min(selectedIndex, allRows.Count - 1);
@@ -2124,7 +2061,28 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             finally { try { if (Directory.Exists(outputDirectory)) Directory.Delete(outputDirectory, true); } catch { } }
         }
 
-        private static TreeViewItem BuildNode(XElement element, int depth) { var node = new TreeViewItem { Header = element.Name.LocalName + (element.Attribute("name") != null ? " · " + element.Attribute("name")?.Value : string.Empty), Tag = element, IsExpanded = depth < 2 }; if (depth < 6) foreach (var child in element.Elements().Take(500)) node.Items.Add(BuildNode(child, depth + 1)); return node; }
+        private static TreeViewItem BuildNode(XElement element)
+        {
+            var name = (string)element.Attribute("name");
+            var node = new TreeViewItem
+            {
+                Header = string.IsNullOrEmpty(name) ? element.Name.LocalName : element.Name.LocalName + " · " + name,
+                Tag = element
+            };
+            if (!element.HasElements) return node;
+
+            node.Items.Add(new TreeViewItem());
+            node.Expanded += ExpandChildren;
+            return node;
+
+            void ExpandChildren(object sender, RoutedEventArgs e)
+            {
+                if (!ReferenceEquals(e.OriginalSource, node)) return;
+                node.Expanded -= ExpandChildren;
+                node.Items.Clear();
+                foreach (var child in element.Elements()) node.Items.Add(BuildNode(child));
+            }
+        }
         private static XElement Child(XElement element, string name) => element?.Elements().FirstOrDefault(child => string.Equals(child.Name.LocalName, name, StringComparison.OrdinalIgnoreCase));
         private static string Text(XElement element, params string[] names) { foreach (var name in names) { var child = Child(element, name); if (child != null) return child.Attribute("value")?.Value ?? child.Value; } return null; }
         private static string Attr(XElement element, string name) => element?.Attributes().FirstOrDefault(attribute => string.Equals(attribute.Name.LocalName, name, StringComparison.OrdinalIgnoreCase))?.Value;
@@ -2230,6 +2188,8 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             public int MaterialIndex { get; set; }
             public double SpawnRate { get; set; } = 8;
             public double ParticleLife { get; set; } = 2;
+            public double? ParticleEffectDuration { get; init; }
+            public double ParticlePreviewDuration => ParticleEffectDuration ?? Math.Max(.4, ParticleLife);
             public string ParticleDomain { get; set; } = "Sphere";
             public Color ParticleColour { get; set; } = Colors.White;
         }

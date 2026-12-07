@@ -48,7 +48,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             out bool cacheHit,
             CancellationToken cancellationToken = default,
             string preferredYtdPath = null,
-            Func<byte[]> readArchiveModel = null)
+            Func<RpfPreviewResource> readArchiveModel = null)
         {
             if (string.IsNullOrWhiteSpace(extractedPath)) throw new ArgumentNullException(nameof(extractedPath));
             var fullPath = Path.GetFullPath(extractedPath);
@@ -112,22 +112,24 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
 
         private static long ComputeDependencyStampTicks(string fullPath, string preferredYtdPath = null)
         {
-            var ticks = File.Exists(fullPath) ? File.GetLastWriteTimeUtc(fullPath).Ticks : 0L;
-            var folder = Path.GetDirectoryName(fullPath);
-            if (!string.IsNullOrEmpty(folder) && Directory.Exists(folder))
+            var model = new FileInfo(fullPath);
+            var fingerprint = model.Exists ? model.LastWriteTimeUtc.Ticks ^ model.Length : 0L;
+            var directory = model.Directory;
+            if (directory?.Exists == true)
             {
-                foreach (var ytd in Directory.EnumerateFiles(folder, "*.ytd"))
-                {
-                    var ytdTicks = File.GetLastWriteTimeUtc(ytd).Ticks;
-                    if (ytdTicks > ticks) ticks = ytdTicks;
-                }
+                foreach (var dependency in directory.EnumerateFiles("*.ytd").OrderBy(file => file.Name, StringComparer.OrdinalIgnoreCase))
+                    Include(dependency);
             }
-            if (!string.IsNullOrEmpty(preferredYtdPath) && File.Exists(preferredYtdPath))
+            if (!string.IsNullOrEmpty(preferredYtdPath)) Include(new FileInfo(preferredYtdPath));
+            return fingerprint;
+
+            void Include(FileInfo dependency)
             {
-                var prefTicks = File.GetLastWriteTimeUtc(preferredYtdPath).Ticks;
-                if (prefTicks > ticks) ticks = prefTicks;
+                if (!dependency.Exists) return;
+                fingerprint = unchecked((fingerprint * 1099511628211L) ^
+                    dependency.LastWriteTimeUtc.Ticks ^ dependency.Length ^
+                    StringComparer.OrdinalIgnoreCase.GetHashCode(dependency.Name));
             }
-            return ticks;
         }
 
         private static readonly object jenkSeedLock = new object();
@@ -171,46 +173,48 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             }
         }
 
-        private static NativeModelScene BuildScene(string fullPath, string sceneDirectory, CancellationToken cancellationToken, string preferredYtdPath, Func<byte[]> readArchiveModel)
+        private static NativeModelScene BuildScene(string fullPath, string sceneDirectory, CancellationToken cancellationToken, string preferredYtdPath, Func<RpfPreviewResource> readArchiveModel)
         {
             cancellationToken.ThrowIfCancellationRequested();
             EnsureKnownVehicleShadersInJenkIndex();
             var name = Path.GetFileName(fullPath);
-            var lower = name.ToLowerInvariant();
             var resourceWatch = System.Diagnostics.Stopwatch.StartNew();
-            var data = readArchiveModel?.Invoke() ?? File.ReadAllBytes(fullPath);
+            var resource = readArchiveModel?.Invoke();
+            var packedData = resource == null ? File.ReadAllBytes(fullPath) : null;
             var readMs = resourceWatch.Elapsed.TotalMilliseconds;
             resourceWatch.Restart();
-            RpfResourceFileEntry entry;
-            if (data.Length >= 16 && BitConverter.ToUInt32(data, 0) == 0x37435352)
-            {
-                entry = RpfFile.CreateResourceFileEntry(ref data, 0);
-                data = ResourceBuilder.Decompress(data);
-            }
-            else
-            {
-                entry = new RpfResourceFileEntry();
-            }
-
-            entry.Name = name;
-            entry.NameLower = lower;
-            entry.Path = fullPath;
-            entry.NameHash = JenkHash.GenHash(lower);
-            entry.ShortNameHash = JenkHash.GenHash(Path.GetFileNameWithoutExtension(lower) ?? lower);
+            resource ??= RpfPreviewResource.FromPacked(packedData);
+            var entry = resource.CreateEntry(fullPath);
 
             var unpackMs = resourceWatch.Elapsed.TotalMilliseconds;
             resourceWatch.Restart();
             var adapter = new ModelViewerSceneAdapter(null, null, null);
-            var session = adapter.Open(entry, data);
+            var session = adapter.Open(entry, resource.Data);
             var parseMs = resourceWatch.Elapsed.TotalMilliseconds;
             resourceWatch.Restart();
+            var result = BuildSceneFromSession(fullPath, sceneDirectory, cancellationToken, preferredYtdPath, adapter, session);
+            AppLog.Write(FormattableString.Invariant(
+                $"[MODEL_VIEWER] {name} resourceReadMs={readMs:F1} resourceUnpackMs={unpackMs:F1} resourceParseMs={parseMs:F1} sceneBuildMs={resourceWatch.Elapsed.TotalMilliseconds:F1}"));
+            return result;
+        }
+
+        internal static NativeModelScene LoadParticleDrawable(string sourcePath, ParticleDrawable model, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            EnsureKnownVehicleShadersInJenkIndex();
+            var name = model.Name?.Value ?? model.NameHash.ToString();
+            var adapter = new ModelViewerSceneAdapter(null, null, null);
+            var session = adapter.OpenParticleDrawable(name, model);
+            return BuildSceneFromSession(sourcePath, null, token, null, adapter, session);
+        }
+
+        private static NativeModelScene BuildSceneFromSession(string fullPath, string sceneDirectory, CancellationToken cancellationToken,
+            string preferredYtdPath, ModelViewerSceneAdapter adapter, ModelViewerSession session)
+        {
+            var name = Path.GetFileName(fullPath);
             var propCorrection = session.UsePreviewOrientationCorrection || ModelTextureMatcher.NeedsPropOrientationCorrection(name);
 
             Texture diffuseTexture = null;
-            if (session.DefaultExistingYtd != null)
-            {
-                adapter.TryResolveExistingYtdDiffuse(session, session.DefaultExistingYtd, out diffuseTexture, out _);
-            }
 
             var siblingTexturesByKey = new Dictionary<string, (Texture Texture, string SourceName)>(StringComparer.OrdinalIgnoreCase);
             var preferredTexturesByKey = new Dictionary<string, (Texture Texture, string SourceName)>(StringComparer.OrdinalIgnoreCase);
@@ -218,7 +222,10 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             string siblingPrimaryDiffuseSource = string.Empty;
             Texture preferredPrimaryDiffuse = null;
             string preferredPrimaryDiffuseSource = string.Empty;
+            Texture variantDiffuse = null;
+            string variantDiffuseSource = null;
             var hasPreferredOverride = !string.IsNullOrWhiteSpace(preferredYtdPath) && File.Exists(preferredYtdPath);
+            var preferredIsVariant = hasPreferredOverride && ModelTextureMatcher.IsVariantDictionary(preferredYtdPath);
             var hasMatchedSiblingYtd = false;
             var orderedYtdCandidates = new List<string>();
             if (hasPreferredOverride)
@@ -254,6 +261,17 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                     if (texturesInDict.Count == 0) continue;
 
                     var sourceFileName = Path.GetFileName(siblingYtdPath);
+                    var rankedDiffuse = ModelTextureMatcher.SelectVariantDiffuse(sourceFileName, texturesInDict);
+                    if (rankedDiffuse != null && variantDiffuse == null)
+                    {
+                        variantDiffuse = rankedDiffuse;
+                        variantDiffuseSource = sourceFileName;
+                    }
+                    if (isPreferredFile && rankedDiffuse != null)
+                    {
+                        preferredPrimaryDiffuse = rankedDiffuse;
+                        preferredPrimaryDiffuseSource = sourceFileName;
+                    }
                     foreach (var tex in texturesInDict)
                     {
                         var key = ModelTextureMatcher.NormalizeTextureKey(tex.Name);
@@ -269,7 +287,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                                 siblingPrimaryDiffuse = tex;
                                 siblingPrimaryDiffuseSource = sourceFileName;
                             }
-                            if (isPreferredFile && preferredPrimaryDiffuse == null)
+                            if (isPreferredFile && !preferredIsVariant && preferredPrimaryDiffuse == null)
                             {
                                 preferredPrimaryDiffuse = tex;
                                 preferredPrimaryDiffuseSource = sourceFileName;
@@ -282,7 +300,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                         siblingPrimaryDiffuse = YtdTextureDecoder.SelectBestThumbnailTexture(ytdFile) ?? texturesInDict[0];
                         siblingPrimaryDiffuseSource = sourceFileName;
                     }
-                    if (isPreferredFile && preferredPrimaryDiffuse == null)
+                    if (isPreferredFile && !preferredIsVariant && preferredPrimaryDiffuse == null)
                     {
                         preferredPrimaryDiffuse = YtdTextureDecoder.SelectBestThumbnailTexture(ytdFile) ?? texturesInDict[0];
                         preferredPrimaryDiffuseSource = sourceFileName;
@@ -308,7 +326,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             }
             else if (allowRandomDiffuseFallback)
             {
-                diffuseTexture ??= siblingPrimaryDiffuse;
+                diffuseTexture = variantDiffuse ?? siblingPrimaryDiffuse;
             }
 
             var scene = new NativeModelScene
@@ -459,9 +477,28 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                     string sharedKey = null;
 
                     var lookupKey = ModelTextureMatcher.NormalizeTextureKey(textureItem.DisplayName);
+                    if (!isFragmentDocument && (!hasPreferredOverride || preferredPrimaryDiffuse == null) && variantDiffuse != null &&
+                        IsDiffuseSampler(textureItem.SamplerName) &&
+                        ModelTextureMatcher.IsVariantDiffuseReference(textureItem.DisplayName, variantDiffuseSource))
+                    {
+                        resolvedTex = variantDiffuse;
+                        resolvedSource = variantDiffuseSource;
+                        resolvedStatus = "Resolved";
+                        resolvedFormat = resolvedTex.Format.ToString();
+                        resolvedDimensions = $"{resolvedTex.Width}x{resolvedTex.Height}";
+                    }
                     if (hasPreferredOverride)
                     {
-                        if (!string.IsNullOrEmpty(lookupKey) && preferredTexturesByKey.TryGetValue(lookupKey, out var prefExact))
+                        if (preferredIsVariant && IsDiffuseSampler(textureItem.SamplerName) &&
+                            ModelTextureMatcher.IsVariantDiffuseReference(textureItem.DisplayName, preferredYtdPath))
+                        {
+                            if (preferredPrimaryDiffuse != null)
+                            {
+                                resolvedTex = preferredPrimaryDiffuse;
+                                resolvedSource = preferredPrimaryDiffuseSource;
+                            }
+                        }
+                        else if (!string.IsNullOrEmpty(lookupKey) && preferredTexturesByKey.TryGetValue(lookupKey, out var prefExact))
                         {
                             resolvedTex = prefExact.Texture;
                             resolvedSource = prefExact.SourceName;
@@ -494,7 +531,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                             resolvedTex = diffuseTexture ?? siblingPrimaryDiffuse;
                             if (resolvedTex != null && string.IsNullOrWhiteSpace(resolvedSource))
                             {
-                                resolvedSource = siblingPrimaryDiffuseSource;
+                                resolvedSource = ReferenceEquals(resolvedTex, variantDiffuse) ? variantDiffuseSource : siblingPrimaryDiffuseSource;
                             }
                         }
 
@@ -573,6 +610,14 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 if (!string.IsNullOrEmpty(primary.Key))
                 {
                     nativeMesh.TextureFile = primary.Key;
+                    var bound = nativeMesh.Textures.FirstOrDefault(texture => texture.FileName == primary.Key && texture.ResolvedTexture != null);
+                    if (bound != null && bound.Source.EndsWith(".ytd", StringComparison.OrdinalIgnoreCase) &&
+                        (scene.AppliedYtdName == null || bound.Source.Equals(preferredPrimaryDiffuseSource, StringComparison.OrdinalIgnoreCase) ||
+                         bound.Source.Equals(variantDiffuseSource, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        scene.AppliedYtdName = bound.Source;
+                        scene.AppliedYtdTextureName = bound.ResolvedTexture.Name;
+                    }
                 }
                 else if (isFragmentDocument)
                 {
@@ -583,6 +628,12 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                     nativeMesh.TextureFile = (textureReferences.Count > 0 || distinctShaderCount <= 1)
                         ? (diffuseFileKey ?? string.Empty)
                         : string.Empty;
+                    if (nativeMesh.TextureFile.Length > 0 && diffuseTexture != null && scene.AppliedYtdName == null)
+                    {
+                        scene.AppliedYtdName = ReferenceEquals(diffuseTexture, preferredPrimaryDiffuse) ? preferredPrimaryDiffuseSource :
+                            ReferenceEquals(diffuseTexture, variantDiffuse) ? variantDiffuseSource : siblingPrimaryDiffuseSource;
+                        scene.AppliedYtdTextureName = diffuseTexture.Name;
+                    }
                 }
 
                 var flags = vertices?.Info?.Flags ?? 0;
@@ -764,8 +815,6 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             scene.NativeSkeletonTemplate = skeleton;
             scene.IsWeapon = DetectWeaponModel(fullPath, scene.Bones);
 
-            AppLog.Write(FormattableString.Invariant(
-                $"[MODEL_VIEWER] {name} resourceReadMs={readMs:F1} resourceUnpackMs={unpackMs:F1} resourceParseMs={parseMs:F1} sceneBuildMs={resourceWatch.Elapsed.TotalMilliseconds:F1}"));
             return scene;
         }
 

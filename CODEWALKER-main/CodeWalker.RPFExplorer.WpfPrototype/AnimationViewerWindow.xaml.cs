@@ -27,6 +27,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         private YcdPreviewEngine engine;
         private YcdPreviewEngine.ClipDescriptor clip;
         private YcdVehiclePreview vehicle;
+        private YcdVehiclePreview clipModel;
         private WeaponPedAnimationController ped;
         private WeaponPedAnimationController.StanceClip stance;
         private NativeAnimationClip skeletonClip;
@@ -83,7 +84,11 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 if (engine.IsVehicleAnimation)
                 {
                     LoadingText.Text = "Поиск модели транспорта…";
-                    vehicle = await YcdVehiclePreview.LoadAsync(sourcePath, sourceArchive, sourceEntry, token);
+                    try { vehicle = await YcdVehiclePreview.LoadAsync(sourcePath, sourceArchive, sourceEntry, token); }
+                    catch (Exception ex) when (YcdVehiclePreview.IsAssetReadError(ex))
+                    {
+                        AppLog.Write("YCD vehicle: " + ex.Message);
+                    }
                     token.ThrowIfCancellationRequested();
                     SkeletonToggle.IsEnabled = false;
                     if (vehicle != null)
@@ -161,36 +166,72 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             LayersText.Text = Timeline.Tracks.Count.ToString("N0");
             FitTimeline();
             UpdatePlayhead();
-            ModelText.Text = engine.IsVehicleAnimation ? "Транспорт" : "Подбор PED…";
+            ModelText.Text = "Поиск модели…";
             LoadingText.Text = ModelText.Text;
             LoadingText.Visibility = Visibility.Visible;
 
             try
             {
-                if (engine.IsVehicleAnimation)
+                var previousModel = clipModel;
+                var matchedModel = vehicle;
+                if (matchedModel == null)
                 {
-                    ModelText.Text = vehicle == null ? "Модель не найдена" : "Модель из архива";
-                    LoadingText.Text = "Выберите модель кнопкой в верхней панели";
-                    LoadingText.Visibility = vehicle == null ? Visibility.Visible : Visibility.Collapsed;
-                    sceneReady = vehicle != null;
+                    try { matchedModel = await YcdVehiclePreview.FindCompanionAsync(sourcePath, sourceArchive, sourceEntry, item, token); }
+                    catch (Exception ex) when (YcdVehiclePreview.IsAssetReadError(ex))
+                    {
+                        AppLog.Write("YCD companion: " + ex.Message);
+                    }
+                    token.ThrowIfCancellationRequested();
+                }
+                clipModel = matchedModel;
+                if (matchedModel != null)
+                {
+                    if (!ReferenceEquals(previousModel, matchedModel) && !ReferenceEquals(vehicle, matchedModel))
+                    {
+                        var prepared = await Task.Run(() => NativeModelRenderer.PrepareScene(matchedModel.Scene, token), token);
+                        token.ThrowIfCancellationRequested();
+                        renderer.SetPreparedScene(prepared, preserveCamera: previousModel != null);
+                    }
+                    activePed = null;
+                    ped = null;
+                    skeletonClip = null;
+                    renderer.SetAnimation(null);
+                    SkeletonToggle.IsEnabled = matchedModel.HasSkeleton && !engine.IsVehicleAnimation;
+                    renderer.SetSkeleton(SkeletonToggle.IsEnabled && SkeletonToggle.IsChecked == true);
+                    ModelText.Text = matchedModel.HasAnimatedMeshes ? matchedModel.ModelName : matchedModel.ModelName + " · статическая модель";
+                    LoadingText.Visibility = Visibility.Collapsed;
+                    sceneReady = true;
                 }
                 else
                 {
+                    SkeletonToggle.IsEnabled = true;
                     var previousPed = activePed;
                     var preview = await Task.Run(() =>
                     {
-                        var match = engine.FindCompatiblePed(item, sourceEntry, token);
-                        if (match != null && match == previousPed)
-                            return (Id: match, Prepared: (NativeModelRenderer.PreparedModelScene)null,
-                                Ped: (WeaponPedAnimationController)null, Fallback: (NativeAnimationClip)null);
-                        if (match != null)
+                        try
                         {
-                            var (model, rig) = FreemodePedService.CreateAnimationPreviewPed(match, token);
-                            if (model != null)
-                                return (Id: match, Prepared: NativeModelRenderer.PrepareScene(model, token),
-                                    Ped: WeaponPedAnimationController.CreateForYcd(model, rig), Fallback: (NativeAnimationClip)null);
+                            var match = engine.IsVehicleAnimation ? null : engine.FindCompatiblePed(item, sourceEntry, token);
+                            if (match != null && match == previousPed)
+                                return (Id: match, Prepared: (NativeModelRenderer.PreparedModelScene)null,
+                                    Ped: (WeaponPedAnimationController)null, Fallback: (NativeAnimationClip)null);
+                            if (match != null)
+                            {
+                                var (model, rig) = FreemodePedService.CreateAnimationPreviewPed(match, token);
+                                if (model != null)
+                                    return (Id: match, Prepared: NativeModelRenderer.PrepareScene(model, token),
+                                        Ped: WeaponPedAnimationController.CreateForYcd(model, rig), Fallback: (NativeAnimationClip)null);
+                            }
                         }
-                        var fallback = engine.BuildAnimationClip(item.Index);
+                        catch (Exception ex) when (YcdVehiclePreview.IsAssetReadError(ex))
+                        {
+                            AppLog.Write("YCD ped: " + ex.Message);
+                        }
+                        NativeAnimationClip fallback = null;
+                        try { fallback = engine.BuildAnimationClip(item.Index, token); }
+                        catch (Exception ex) when (YcdVehiclePreview.IsAssetReadError(ex))
+                        {
+                            AppLog.Write("YCD skeleton: " + ex.Message);
+                        }
                         return (Id: (string)null, Prepared: NativeModelRenderer.PrepareScene(YcdPreviewEngine.BuildSceneFromClipPose(fallback), token),
                             Ped: (WeaponPedAnimationController)null, Fallback: fallback);
                     }, token);
@@ -204,7 +245,9 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                     skeletonClip = preview.Fallback;
                     renderer.SetAnimation(skeletonClip);
                     renderer.SetAnimationPlaying(false);
-                    renderer.SetSkeleton(skeletonClip != null || SkeletonToggle.IsChecked == true);
+                    var skeletonOnly = activePed == null && skeletonClip != null;
+                    renderer.SetSkeleton(skeletonOnly || SkeletonToggle.IsChecked == true);
+                    if (skeletonOnly) renderer.SetStandardView("front");
                     ModelText.Text = activePed switch
                     {
                         "male" => "mp_m_freemode_01",
@@ -212,10 +255,11 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                         "player_zero" => "Майкл · player_zero",
                         "player_one" => "Франклин · player_one",
                         "player_two" => "Тревор · player_two",
-                        _ => "Скелет"
+                        _ => skeletonOnly ? "Скелет · модель не найдена" : "Модель не найдена"
                     };
-                    LoadingText.Visibility = Visibility.Collapsed;
-                    sceneReady = true;
+                    sceneReady = ped != null || skeletonOnly;
+                    LoadingText.Text = "Для этого клипа не удалось найти модель или скелет";
+                    LoadingText.Visibility = sceneReady ? Visibility.Collapsed : Visibility.Visible;
                 }
                 previousRender = null;
                 StatusText.Text = $"{clip.Name} · {ModelText.Text}";
@@ -277,7 +321,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             UpdatePlayhead();
             if (!sceneReady || clip == null) return;
             var sample = (float)Math.Min(time, Math.Max(0, clip.Duration - .0001));
-            if (vehicle != null) vehicle.Apply(renderer, stance, sample);
+            if (clipModel != null) clipModel.Apply(renderer, stance, sample);
             else if (ped != null) ped.ApplyYcdPose(renderer, stance, sample);
             else if (skeletonClip != null) renderer.SetAnimationTime(sample);
         }
@@ -287,10 +331,8 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             var x = Timeline.PixelAt(time);
             Canvas.SetLeft(Playhead, x);
             Canvas.SetLeft(PlayheadCap, x - 4.75);
-            Timecode.Text = $"{FormatTime(time)} / {FormatTime(Timeline.Duration)}";
+            Timecode.Text = $"{AnimationTimelineView.FormatTime(time)} / {AnimationTimelineView.FormatTime(Timeline.Duration)}";
         }
-
-        private static string FormatTime(double seconds) => TimeSpan.FromSeconds(seconds).ToString(@"mm\:ss\.fff");
 
         private void SetPlaying(bool value)
         {
@@ -332,8 +374,13 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
 
         private void RefreshTimelineExtent()
         {
-            Timeline.UpdateExtent(TimelineScroll.ViewportWidth, TimelineScroll.ViewportHeight);
+            Timeline.UpdateExtent(TimelineScroll.ViewportWidth);
             UpdatePlayhead();
+        }
+
+        private void ViewerLayout_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            TimelineScroll.MaxHeight = AnimationTimelineView.HeightLimit(e.NewSize.Height);
         }
 
         private void ZoomTimeline(double scale, double offset)

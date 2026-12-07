@@ -803,7 +803,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             return candidates.FirstOrDefault(d => !string.IsNullOrWhiteSpace(d)) ?? candidates[1];
         }
 
-        private static RpfResourceFileEntry CreateEntry(string fullPath, out byte[] data)
+        internal static RpfResourceFileEntry CreateEntry(string fullPath, out byte[] data)
         {
             var name = Path.GetFileName(fullPath);
             var lower = name.ToLowerInvariant();
@@ -827,7 +827,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             return entry;
         }
 
-        private static NativeMesh CloneMesh(
+        internal static NativeMesh CloneMesh(
             NativeMesh source,
             NumericsVector3[] positions,
             NumericsVector3[] normals,

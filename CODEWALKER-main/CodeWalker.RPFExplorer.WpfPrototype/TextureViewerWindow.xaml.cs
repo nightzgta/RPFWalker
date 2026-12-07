@@ -9,6 +9,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -27,18 +28,19 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
 
         private readonly string inputPath;
         private readonly string sourcePath;
-        private readonly string originalPath;
         private readonly string workspaceDirectory;
         private readonly ObservableCollection<TextureItem> items = new ObservableCollection<TextureItem>();
         private readonly Func<string, Task> saveCallback;
+        private readonly Func<CancellationToken, Task<byte[]>> readInput;
+        private readonly Func<CancellationToken, RpfPreviewResource> readPreviewResource;
         private readonly Stack<string> undo = new Stack<string>();
         private readonly object cacheLock = new object();
         private readonly Dictionary<MipCacheKey, BitmapSource> currentMipCache = new Dictionary<MipCacheKey, BitmapSource>();
         private readonly LinkedList<MipCacheKey> currentMipLru = new LinkedList<MipCacheKey>();
         private readonly List<int> thumbnailMipsUsed = new List<int>();
 
-        private YtdFile workingYtd;
-        private Task workspaceInitTask;
+        private byte[] initialInputHash;
+        private bool initialInputUnpacked;
         private CancellationTokenSource windowCancellation = new CancellationTokenSource();
         private CancellationTokenSource thumbnailCancellation;
         private CancellationTokenSource previewCancellation;
@@ -52,11 +54,13 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         private int decodedPreviewMipCount;
         private bool modified;
         private bool workspacePrepared;
+        private bool writing;
         private double previewZoom = 1.0;
 
-        internal bool IsOriginalPrepared { get; private set; }
+        internal bool IsOriginalPrepared => workspacePrepared;
         internal double LastOpenMs { get; private set; }
-        internal double LastOriginalPrepareMs { get; private set; }
+        internal double LastMetadataMs { get; private set; }
+        internal double LastFirstTextureMs { get; private set; }
         internal int DecodedPreviewMipCount => Volatile.Read(ref decodedPreviewMipCount);
 
         internal IReadOnlyList<int> ThumbnailMipIndicesUsed
@@ -68,10 +72,19 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         }
 
         public TextureViewerWindow(string inputPath, string displayName, Func<string, Task> saveCallback = null)
+            : this(inputPath, displayName, saveCallback, token => File.ReadAllBytesAsync(inputPath, token))
+        {
+        }
+
+        internal TextureViewerWindow(string inputPath, string displayName, Func<string, Task> saveCallback,
+            Func<CancellationToken, Task<byte[]>> readInput,
+            Func<CancellationToken, RpfPreviewResource> readPreviewResource = null)
         {
             InitializeComponent();
             this.inputPath = inputPath;
             this.saveCallback = saveCallback;
+            this.readInput = readInput;
+            this.readPreviewResource = readPreviewResource;
             if (CheckerboardBorder != null)
             {
                 CheckerboardBorder.Visibility = ExplorerSettings.Current.TextureShowCheckerboard
@@ -84,7 +97,6 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 (string.IsNullOrWhiteSpace(TextureFilterBox?.Text) || item.Name.IndexOf(TextureFilterBox.Text.Trim(), StringComparison.OrdinalIgnoreCase) >= 0);
 
             workspaceDirectory = Path.Combine(Path.GetTempPath(), "RpfExplorer", "TextureViewer", Guid.NewGuid().ToString("N"));
-            originalPath = Path.Combine(workspaceDirectory, "original.ytd");
             sourcePath = Path.Combine(workspaceDirectory, "working.ytd");
 
             StatusText.Text = "Загрузка списка текстур…";
@@ -97,19 +109,23 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         internal Task WaitForActivePreviewAsync() => activePreviewTask ?? Task.CompletedTask;
         internal Task WaitForThumbnailsAsync() => thumbnailPopulationTask ?? Task.CompletedTask;
 
-        private Task EnsureWorkspaceInitializedAsync()
+        private async Task EnsureWorkspaceInitializedAsync()
         {
-            if (workspacePrepared) return Task.CompletedTask;
-            if (workspaceInitTask != null) return workspaceInitTask;
-
-            workspaceInitTask = Task.Run(() =>
+            if (workspacePrepared) return;
+            if (initialInputHash == null) throw new InvalidOperationException("Дождитесь загрузки YTD.");
+            var token = windowCancellation.Token;
+            var expectedHash = initialInputHash;
+            var validateUnpacked = initialInputUnpacked;
+            await Task.Run(async () =>
             {
+                var bytes = await readInput(token).ConfigureAwait(false);
+                var fingerprint = validateUnpacked ? RpfPreviewResource.FromPacked(bytes).HashContents() : SHA256.HashData(bytes);
+                if (!fingerprint.AsSpan().SequenceEqual(expectedHash))
+                    throw new InvalidOperationException("Исходный YTD изменился. Откройте его заново перед редактированием.");
                 Directory.CreateDirectory(workspaceDirectory);
-                File.Copy(inputPath, originalPath, true);
-                File.Copy(inputPath, sourcePath, true);
-                workspacePrepared = true;
-            });
-            return workspaceInitTask;
+                await File.WriteAllBytesAsync(sourcePath, bytes, token).ConfigureAwait(false);
+            }, token);
+            workspacePrepared = true;
         }
 
         private async Task LoadTexturesAsync(string selectName = null)
@@ -117,11 +133,13 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             var openWatch = Stopwatch.StartNew();
             var generation = ++loadGeneration;
             var isInitialLoad = !initialLoadCompleted.Task.IsCompleted;
+            var token = windowCancellation.Token;
+            var readWorkspace = workspacePrepared;
 
             CancelAndDisposeAsync(ref thumbnailCancellation);
             CancelAndDisposeAsync(ref previewCancellation);
-            thumbnailCancellation = new CancellationTokenSource();
-            var thumbToken = CancellationTokenSource.CreateLinkedTokenSource(windowCancellation.Token, thumbnailCancellation.Token).Token;
+            thumbnailCancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
+            var thumbToken = thumbnailCancellation.Token;
 
             lock (cacheLock)
             {
@@ -132,12 +150,36 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
 
             try
             {
-                await EnsureWorkspaceInitializedAsync();
-
                 var metadataWatch = Stopwatch.StartNew();
-                var loaded = await Task.Run(() =>
+                var loaded = await Task.Run(async () =>
                 {
-                    var ytd = YtdTextureDecoder.LoadYtd(sourcePath);
+                    byte[] hash = null;
+                    YtdFile ytd = null;
+                    var preview = readWorkspace ? null : readPreviewResource?.Invoke(token);
+                    if (preview != null)
+                    {
+                        try
+                        {
+                            ytd = YtdTextureDecoder.LoadYtd(inputPath, preview);
+                            hash = preview.HashContents();
+                        }
+                        catch (Exception ex) when (ex is not OperationCanceledException)
+                        {
+                            AppLog.Write("[TEXTURE_VIEWER] Native resource preview failed: " + ex.Message);
+                            preview = null;
+                            ytd = null;
+                        }
+                    }
+                    if (readWorkspace)
+                    {
+                        ytd = YtdTextureDecoder.LoadYtd(sourcePath);
+                    }
+                    else if (ytd == null)
+                    {
+                        var data = await readInput(token).ConfigureAwait(false);
+                        ytd = YtdTextureDecoder.LoadYtd(inputPath, data);
+                        hash = SHA256.HashData(data);
+                    }
                     var textures = YtdTextureDecoder.GetTextures(ytd);
                     var list = new List<TextureItem>(textures.Count);
                     for (var i = 0; i < textures.Count; i++)
@@ -160,13 +202,18 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                             Flags = tex.UsageFlags.ToString()
                         });
                     }
-                    return (ytd, list);
-                }, windowCancellation.Token);
+                    return (list, hash, unpacked: preview != null);
+                }, token);
                 metadataWatch.Stop();
+                LastMetadataMs = metadataWatch.Elapsed.TotalMilliseconds;
 
-                if (generation != loadGeneration || windowCancellation.IsCancellationRequested) return;
+                if (generation != loadGeneration || token.IsCancellationRequested) return;
 
-                workingYtd = loaded.ytd;
+                if (initialInputHash == null)
+                {
+                    initialInputHash = loaded.hash;
+                    initialInputUnpacked = loaded.unpacked;
+                }
                 items.Clear();
                 foreach (var item in loaded.list)
                 {
@@ -178,6 +225,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 var selected = items.FirstOrDefault(x => string.Equals(x.Name, selectName, StringComparison.OrdinalIgnoreCase))
                     ?? items.FirstOrDefault();
 
+                var previewWatch = Stopwatch.StartNew();
                 if (selected != null)
                 {
                     if (ReferenceEquals(TextureList.SelectedItem, selected))
@@ -198,6 +246,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
 
                 openWatch.Stop();
                 LastOpenMs = openWatch.Elapsed.TotalMilliseconds;
+                LastFirstTextureMs = previewWatch.Elapsed.TotalMilliseconds;
                 AppLog.Write(string.Format(CultureInfo.InvariantCulture,
                     "[TEXTURE_VIEWER] openMs={0:F1} metadataMs={1:F1} textures={2} decodedMips={3} originalPrepared={4}",
                     LastOpenMs, metadataWatch.Elapsed.TotalMilliseconds, items.Count, DecodedPreviewMipCount, IsOriginalPrepared));
@@ -552,21 +601,30 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
 
         private async void Undo_Click(object sender, RoutedEventArgs e)
         {
+            if (writing) return;
             if (undo.Count == 0) { StatusText.Text = "Нет операций для отмены"; return; }
-            await EnsureWorkspaceInitializedAsync();
-            var snapshot = undo.Pop();
-            File.Copy(snapshot, sourcePath, true);
-            File.Delete(snapshot);
-            modified = true;
-            UpdateModifiedState();
-            await LoadTexturesAsync();
-            StatusText.Text = "Последняя операция отменена";
+            writing = true;
+            try
+            {
+                var snapshot = undo.Peek();
+                File.Copy(snapshot, sourcePath, true);
+                undo.Pop();
+                File.Delete(snapshot);
+                modified = true;
+                UpdateModifiedState();
+                await LoadTexturesAsync();
+                StatusText.Text = "Последняя операция отменена";
+            }
+            catch (Exception ex) { StatusText.Text = "Ошибка отмены: " + ex.Message; }
+            finally { writing = false; }
         }
 
         private async void Save_Click(object sender, RoutedEventArgs e)
         {
+            if (writing) return;
             if (!modified) { StatusText.Text = "Нет изменений"; return; }
             if (saveCallback == null) { StatusText.Text = "Этот YTD открыт только для чтения"; return; }
+            writing = true;
             try
             {
                 await saveCallback(sourcePath);
@@ -576,15 +634,20 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 StatusText.Text = "YTD сохранён";
             }
             catch (Exception ex) { StatusText.Text = "Ошибка сохранения: " + ex.Message; }
+            finally { writing = false; }
         }
 
         private async Task MutateAsync(string selectName, string command, params string[] args)
         {
-            await EnsureWorkspaceInitializedAsync();
+            if (writing) return;
+            writing = true;
             var output = sourcePath + ".edited.ytd";
+            var hasSnapshot = false;
             try
             {
+                await EnsureWorkspaceInitializedAsync();
                 PushUndo();
+                hasSnapshot = true;
                 StatusText.Text = "Запись YTD…";
                 var handled = await Task.Run(() => InProcessYtdEditor.TryExecute(command, args, output));
                 if (!handled)
@@ -595,15 +658,21 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 await LoadTexturesAsync(selectName);
                 StatusText.Text = "Изменение готово. Нажмите «Сохранить».";
             }
-            catch (Exception ex) { RestoreFailedMutation(output); StatusText.Text = ex.Message; }
+            catch (Exception ex)
+            {
+                if (hasSnapshot) RestoreFailedMutation(output);
+                StatusText.Text = ex.Message;
+            }
+            finally { writing = false; }
         }
 
-        private void PushUndo() { var path = Path.Combine(Path.GetDirectoryName(originalPath), "undo-" + Guid.NewGuid().ToString("N") + ".ytd"); File.Copy(sourcePath, path, true); undo.Push(path); }
+        private void PushUndo() { var path = Path.Combine(workspaceDirectory, "undo-" + Guid.NewGuid().ToString("N") + ".ytd"); File.Copy(sourcePath, path, true); undo.Push(path); }
         private void CommitOutput(string output) { if (!File.Exists(output)) throw new InvalidDataException("Host не создал выходной YTD"); File.Copy(output, sourcePath, true); File.Delete(output); modified = true; UpdateModifiedState(); }
         private void RestoreFailedMutation(string output) { try { if (File.Exists(output)) File.Delete(output); } catch { } if (undo.Count > 0) { var snapshot = undo.Pop(); try { File.Copy(snapshot, sourcePath, true); File.Delete(snapshot); } catch { } } }
 
         private void Window_Closing(object sender, CancelEventArgs e)
         {
+            if (writing) { e.Cancel = true; return; }
             if (!modified) return;
             var result = DarkConfirmDialog.Show(
                 this,

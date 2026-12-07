@@ -27,7 +27,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         private readonly string sourcePath;
         private readonly Func<string, Task> saveCallback;
         private readonly Func<Action<string>, CancellationToken, Task<string>> asyncPreparePath;
-        internal Func<CancellationToken, byte[]> ReadArchiveModel { get; init; }
+        internal Func<CancellationToken, RpfPreviewResource> ReadArchiveModel { get; init; }
         internal Func<CancellationToken, Task> PrepareArchiveTextures { get; init; }
         private string sceneDirectory;
         private long fileSizeBytes;
@@ -89,7 +89,6 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         private string activePedLocomotionKey = "ped_idle";
         private bool pedLocomotionPlaying = true;
         private readonly List<ClothingYtdOption> clothingYtdOptions = new List<ClothingYtdOption>();
-        private string activePreferredYtdPath;
         private bool updatingClothingYtdUi;
         private int clothingYtdSwitchVersion;
         private Task clothingYtdDiscoveryTask = Task.CompletedTask;
@@ -231,10 +230,10 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                         readArchiveModel: allowNative && ReadArchiveModel != null && !File.Exists(extractedPath) ? () =>
                         {
                             var readWatch = Stopwatch.StartNew();
-                            var bytes = ReadArchiveModel(token);
+                            var resource = ReadArchiveModel(token);
                             nativeReadMs += readWatch.Elapsed.TotalMilliseconds;
-                            if (bytes != null) SetModelSize(bytes.LongLength);
-                            return bytes;
+                            if (resource != null) SetModelSize(resource.PackedSize);
+                            return resource;
                         } : null);
                 }
                 try
@@ -301,6 +300,8 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                     {
                         ConvertMs = convertMs,
                         ConvertCacheHit = convertCacheHit,
+                        ArchiveReadMs = nativeReadMs,
+                        CompanionTexturesMs = texturesWatch.Elapsed.TotalMilliseconds,
                         SceneParseMs = sceneParseMs,
                         GpuUploadMs = frameMetrics.GpuUploadMs,
                         FirstFrameMs = frameMetrics.FirstFrameMs,
@@ -2237,31 +2238,10 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             {
                 try
                 {
-                    var allEntries = await VehicleTuningService.SearchArchiveEntriesAsync(sourceArchivePath, token);
-                    var archivePrefix = Path.GetFileName(sourceArchivePath) + "\\";
-                    string NormalizeDir(string p)
-                    {
-                        var norm = (p ?? string.Empty).Replace('/', '\\').Trim('\\');
-                        if (norm.StartsWith(archivePrefix, StringComparison.OrdinalIgnoreCase))
-                        {
-                            norm = norm.Substring(archivePrefix.Length);
-                        }
-                        return norm;
-                    }
-                    var normalizedSource = NormalizeDir(sourcePath);
-                    var lastSlash = normalizedSource.LastIndexOf('\\');
-                    var parentDir = lastSlash >= 0 ? normalizedSource.Substring(0, lastSlash) : string.Empty;
-                    var sameDirEntries = allEntries
-                        .Where(e => !e.IsDirectory && e.Name.EndsWith(".ytd", StringComparison.OrdinalIgnoreCase))
-                        .Where(e =>
-                        {
-                            var ep = NormalizeDir(e.Path);
-                            var idx = ep.LastIndexOf('\\');
-                            var dir = idx >= 0 ? ep.Substring(0, idx) : string.Empty;
-                            return string.Equals(dir, parentDir, StringComparison.OrdinalIgnoreCase);
-                        })
-                        .ToList();
-                    var archiveYtds = ModelTextureMatcher.FindMatchingYtdNames(displayName, sameDirEntries, e => e.Name);
+                    var parentDir = Path.GetDirectoryName(sourcePath.Replace('/', '\\'));
+                    using var backend = new RpfCliBackend();
+                    var folder = await backend.BrowseAsync(sourceArchivePath, parentDir, null, token);
+                    var archiveYtds = ModelTextureMatcher.FindMatchingYtdNames(displayName, folder.Files, entry => entry.Name);
                     foreach (var ae in archiveYtds)
                     {
                         if (byFileName.TryGetValue(ae.Name, out var existing))
@@ -2314,20 +2294,9 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 {
                     ClothingYtdComboBox.ItemsSource = null;
                     ClothingYtdComboBox.ItemsSource = clothingYtdOptions;
-                    var selectedIdx = 0;
-                    if (!string.IsNullOrWhiteSpace(activePreferredYtdPath))
-                    {
-                        var idx = clothingYtdOptions.FindIndex(o =>
-                            string.Equals(o.LocalFilePath, activePreferredYtdPath, StringComparison.OrdinalIgnoreCase) ||
-                            string.Equals(o.FileName, Path.GetFileName(activePreferredYtdPath), StringComparison.OrdinalIgnoreCase));
-                        if (idx >= 0) selectedIdx = idx;
-                    }
-                    else
-                    {
-                        var firstLocalIdx = clothingYtdOptions.FindIndex(o => !string.IsNullOrEmpty(o.LocalFilePath) && File.Exists(o.LocalFilePath));
-                        if (firstLocalIdx >= 0) selectedIdx = firstLocalIdx;
-                    }
-                    ClothingYtdComboBox.SelectedIndex = selectedIdx;
+                    var appliedName = scene.AppliedYtdName;
+                    ClothingYtdComboBox.SelectedIndex = clothingYtdOptions.FindIndex(option =>
+                        string.Equals(option.FileName, appliedName, StringComparison.OrdinalIgnoreCase));
                     if (ClothingYtdCountText != null) ClothingYtdCountText.Text = options.Count > 1 ? $"{options.Count} шт." : "1 шт.";
                     UpdateClothingYtdNavButtons();
                 }
@@ -2355,8 +2324,11 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             if (ClothingYtdNextButton != null) ClothingYtdNextButton.IsEnabled = count > 1;
             if (ClothingYtdStatusText != null)
             {
-                var opt = ClothingYtdComboBox?.SelectedItem as ClothingYtdOption;
-                ClothingYtdStatusText.Text = opt != null ? opt.FileName : string.Empty;
+                var applied = baseScene?.AppliedYtdName;
+                var texture = baseScene?.AppliedYtdTextureName;
+                ClothingYtdStatusText.Text = string.IsNullOrEmpty(applied) ? "Вариант YTD не применён" :
+                    string.IsNullOrEmpty(texture) || string.Equals(Path.GetFileNameWithoutExtension(applied), texture, StringComparison.OrdinalIgnoreCase)
+                        ? applied : $"{applied} · {texture}";
             }
         }
 
@@ -2433,7 +2405,6 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                     return;
                 }
 
-                activePreferredYtdPath = localYtd;
                 StatusText.Text = "Применение текстур " + option.FileName + "…";
 
                 NativeModelScene nextBase = null;
@@ -2446,7 +2417,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 await Task.Run(() =>
                 {
                     token.ThrowIfCancellationRequested();
-                    nextBase = InProcessModelSceneLoader.LoadOrGetCached(extractedPath, sceneDirectory, out _, token, activePreferredYtdPath);
+                    nextBase = InProcessModelSceneLoader.LoadOrGetCached(extractedPath, sceneDirectory, out _, token, localYtd);
                     nextScene = showPed
                         ? FreemodePedService.ComposeWithPed(nextBase, displayName, gender, token)
                         : nextBase;
@@ -2462,6 +2433,20 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 await InvokeOnUiThreadAsync(async () =>
                 {
                     if (token.IsCancellationRequested || renderer == null || version != Volatile.Read(ref clothingYtdSwitchVersion)) return;
+                    if (ModelTextureMatcher.IsVariantDictionary(option.FileName) &&
+                        !string.Equals(nextBase.AppliedYtdName, option.FileName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        updatingClothingYtdUi = true;
+                        try
+                        {
+                            ClothingYtdComboBox.SelectedIndex = clothingYtdOptions.FindIndex(item =>
+                                string.Equals(item.FileName, baseScene?.AppliedYtdName, StringComparison.OrdinalIgnoreCase));
+                        }
+                        finally { updatingClothingYtdUi = false; }
+                        UpdateClothingYtdNavButtons();
+                        StatusText.Text = $"В {option.FileName} нет подходящей текстуры варианта";
+                        return;
+                    }
                     baseScene = nextBase;
                     currentScene = nextScene;
                     weaponPedController = nextController;
@@ -2550,6 +2535,8 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         {
             public double ConvertMs { get; set; }
             public bool ConvertCacheHit { get; set; }
+            public double ArchiveReadMs { get; set; }
+            public double CompanionTexturesMs { get; set; }
             public double SceneParseMs { get; set; }
             public double GpuUploadMs { get; set; }
             public double FirstFrameMs { get; set; }

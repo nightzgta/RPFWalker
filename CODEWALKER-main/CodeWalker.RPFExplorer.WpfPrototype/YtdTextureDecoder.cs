@@ -20,26 +20,16 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         public static YtdFile LoadYtd(string inputPath)
         {
             if (string.IsNullOrWhiteSpace(inputPath)) throw new ArgumentNullException(nameof(inputPath));
-            var name = Path.GetFileName(inputPath);
-            var lower = name.ToLowerInvariant();
-            var data = File.ReadAllBytes(inputPath);
-            RpfResourceFileEntry entry;
-            if (data.Length >= 16 && BitConverter.ToUInt32(data, 0) == 0x37435352)
-            {
-                entry = RpfFile.CreateResourceFileEntry(ref data, 0);
-                data = ResourceBuilder.Decompress(data);
-            }
-            else
-            {
-                entry = new RpfResourceFileEntry();
-            }
+            return LoadYtd(inputPath, File.ReadAllBytes(inputPath));
+        }
 
-            entry.Name = name;
-            entry.NameLower = lower;
-            entry.Path = inputPath;
-            entry.NameHash = JenkHash.GenHash(lower);
-            entry.ShortNameHash = JenkHash.GenHash(Path.GetFileNameWithoutExtension(lower) ?? lower);
-            return RpfFile.GetFile<YtdFile>(entry, data) ?? throw new InvalidDataException("YTD не распознан: " + name);
+        internal static YtdFile LoadYtd(string inputPath, byte[] data)
+            => LoadYtd(inputPath, RpfPreviewResource.FromPacked(data));
+
+        internal static YtdFile LoadYtd(string inputPath, RpfPreviewResource resource)
+        {
+            var entry = resource.CreateEntry(inputPath);
+            return RpfFile.GetFile<YtdFile>(entry, resource.Data) ?? throw new InvalidDataException("YTD не распознан: " + entry.Name);
         }
 
         public static List<Texture> GetTextures(YtdFile ytd)

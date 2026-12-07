@@ -69,6 +69,11 @@ namespace CodeWalker.ModelConverter
                     SpecializedFileExporter.ExportXml(Full(args[1]), Full(args[2]));
                     return 0;
                 }
+                if (args.Length >= 3 && Is(args[0], "--export-file-xml-directory"))
+                {
+                    SpecializedFileExporter.ExportXmlToDirectory(Full(args[1]), Full(args[2]));
+                    return 0;
+                }
                 if (args.Length >= 3 && Is(args[0], "--export-awc"))
                     return SpecializedFileExporter.ExportAwc(Full(args[1]), Full(args[2])) > 0 ? 0 : 3;
                 if (args.Length >= 4 && Is(args[0], "--probe-animation"))
