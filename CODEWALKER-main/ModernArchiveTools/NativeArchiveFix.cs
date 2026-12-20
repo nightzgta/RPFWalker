@@ -66,10 +66,11 @@ namespace CodeWalker.ModernArchiveTools
             }
         }
 
-        private static string FindDataDirectory()
+        internal static string FindDataDirectory()
         {
             var relatives = new[]
             {
+                "Keys",
                 "keys",
                 Path.Combine("onyx-rpf-utility", "keys"),
                 "archive-fix-cli",

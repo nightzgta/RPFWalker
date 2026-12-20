@@ -39,6 +39,13 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
 
         protected override void OnStartup(StartupEventArgs e)
         {
+            if (EmbeddedMcpCliHost.ShouldHandle(e.Args))
+            {
+                var exitCode = EmbeddedMcpCliHost.Run(e.Args);
+                Environment.Exit(exitCode);
+                return;
+            }
+
             DispatcherUnhandledException += HandleDispatcherException;
             if (!crashHooked)
             {

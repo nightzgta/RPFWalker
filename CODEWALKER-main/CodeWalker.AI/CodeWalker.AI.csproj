@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <AssemblyName>CodeWalker.AI</AssemblyName>
+    <RootNamespace>CodeWalker.AI</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <TieredCompilation>false</TieredCompilation>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\CodeWalker.Core\CodeWalker.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleToAttribute">
+      <_Parameter1>RPF Walker</_Parameter1>
+    </AssemblyAttribute>
+    <Compile Include="..\CodeWalker\ModelViewer\ModelViewerSession.cs" Link="Shared\ModelViewerSession.cs" />
+    <Compile Include="..\CodeWalker\ModelViewer\ModelViewerSceneAdapter.cs" Link="Shared\ModelViewerSceneAdapter.cs" />
+    <Compile Include="..\ModernArchiveTools\NativeArchiveFix.cs" Link="Shared\NativeArchiveFix.cs" />
+  </ItemGroup>
+
+</Project>

@@ -25,17 +25,16 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="..\ModernImaging\RasterImage.cs" Link="Imaging\RasterImage.cs" />
-    <Compile Include="..\ModernArchiveTools\NativeArchiveFix.cs" Link="NativeArchiveFix.cs" />
     <Content Include="$(PkgMagick_NET-Q8-x64)\Notice.txt" Condition="'$(PkgMagick_NET-Q8-x64)' != ''"
              Link="ThirdPartyNotices\Magick.NET.txt" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\..\NOTICE.md" Link="ThirdPartyNotices\RPFWalker.md" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="Rendering\VorticeWpf\License.txt" Link="ThirdPartyNotices\Vortice.Wpf.txt" CopyToPublishDirectory="PreserveNewest" />
     <ProjectReference Include="..\CodeWalker.Core\CodeWalker.Core.csproj" />
+    <ProjectReference Include="..\CodeWalker.AI\CodeWalker.AI.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="..\CodeWalker\Tools\WeatherTool.cs" Link="Shared\WeatherTool.cs" />
     <Compile Include="..\CodeWalker\Tools\SpriteSheetTool.cs" Link="Shared\SpriteSheetTool.cs" />
-    <Compile Include="..\CodeWalker\ModelViewer\ModelViewerSession.cs" Link="ModelViewer\ModelViewerSession.cs" />
-    <Compile Include="..\CodeWalker\ModelViewer\ModelViewerSceneAdapter.cs" Link="ModelViewer\ModelViewerSceneAdapter.cs" />
   </ItemGroup>
   <ItemGroup Condition="Exists('..\native\rpf_native\target\release\rpf_native.dll')">
     <Content Include="..\native\rpf_native\target\release\rpf_native.dll" Link="rpf_native.dll" CopyToOutputDirectory="PreserveNewest" />

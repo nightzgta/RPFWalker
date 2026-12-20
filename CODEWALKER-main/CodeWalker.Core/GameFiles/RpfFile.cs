@@ -1938,6 +1938,13 @@ namespace CodeWalker.GameFiles
             {
                 //the new payload is on disk now, so the old record can finally go.
                 dir.Files.Remove(replacedEntry);
+                //if the replaced entry was a nested RPF, drop its stale RpfFile too: it still points at the old
+                //(now free) blocks, and path lookups would otherwise find the dead archive and write into it.
+                var staleChild = parent.FindChildArchive(replacedEntry);
+                if (staleChild != null)
+                {
+                    parent.Children?.Remove(staleChild);
+                }
                 if (writeHeader)
                 {
                     using (var fstream = File.Open(fpath, FileMode.Open, FileAccess.ReadWrite))

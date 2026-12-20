@@ -165,10 +165,12 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             StateChanged += ModelViewerWindow_StateChanged;
             System.Windows.Media.CompositionTarget.Rendering += CompositionTarget_Rendering;
             Closed += ModelViewerWindow_Closed;
+            RegisterForAiBridge();
         }
 
         private void ModelViewerWindow_Closed(object sender, EventArgs e)
         {
+            UnregisterFromAiBridge();
             vehicleAnimTimer?.Stop();
             StateChanged -= ModelViewerWindow_StateChanged;
             System.Windows.Media.CompositionTarget.Rendering -= CompositionTarget_Rendering;

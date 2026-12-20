@@ -142,6 +142,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             physicalPollTimer.Tick += PhysicalPollTimer_Tick;
             Activated += MainWindow_Activated;
             StatusText.Text = "Поиск папки GTA V…";
+            InitializeAiIntegration();
             Loaded += MainWindow_Loaded;
         }
 
@@ -173,6 +174,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             RebuildRootTabs();
             RebuildPinnedPanel();
             if (currentNode != null) RebuildBreadcrumb(currentNode);
+            SyncAiGtaContext();
             RefreshFileListViewAsync("Настройки применены");
         }
 
@@ -468,6 +470,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 settings.GtaPath = gtaPath;
                 settings.GtaGen9 = isGen9;
                 try { settings.Save(); } catch (Exception ex) { AppLog.Write("GTA SETTINGS SAVE FAIL: " + ex); }
+                SyncAiGtaContext();
             }
 
             var root = await Task.Run(() => RpfNode.FromPhysicalDirectory(gtaPath, "GTA V"));
@@ -2250,6 +2253,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 !File.Exists(Path.Combine(dialog.FolderName, "GTA5.exe"));
             settings.AddDefaultDlcPacksFavorite(dialog.FolderName);
             settings.Save();
+            SyncAiGtaContext();
             var root = await Task.Run(() => RpfNode.FromPhysicalDirectory(dialog.FolderName, "GTA V"));
             suppressTreeSelection = true;
             try
@@ -7372,6 +7376,12 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
 
         private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
         {
+            if (e.Key == Key.A && Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift))
+            {
+                SetAiPanelVisible(!aiPanelVisible);
+                e.Handled = true;
+                return;
+            }
             if (e.Key == Key.BrowserBack) { TriggerMouseBack(); e.Handled = true; return; }
             if (e.Key == Key.BrowserForward) { TriggerMouseForward(); e.Handled = true; return; }
             var editingText = Keyboard.FocusedElement is TextBox;
@@ -7491,6 +7501,13 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         {
             StatusText.Text = title;
             AppLog.Write(title + ": " + exception);
+            if (bridgeOperationDepth > 0)
+            {
+                // Started by an MCP/AI bridge call: a modal dialog would block the awaited operation (and the
+                // tool call) until a human clicks OK. Report the error to the caller instead.
+                lastBridgeOperationError = new InvalidOperationException(title + ": " + exception.Message, exception);
+                return;
+            }
             MessageBox.Show(this, exception.Message + "\n\nЛог:\n" + AppLog.Path, title, MessageBoxButton.OK, MessageBoxImage.Error);
         }
 
@@ -7621,6 +7638,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             ClearSearchTabs();
             CancelAndDisposeAsync(ref localFilterCancellation);
             CancelCurrentOperation();
+            DisposeAiIntegration();
             backend.Dispose();
             base.OnClosed(e);
         }
