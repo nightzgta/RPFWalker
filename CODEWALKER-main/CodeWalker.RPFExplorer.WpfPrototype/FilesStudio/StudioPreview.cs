@@ -175,11 +175,13 @@ internal sealed class StudioPreview(ExplorerSettings settings)
 
     internal static float? CameraAngle(StudioKind kind, bool mounted) => kind switch
     {
-        StudioKind.Bag => mounted ? 3.65f : .52f,
+        // Freemode bind pose. The animation controller uses the opposite heading.
+        >= StudioKind.Bag and <= StudioKind.Decal when mounted => MathF.PI + .16f,
+        StudioKind.Bag => .52f,
         StudioKind.Vehicle => 5.36f,
-        StudioKind.Weapon when mounted => .55f,
+        StudioKind.Weapon when mounted => MathF.PI + .32f,
         StudioKind.Weapon or StudioKind.Attachment => 3.32f,
-        >= StudioKind.Top and <= StudioKind.PedPart => mounted ? .38f : 3.55f,
+        >= StudioKind.Top and <= StudioKind.PedPart => 3.55f,
         StudioKind.Animation => .38f,
         StudioKind.Ped => 3.48f,
         _ => null

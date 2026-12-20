@@ -81,8 +81,12 @@ internal static partial class StudioCatalog
 
     internal sealed record Source(string Path, long Size, long Modified);
 
+    internal const string RootFiles = "Файлы в корне";
+
     internal static string PackFor(string root, string source)
     {
+        if (!source.EndsWith(".rpf", StringComparison.OrdinalIgnoreCase) &&
+            IgnoreCase.Equals(Path.GetDirectoryName(source), Path.TrimEndingDirectorySeparator(root))) return RootFiles;
         var segments = source.Split('\\');
         int dlc = Array.FindLastIndex(segments, s => IgnoreCase.Equals(s, "dlcpacks"));
         if (dlc >= 0 && dlc + 2 < segments.Length) return segments[dlc + 1];
@@ -93,6 +97,22 @@ internal static partial class StudioCatalog
         string parent = Path.GetFileName(Path.TrimEndingDirectorySeparator(root));
         if (relative.Length > 1 && !IgnoreCase.Equals(relative[0], "stream") && !IgnoreCase.Equals(relative[0], "data")) return relative[0];
         return string.IsNullOrEmpty(parent) ? root : parent;
+    }
+
+    // A folder of wearable models often contains a handful of accessory YCDs.
+    // Lead with representative models without relying on folder or server names.
+    internal static bool WardrobeFirst(IEnumerable<StudioAsset> assets)
+    {
+        int clothes = 0, others = 0;
+        foreach (var a in assets)
+        {
+            if (a.Kind is >= StudioKind.Bag and <= StudioKind.Decal) clothes++;
+            else if (a.Kind is StudioKind.Vehicle or StudioKind.Weapon or StudioKind.Ped or StudioKind.Animation or
+                StudioKind.Prop or StudioKind.PedPart or StudioKind.Tuning or StudioKind.Attachment or
+                StudioKind.HighDetail or StudioKind.PedFragment or StudioKind.Map or StudioKind.Archetype
+                || (a.Kind == StudioKind.Other && a.HasPreview)) others++;
+        }
+        return clothes > others;
     }
 
     private static StudioKind ResourceKind(string ext) => ext switch

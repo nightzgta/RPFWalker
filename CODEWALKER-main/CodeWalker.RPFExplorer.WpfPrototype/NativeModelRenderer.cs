@@ -870,6 +870,13 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
 
         public void Focus() => ApplyDefaultCamera(snap: false);
 
+        internal void OffsetOrbitYaw(float radians)
+        {
+            yaw += radians;
+            targetYaw += radians;
+            RequestFrame();
+        }
+
         public void SetFramingOverride(Vector3 center, float radius, float? yawRadians = null, float? pitchRadians = null, bool snap = true)
         {
             SetPerspective();

@@ -139,7 +139,10 @@ internal static partial class StudioCatalog
         // Sort smaller groups separately. Large resource lists use the source order,
         // with explicit title/size sorting always available in the catalog.
         var result = new List<StudioAsset>(all.Count);
-        foreach (var group in all.GroupBy(a => a.Kind).OrderBy(g => g.Key))
+        bool wardrobe = WardrobeFirst(all);
+        int Priority(StudioKind kind) => !wardrobe ? (int)kind : kind == StudioKind.Top ? -1 :
+            kind is >= StudioKind.Bag and <= StudioKind.Decal ? (int)kind : 100 + (int)kind;
+        foreach (var group in all.GroupBy(a => a.Kind).OrderBy(g => Priority(g.Key)))
         {
             token.ThrowIfCancellationRequested();
             var ordered = group.OrderBy(a => a.File.Pack.StartsWith("patch", StringComparison.OrdinalIgnoreCase));

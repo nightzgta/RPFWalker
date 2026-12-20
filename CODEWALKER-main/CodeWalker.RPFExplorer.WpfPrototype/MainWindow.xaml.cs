@@ -5401,6 +5401,23 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
 
         private FilesStudioWindow filesStudio;
 
+        internal async Task RevealStudioFileAsync(StudioFile file)
+        {
+            if (operationRunning) throw new InvalidOperationException("Дождитесь завершения операции.");
+            if (!File.Exists(file.Source)) throw new FileNotFoundException("Файл больше не доступен.", file.Source);
+            SearchBox.Clear();
+            bool loose = file.Entry.Length == 0;
+            var target = new RpfSearchResult
+            {
+                Type = loose ? "physical" : "file", Name = file.Name,
+                Path = loose ? file.Source : file.Entry, Archive = loose ? null : file.Source
+            };
+            await OpenSearchResultAsync(target);
+            if (FileList.SelectedItem is not FileRow row ||
+                !string.Equals(loose ? row.Node?.SourcePath : row.Path, target.Path, StringComparison.OrdinalIgnoreCase))
+                throw new IOException("Не удалось выделить файл в проводнике.");
+        }
+
         private void FilesStudio_Click(object sender, RoutedEventArgs e)
             => ShowFilesStudio(currentNode?.IsPhysicalDirectory == true ? currentNode.SourcePath : currentArchivePath ?? currentNode?.SourcePath);
 

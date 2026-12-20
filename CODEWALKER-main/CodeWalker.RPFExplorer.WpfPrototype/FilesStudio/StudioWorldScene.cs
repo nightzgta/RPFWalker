@@ -11,7 +11,10 @@ namespace CodeWalker.RpfExplorer.WpfPrototype;
 
 internal sealed class StudioWorldScene(StudioWorldIndex index, StudioPreview loader, bool thumbnail, CancellationToken token)
 {
-    internal sealed record Target(string Name, Vector3 Origin, Vector3 Center, float Radius, string Paths);
+    internal sealed record Target(string Name, Vector3 Origin, Vector3 Center, float Radius, StudioFile[] Files)
+    {
+        internal string Paths => string.Join("\n\n", Files.Select(f => f.FullPath));
+    }
     internal sealed record Info(Target[] Targets, string Message, bool Interior, string[] Packs);
     private sealed record Instance(Definition Type, StudioFile Model, StudioFile Texture, YmapEntityDef Entity);
 
@@ -314,7 +317,6 @@ internal sealed class StudioWorldScene(StudioWorldIndex index, StudioPreview loa
         var dependencies = new[] { item.Type.File, item.Model }.Concat(index.Dictionaries(item.Texture)).Distinct().ToArray();
         foreach (var dependency in dependencies)
             if (index.IsLocal(dependency)) usedPacks.Add(dependency.Pack);
-        var paths = string.Join("\n\n", dependencies.Select(f => f.FullPath));
-        targets.Add(new(Name(item.Type), origin, (min + max) * .5f, (max - min).Length() * .5f, paths));
+        targets.Add(new(Name(item.Type), origin, (min + max) * .5f, (max - min).Length() * .5f, dependencies));
     }
 }

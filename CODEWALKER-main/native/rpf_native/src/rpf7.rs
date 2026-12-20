@@ -745,12 +745,56 @@ fn read_toc_name(names_data: &[u8], offset: usize) -> Result<String, RpfErr> {
     }
     let tail = &names_data[offset..];
     let nul_pos = tail.iter().position(|&b| b == 0).unwrap_or(tail.len());
-    let s = String::from_utf8_lossy(&tail[..nul_pos]);
-    if s.chars().count() > 256 {
-        Ok(s.chars().take(256).collect())
-    } else {
-        Ok(s.into_owned())
+    Ok(display_toc_name(&tail[..nul_pos]))
+}
+
+// Clothing packs sometimes number variants with a single byte past 'z'.
+// A lossy UTF-8 conversion collapses many distinct archive paths into one.
+// Keep ordinary UTF-8 intact and escape raw bytes and Windows-invalid '|'
+// with a reversible notation. Double the literal opening delimiter.
+fn display_toc_name(raw: &[u8]) -> String {
+    use std::fmt::Write as _;
+    let mut name = String::with_capacity(raw.len());
+    let mut remaining = 256;
+    for chunk in raw.utf8_chunks() {
+        for c in chunk.valid().chars() {
+            if remaining == 0 { return name; }
+            remaining -= 1;
+            match c {
+                '⟦' => name.push_str("⟦⟦"),
+                '|' => name.push_str("⟦7C⟧"),
+                '\x7f' => name.push_str("⟦7F⟧"),
+                _ => name.push(c),
+            }
+        }
+        for b in chunk.invalid() {
+            if remaining == 0 { return name; }
+            remaining -= 1;
+            let _ = write!(name, "⟦{b:02X}⟧");
+        }
     }
+    name
+}
+
+pub(crate) fn append_toc_name(name: &str, table: &mut Vec<u8>) {
+    let mut tail = name;
+    while let Some(pos) = tail.find('⟦') {
+        table.extend_from_slice(&tail.as_bytes()[..pos]);
+        tail = &tail[pos + '⟦'.len_utf8()..];
+        if let Some(literal) = tail.strip_prefix('⟦') {
+            tail = literal;
+        } else if let Some(hex) = tail.get(..2) {
+            if let Some(rest) = tail[2..].strip_prefix('⟧') {
+                if let Ok(byte @ (0x7c | 0x7f..=0xff)) = u8::from_str_radix(hex, 16) {
+                    table.push(byte);
+                    tail = rest;
+                    continue;
+                }
+            }
+        }
+        table.extend_from_slice("⟦".as_bytes());
+    }
+    table.extend_from_slice(tail.as_bytes());
 }
 
 fn open_archive_read(archive_path: &str) -> Result<(File, String, String, u64, u64), RpfErr> {
@@ -2185,6 +2229,26 @@ pub unsafe extern "C" fn rpf_native_rpf_search(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn variant_names_are_distinct_and_round_trip() {
+        let mut names = std::collections::HashSet::new();
+        for byte in b'a'..=0xff {
+            let raw = [b"jbib_diff_104_".as_slice(), &[byte], b"_uni.ytd"].concat();
+            let name = display_toc_name(&raw);
+            assert!(names.insert(name.to_lowercase()));
+            let mut encoded = Vec::new();
+            append_toc_name(&name, &mut encoded);
+            assert_eq!(encoded, raw);
+        }
+        for literal in ["кофта.ydd", "⟦80⟧.ytd", "⟦⟦.ytd", "a�b"] {
+            let mut encoded = Vec::new();
+            let name = display_toc_name(literal.as_bytes());
+            assert!(!names.contains(&name.to_lowercase()));
+            append_toc_name(&name, &mut encoded);
+            assert_eq!(encoded, literal.as_bytes());
+        }
+    }
 
     #[test]
     fn matches_search_zero_alloc_and_filters() {

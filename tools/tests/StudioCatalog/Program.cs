@@ -72,6 +72,19 @@ Check(StudioCatalog.PackFor(@"D:\Game", @"D:\Game\x64e.rpf") == "x64e.rpf", "bas
 Check(StudioCatalog.PackFor(@"D:\Game", dlc) == "alpha", "pack from GTA root");
 Check(!StudioCatalog.ValidEntry(@"dlc.rpf\..\outside.ydr") && !StudioCatalog.ValidEntry(@"C:\outside.ydr"), "entry scope");
 
+const string custom = @"C:\Demo Folder\Wardrobe 73";
+Check(StudioCatalog.PackFor(custom, custom + @"\dlcpacks\test\dlc.rpf") == "test", "nested DLC");
+Check(StudioCatalog.PackFor(custom, custom + @"\assets\other\dlc.rpf") == "other", "pack without dlcpacks");
+Check(StudioCatalog.PackFor(custom, custom + @"\metadata.json") == StudioCatalog.RootFiles, "root files are not DLC");
+Check(StudioCatalog.PackFor(custom, custom + @"\custom\stream\item.ydd") == "custom", "loose collection");
+var clothes = StudioCatalog.Build([
+    Entry(male + "jbib_104_u.ydd"), Entry(male + "jbib_diff_104_⟦80⟧_uni.ytd"),
+    Entry(male + "jbib_diff_104_⟦81⟧_uni.ytd"), Entry(female + "lowr_009_u.ydd"),
+    Entry(folder + "effect.ycd")
+], default);
+Check(StudioCatalog.WardrobeFirst(clothes) && !StudioCatalog.WardrobeFirst(catalog), "content-aware sort");
+Check(clothes[0].Variants.Select(v => v.FullPath).Distinct().Count() == 2, "extended swatches");
+
 string index = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".bin");
 var source = new StudioCatalog.Source(dlc, 120, 304);
 try

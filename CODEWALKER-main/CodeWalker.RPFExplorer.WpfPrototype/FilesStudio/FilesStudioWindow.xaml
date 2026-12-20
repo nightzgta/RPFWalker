@@ -72,7 +72,7 @@
       <Grid.RowDefinitions><RowDefinition Height="42"/><RowDefinition/><RowDefinition Height="28"/></Grid.RowDefinitions>
       <Border Grid.ColumnSpan="3" Style="{StaticResource FluentHeaderBar}" Padding="8,0">
         <DockPanel VerticalAlignment="Center" Height="28">
-          <Button Click="ChooseSource" Style="{StaticResource GoldButton}" FontSize="10.5" Content="＋ Открыть" Padding="11,0" ToolTip="Выбрать папку или RPF"/>
+          <Button Click="ChooseSource" Style="{StaticResource GoldButton}" FontSize="10.5" Content="＋ Папка" Padding="11,0" ToolTip="Добавить одну или несколько папок"/>
           <Button Style="{StaticResource IconButton}" DockPanel.Dock="Right" Margin="6,0,0,0" Content="&#xE72C;" Click="Refresh" ToolTip="Обновить (F5) · Перестроить индекс (Shift+F5)"/>
           <TextBox DockPanel.Dock="Right" Width="300" x:Name="Query" Style="{StaticResource Search}" Tag="Поиск моделей, файлов и папок…" TextChanged="SearchChanged"/>
           <Button x:Name="SourcePicker" Click="PickSource" Style="{StaticResource OutlineButton}" HorizontalContentAlignment="Stretch"
@@ -219,11 +219,25 @@
                 <TextBlock x:Name="DetailKind" Foreground="{DynamicResource GroupHeaderText}" VerticalAlignment="Center" FontWeight="SemiBold"/>
               </DockPanel>
               <StackPanel DockPanel.Dock="Bottom">
-                <DockPanel Margin="0,10,0,5">
-                  <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE8C8;" Padding="6,3" Click="CopyPaths" ToolTip="Скопировать пути"/>
-                  <TextBlock Text="Пути к файлам" Foreground="{DynamicResource Muted}" FontSize="11" VerticalAlignment="Center"/>
-                </DockPanel>
-                <ScrollViewer MaxHeight="92" VerticalScrollBarVisibility="Auto"><TextBlock x:Name="Paths" TextWrapping="Wrap" FontFamily="Consolas" FontSize="11"/></ScrollViewer>
+                <TextBlock Text="Пути к файлам" Style="{StaticResource Caption}"/>
+                <ScrollViewer MaxHeight="128" VerticalScrollBarVisibility="Auto">
+                  <ItemsControl x:Name="Paths">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <DockPanel Margin="0,2,0,5" ToolTip="{Binding Path}">
+                          <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE8C8;" Padding="6,4"
+                                  Click="CopyPath" ToolTip="Скопировать этот путь" VerticalAlignment="Center"/>
+                          <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE838;" Padding="6,4" Margin="4,0"
+                                  Click="RevealPath" ToolTip="Перейти к файлу в RPF Walker" VerticalAlignment="Center"/>
+                          <StackPanel>
+                            <TextBlock Text="{Binding Name}" FontFamily="Consolas" FontSize="11.5" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock Text="{Binding Folder}" Foreground="{DynamicResource Muted}" FontSize="10.5" TextTrimming="CharacterEllipsis"/>
+                          </StackPanel>
+                        </DockPanel>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </ScrollViewer>
                 <Button x:Name="SaveFavorite" Margin="0,14,0,7" Height="34" Click="FavoriteClick"/>
                 <Button Height="34" Style="{StaticResource GoldButton}" Content="Открыть в RPF Walker  ↗" Click="OpenViewer"/>
               </StackPanel>
@@ -279,7 +293,22 @@
                   </StackPanel>
                   <StackPanel x:Name="Actions">
                     <TextBlock Text="Набор анимаций" Style="{StaticResource Caption}"/>
-                    <TextBox x:Name="SetQuery" Style="{StaticResource Search}" Tag="Поиск YCD по файлу или паку" Height="29" Margin="0,0,0,6" TextChanged="SetQueryChanged"/>
+                    <TextBox x:Name="SetQuery" Style="{StaticResource Search}" Tag="Поиск YCD по файлу или паку" Height="29" Margin="0,0,0,6" TextChanged="SetQueryChanged" PreviewKeyDown="QueryKey"/>
+                    <StackPanel x:Name="ResultsPanel" Visibility="Collapsed">
+                      <TextBlock x:Name="ResultCount" Margin="0,0,0,5" FontSize="11" Foreground="{DynamicResource Muted}"/>
+                      <ListBox x:Name="SetResults" MaxHeight="128" Margin="0,0,0,6" HorizontalContentAlignment="Stretch"
+                               ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.VirtualizationMode="Recycling"
+                               SelectionChanged="PickResult">
+                        <ListBox.ItemTemplate>
+                          <DataTemplate>
+                            <StackPanel ToolTip="{Binding Path}" Margin="3,2">
+                              <TextBlock Text="{Binding Name}" FontSize="11.5" TextTrimming="CharacterEllipsis"/>
+                              <TextBlock Text="{Binding Pack}" FontSize="10.5" Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis"/>
+                            </StackPanel>
+                          </DataTemplate>
+                        </ListBox.ItemTemplate>
+                      </ListBox>
+                    </StackPanel>
                     <ComboBox x:Name="ActionSet" Height="28" SelectionChanged="SetChanged" Padding="8,4,26,4" ScrollViewer.CanContentScroll="True"
                               VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling">
                       <ComboBox.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel/></ItemsPanelTemplate></ComboBox.ItemsPanel>

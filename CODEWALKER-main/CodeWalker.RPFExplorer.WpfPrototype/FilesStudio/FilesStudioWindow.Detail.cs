@@ -19,13 +19,19 @@ public partial class FilesStudioWindow
     private NativeModelRenderer renderer;
     private StudioPreview.Preview preview;
     private CancellationTokenSource request, clipRequest;
-    private bool syncing, wireframe, playing, updatingTime;
+    private bool syncing, wireframe, playing, updatingTime, animatedFacing;
     private Point anchor;
     private readonly Stopwatch clock = new();
     private double seconds;
     private Action<float> sample;
     private readonly List<StudioFile> sets = new();
-    private StudioFile[] matching = [];
+    private sealed record SourceRow(StudioFile File)
+    {
+        public string Name => File.Name;
+        public string Pack => File.Pack;
+        public string Path => File.FullPath;
+        public string Folder => System.IO.Path.GetDirectoryName(Path);
+    }
     private YcdPreviewEngine custom;
     private WeaponPedAnimationController.StanceClip[] builtIn;
 
@@ -68,7 +74,7 @@ public partial class FilesStudioWindow
             OriginPack.Text = file.Pack;
             OriginFolder.Text = System.IO.Path.GetDirectoryName(file.FullPath);
             Stats.Text = $"{file.SizeLabel}   ·   {(file.Entry.Length == 0 ? "На диске" : "Внутри RPF")}";
-            Paths.Text = file.FullPath;
+            ShowPaths(file);
             Tip.Text = Loading.Text = Note.Text = "";
             Wire.Visibility = Light.Visibility = Actions.Visibility = Playback.Visibility = Visibility.Collapsed;
             return;
@@ -118,7 +124,8 @@ public partial class FilesStudioWindow
         builtIn = null;
         preview = null;
         sets.Clear();
-        matching = [];
+        Paths.ItemsSource = SetResults.ItemsSource = null;
+        ResultsPanel.Visibility = Visibility.Collapsed;
         ActionSet.ItemsSource = null;
     }
 
@@ -142,12 +149,13 @@ public partial class FilesStudioWindow
         var token = request.Token;
         var asset = detail;
         int actor = Actor.SelectedIndex, index = asset.Selection;
-        var selectedSet = ActionSet.SelectedItem as string;
+        int selectedSet = ActionSet.SelectedIndex;
+        var selectedFile = sets.ElementAtOrDefault(selectedSet - 2);
         int selectedClip = ClipPicker.SelectedIndex;
         StopPlayback();
         ClearParts();
         Actions.Visibility = Visibility.Collapsed;
-        Paths.Text = asset.File.FullPath + (asset.Texture == null ? "" : "\n\n" + asset.Texture.FullPath);
+        ShowPaths(asset.File, asset.Texture);
         Note.Text = Stats.Text = "";
         WorldPanel.Visibility = Visibility.Collapsed;
         Loading.Text = asset.IsWorld ? "Загрузка моделей и текстур…" : "Загрузка…";
@@ -189,6 +197,9 @@ public partial class FilesStudioWindow
             }
             ConfigureParts(result);
             renderer.SetPreparedScene(result.Scene, preserveCamera);
+            if (!preserveCamera) animatedFacing = false;
+            else if (actor > 0 && result.Animation == null && (selectedSet == 0 || result.Controller == null))
+                SetAnimatedFacing(false);
             Viewport.Opacity = 1;
             if (asset.IsWorld) FrameWorld();
             else if (!preserveCamera)
@@ -210,15 +221,9 @@ public partial class FilesStudioWindow
             {
                 Actions.Visibility = Visibility.Visible;
                 builtIn = result.Controller.Stances.ToArray();
-                sets.Clear();
-                if (result.Skeleton != null)
-                    sets.AddRange(entries.Where(a => a.Kind == StudioKind.Animation)
-                        .OrderByDescending(a => a.File.Pack == asset.File.Pack).ThenBy(a => a.File.Name).Select(a => a.File));
-                syncing = true;
-                SetQuery.Visibility = sets.Count > 10 ? Visibility.Visible : Visibility.Collapsed;
-                FilterSets(preserveCamera ? selectedSet : null);
-                syncing = false;
-                SelectSet(preserveCamera ? selectedClip : 0);
+                PopulateSets(preserveCamera ? selectedSet : -1, selectedFile);
+                int initial = Array.FindIndex(builtIn, stance => stance.Key == result.Controller.ActiveStanceKey);
+                SelectSet(preserveCamera ? selectedClip : Math.Max(0, initial));
             }
         }
         catch (OperationCanceledException) { }
@@ -246,25 +251,70 @@ public partial class FilesStudioWindow
         }
     }
 
-    private void SetQueryChanged(object sender, TextChangedEventArgs e)
+    private void PopulateSets(int choice, StudioFile selectedFile)
     {
-        if (syncing || preview == null) return;
-        var selected = ActionSet.SelectedItem as string;
         syncing = true;
-        FilterSets(selected);
-        syncing = false;
-        if (selected != (ActionSet.SelectedItem as string)) ReloadDetail(true);
+        try
+        {
+            sets.Clear();
+            if (preview.Skeleton != null)
+                sets.AddRange(entries.Where(a => a.Kind == StudioKind.Animation)
+                    .OrderByDescending(a => a.File.Pack == detail.File.Pack).ThenBy(a => a.File.Name).Select(a => a.File));
+            SetQuery.Visibility = preview.Skeleton != null ? Visibility.Visible : Visibility.Collapsed;
+            SetQuery.IsEnabled = sets.Count > 0;
+            SetQuery.Tag = sets.Count > 0 ? "Поиск YCD по файлу или паку" : "В этом источнике нет YCD";
+            ActionSet.ItemsSource = new[] { "Без анимации", "Встроенные движения" }
+                .Concat(sets.Select(f => f.Name + "  ·  " + f.Pack)).ToArray();
+            if (choice >= 2)
+            {
+                int i = sets.IndexOf(selectedFile);
+                choice = i >= 0 ? i + 2 : -1;
+            }
+            ActionSet.SelectedIndex = choice >= 0 ? choice : builtIn.Length > 0 ? 1 : 0;
+            UpdateResults();
+        }
+        finally { syncing = false; }
     }
 
-    private void FilterSets(string selected)
+    private void SetQueryChanged(object sender, TextChangedEventArgs e)
     {
-        var query = SetQuery.Text.Trim();
-        matching = sets.Where(f => f.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-            f.Pack.Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
-        ActionSet.ItemsSource = new[] { "Без анимации", "Встроенные движения" }
-            .Concat(matching.Select(f => f.Name + "  ·  " + f.Pack)).ToArray();
-        ActionSet.SelectedItem = selected;
-        if (ActionSet.SelectedIndex < 0) ActionSet.SelectedIndex = 0;
+        if (!syncing && preview != null) UpdateResults();
+    }
+
+    private void UpdateResults()
+    {
+        var words = SetQuery.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (words.Length == 0)
+        {
+            ResultsPanel.Visibility = Visibility.Collapsed;
+            SetResults.ItemsSource = null;
+            return;
+        }
+        var results = sets.Where(f => words.All(word => f.Name.Contains(word, StringComparison.OrdinalIgnoreCase) ||
+                f.Pack.Contains(word, StringComparison.OrdinalIgnoreCase)))
+            .Select(f => new SourceRow(f)).ToArray();
+        SetResults.ItemsSource = results;
+        ResultCount.Text = results.Length == 0 ? "Совпадений в этом источнике нет" : $"Найдено YCD  ·  {results.Length:N0}";
+        SetResults.Visibility = results.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        ResultsPanel.Visibility = Visibility.Visible;
+        if (SetQuery.IsKeyboardFocused) ResultsPanel.BringIntoView();
+    }
+
+    private void QueryKey(object sender, KeyEventArgs e)
+    {
+        if (e.Key is not (Key.Enter or Key.Down) || SetResults.Items.Count == 0) return;
+        e.Handled = true;
+        SetResults.SelectedIndex = 0;
+    }
+
+    private void PickResult(object sender, SelectionChangedEventArgs e)
+    {
+        if (syncing || SetResults.SelectedItem is not SourceRow result) return;
+        int index = sets.IndexOf(result.File);
+        if (index < 0) return;
+        SetQuery.Clear();
+        ActionSet.SelectedIndex = index + 2;
+        ActionSet.BringIntoView();
     }
 
     private void SetChanged(object sender, SelectionChangedEventArgs e)
@@ -279,7 +329,8 @@ public partial class FilesStudioWindow
         StopPlayback();
         ClipGroup.Visibility = Visibility.Collapsed;
         int set = ActionSet.SelectedIndex;
-        if (set < 1) return;
+        ShowPaths(detail.File, detail.Texture);
+        if (set < 1) { SetAnimatedFacing(false); return; }
         Note.Text = "";
         clipRequest = new();
         var token = clipRequest.Token;
@@ -287,7 +338,8 @@ public partial class FilesStudioWindow
         {
             if (set > 1)
             {
-                var file = matching[set - 2];
+                var file = sets[set - 2];
+                ShowPaths(detail.File, detail.Texture, file);
                 Note.Text = "Чтение YCD…";
                 var engine = await Task.Run(() => loader.LoadAnimation(file, token), token);
                 token.ThrowIfCancellationRequested();
@@ -313,14 +365,24 @@ public partial class FilesStudioWindow
         if (!syncing && preview != null && ClipPicker.SelectedIndex >= 0) PlaySelection();
     }
 
+    private void SetAnimatedFacing(bool animated)
+    {
+        if (animatedFacing == animated) return;
+        // Keep the user's orbit and zoom when the rig changes its forward axis.
+        renderer.OffsetOrbitYaw(animated ? -MathF.PI : MathF.PI);
+        animatedFacing = animated;
+    }
+
     private void PlaySelection()
     {
         var controller = preview.Controller;
         int i = ClipPicker.SelectedIndex;
-        Note.Text = "";
+        Note.Text = (Actor.SelectedIndex == 1 && detail.Gender == "Ж") || (Actor.SelectedIndex == 2 && detail.Gender == "М")
+            ? "Другой тип персонажа. Возможны зазоры между частями одежды." : "";
         if (custom == null)
         {
             var stance = builtIn[i];
+            SetAnimatedFacing(true);
             controller.SetStance(stance.Key);
             StartPlayback(stance.Duration, t => controller.Seek(renderer, t));
             return;
@@ -333,6 +395,7 @@ public partial class FilesStudioWindow
             Note.Text = "Клип несовместим с персонажем";
             return;
         }
+        SetAnimatedFacing(true);
         var action = WeaponPedAnimationController.CreateYcdStance(clip);
         StartPlayback(clip.Duration, t => controller.ApplyYcdPose(renderer, action, t));
     }
@@ -423,6 +486,9 @@ public partial class FilesStudioWindow
             WorldTarget.SelectedIndex = 0;
             FrameWorld();
         }
+        else if (preview?.Scene is { } scene && Actor.SelectedIndex > 0 &&
+            StudioPreview.CameraAngle(detail.Kind, true) is float angle)
+            renderer.SetFramingOverride(scene.BoundsCenter, scene.BoundsRadius, animatedFacing ? angle - MathF.PI : angle, .18f);
         else renderer?.Focus();
         Zoom.ScaleX = Zoom.ScaleY = 1;
         Pan.X = Pan.Y = 0;
@@ -453,9 +519,8 @@ public partial class FilesStudioWindow
         var p = target?.Origin ?? new System.Numerics.Vector3(scene.BoundsCenter.X, -scene.BoundsCenter.Z, scene.BoundsCenter.Y);
         WorldPosition.Text = (detail.Kind == StudioKind.Map ? "GTA" : "Локально") +
             (target == null ? "  ·  центр" : "") + $"\nX {p.X:0.00}   Y {p.Y:0.00}   Z {p.Z:0.00}";
-        var files = target?.Paths ?? (world.Targets.Length == 1 ? world.Targets[0].Paths : null);
-        Paths.Text = files == null ? detail.File.FullPath : string.Join("\n\n",
-            files.Split("\n\n").Prepend(detail.File.FullPath).Distinct());
+        var files = target?.Files ?? (world.Targets.Length == 1 ? world.Targets[0].Files : []);
+        ShowPaths([detail.File, ..files]);
         StudioWorldScene.Frame(renderer, preview, target, detail.Kind == StudioKind.Map, WorldCut.Value, top);
     }
 
@@ -474,10 +539,32 @@ public partial class FilesStudioWindow
         anchor = point;
     }
 
-    private void CopyPaths(object sender, RoutedEventArgs e)
+    private void ShowPaths(params StudioFile[] files)
     {
-        try { Clipboard.SetText(Paths.Text); Note.Text = "Пути скопированы"; }
+        Paths.ItemsSource = files.Where(f => f != null).DistinctBy(f => f.FullPath, StringComparer.OrdinalIgnoreCase)
+            .Select(f => new SourceRow(f)).ToArray();
+    }
+
+    private void CopyPath(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { DataContext: SourceRow row }) return;
+        try { Clipboard.SetText(row.Path); }
         catch (Exception error) { Note.Text = error.Message; }
+    }
+
+    private async void RevealPath(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { DataContext: SourceRow row } button || Owner is not MainWindow explorer) return;
+        button.IsEnabled = false;
+        try
+        {
+            await explorer.RevealStudioFileAsync(row.File);
+            if (closed) return;
+            WindowState = WindowState.Minimized;
+            explorer.Activate();
+        }
+        catch (Exception error) { Note.Text = error.Message; }
+        finally { button.IsEnabled = true; }
     }
 
     private async void OpenViewer(object sender, RoutedEventArgs e)

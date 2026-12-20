@@ -452,7 +452,7 @@ fn prepare_external_file_with_name(path: &Path, target_name: &str) -> Result<(Fi
     ))
 }
 
-fn flatten_wdir(root: WDir) -> Result<(Vec<FlatEntry>, Vec<u8>), RpfErr> {
+fn flatten_wdir(root: WDir) -> Result<(Vec<FlatEntry>, Vec<u8>, HashMap<String, u32>), RpfErr> {
     enum BuildNode {
         Dir(WDir),
         File(WFile),
@@ -543,7 +543,7 @@ fn flatten_wdir(root: WDir) -> Result<(Vec<FlatEntry>, Vec<u8>), RpfErr> {
         if !name_map.contains_key(name) {
             let off = names_buf.len() as u32;
             name_map.insert(name.to_string(), off);
-            names_buf.extend_from_slice(name.as_bytes());
+            crate::rpf7::append_toc_name(name, &mut names_buf);
             names_buf.push(0);
         }
     }
@@ -563,9 +563,7 @@ fn flatten_wdir(root: WDir) -> Result<(Vec<FlatEntry>, Vec<u8>), RpfErr> {
         }
     }
 
-    // Ensure names_buf also helps reconstruct final entries table later
-    let _ = &name_map;
-    Ok((flat, names_buf))
+    Ok((flat, names_buf, name_map))
 }
 
 fn make_temp_archive_path(dir: &Path, base_name: &str) -> PathBuf {
@@ -588,23 +586,7 @@ fn write_wdir_to_temp(
     cancel: Option<&AtomicBool>,
 ) -> Result<(u64, u64, Vec<String>), RpfErr> {
     let mut preserved_nested = Vec::new();
-    let (mut flat, names_buf) = flatten_wdir(root)?;
-
-    let mut name_offsets: HashMap<String, u32> = HashMap::new();
-    {
-        let mut scan_off = 0usize;
-        while scan_off < names_buf.len() {
-            if let Some(rel_end) = names_buf[scan_off..].iter().position(|&b| b == 0) {
-                let s = std::str::from_utf8(&names_buf[scan_off..scan_off + rel_end])
-                    .unwrap_or("")
-                    .to_string();
-                name_offsets.entry(s).or_insert(scan_off as u32);
-                scan_off += rel_end + 1;
-            } else {
-                break;
-            }
-        }
-    }
+    let (mut flat, names_buf, name_offsets) = flatten_wdir(root)?;
 
     let entry_count = flat.len() as u32;
     let names_len = names_buf.len() as u32;
@@ -1120,21 +1102,7 @@ fn try_defrag_nested_open_rpf(
     };
 
     let root = build_wdir_from_parsed(&parsed, nested_start)?;
-    let (mut flat, names_buf) = flatten_wdir(root)?;
-
-    let mut name_offsets: HashMap<String, u32> = HashMap::new();
-    let mut scan_off = 0usize;
-    while scan_off < names_buf.len() {
-        if let Some(rel_end) = names_buf[scan_off..].iter().position(|&b| b == 0) {
-            let s = std::str::from_utf8(&names_buf[scan_off..scan_off + rel_end])
-                .unwrap_or("")
-                .to_string();
-            name_offsets.entry(s).or_insert(scan_off as u32);
-            scan_off += rel_end + 1;
-        } else {
-            break;
-        }
-    }
+    let (mut flat, names_buf, name_offsets) = flatten_wdir(root)?;
 
     let entry_count = flat.len() as u32;
     let names_len = names_buf.len() as u32;

@@ -239,18 +239,17 @@ public partial class FilesStudioWindow : Window
         warnings = errors.Count == 0 ? null : $"Ошибок индексации — {errors.Count}  ·  {errors[0]}";
         ResetReport();
         AddToReport(entries);
+        // Fitting can already be playing while the rest of the catalog streams in.
+        if (Actions.Visibility == Visibility.Visible && preview?.Skeleton != null && builtIn != null)
+            PopulateSets(ActionSet.SelectedIndex, sets.ElementAtOrDefault(ActionSet.SelectedIndex - 2));
+        if (category != Favorites && !present.Contains(category)) category = All;
         ReportIssues.Text = string.Join("\n", errors.Take(12));
         ReportIssues.Visibility = errors.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         Status.ToolTip = errors.Count == 0 ? root : string.Join("\n", errors.Take(12));
         Apply(maintainScroll: true);
     }
 
-    private void ChooseSource(object sender, RoutedEventArgs e)
-    {
-        var menu = CreateSourceMenu();
-        menu.PlacementTarget = (Button)sender;
-        menu.IsOpen = true;
-    }
+    private void ChooseSource(object sender, RoutedEventArgs e) => ChooseFolders();
 
     private void Minimize(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
     private void Maximize(object sender, RoutedEventArgs e)
@@ -273,7 +272,8 @@ public partial class FilesStudioWindow : Window
         if (detail != null)
         {
             if (e.Key == Key.Escape && Keyboard.FocusedElement is ComboBox { IsDropDownOpen: true }) return;
-            if (e.Key == Key.Escape) ClosePreview(sender, e);
+            if (e.Key == Key.Escape && SetQuery.IsKeyboardFocused && SetQuery.Text.Length > 0) SetQuery.Clear();
+            else if (e.Key == Key.Escape) ClosePreview(sender, e);
             else if (e.Key == Key.Space && Playback.IsVisible && Keyboard.FocusedElement is not TextBox) PlayClick(sender, e);
             else return;
         }
@@ -372,11 +372,17 @@ public partial class FilesStudioWindow : Window
         Filter.Content = extension != null ? ExtensionName(extension) + " •" :
             gender == null && !withTextures ? "Фильтры" : "Фильтры •";
         Categories.Children.Clear();
+        string group = null;
         foreach (var item in Navigation)
         {
-            if (item.Group != null)
-                Categories.Children.Add(new TextBlock { Text = item.Group, Style = (Style)FindResource("FluentSectionLabel"),
+            group = item.Group ?? group;
+            if (item.Id != All && item.Id != Favorites && item.Id != category && !present.Contains(item.Id)) continue;
+            if (group != null)
+            {
+                Categories.Children.Add(new TextBlock { Text = group, Style = (Style)FindResource("FluentSectionLabel"),
                     Margin = new(9,12,0,5) });
+                group = null;
+            }
             Categories.Children.Add(Row(item.Title, item.Icon, categoryCounts[(int)item.Id], category == item.Id, () => { category = item.Id; Apply(); }));
         }
         ShowPacks();
@@ -455,14 +461,17 @@ public partial class FilesStudioWindow : Window
     {
         AllPacks.Children.Clear();
         var rows = new List<PackRow>();
-        PackCount.Text = counts.Count.ToString("N0");
+        bool rootFiles = counts.TryGetValue(StudioCatalog.RootFiles, out int looseCount);
+        PackCount.Text = (counts.Count - (rootFiles ? 1 : 0)).ToString("N0");
         AllPacks.Children.Add(Row("Все паки и архивы", "\uE8B7", counts.Values.Sum(), pack == null, () => { pack = null; Apply(); }));
         if (pack != null) AllPacks.Children.Add(Row(pack, "\uE711", counts.GetValueOrDefault(pack), true, () => { pack = null; Apply(); }));
         static int Section(string name) => !name.EndsWith(".rpf", StringComparison.OrdinalIgnoreCase) ? 2 :
             name.StartsWith("x64", StringComparison.OrdinalIgnoreCase) || name.StartsWith("update", StringComparison.OrdinalIgnoreCase) ||
             name.Equals("common.rpf", StringComparison.OrdinalIgnoreCase) ? 0 : 1;
         string search = PackSearch.Text.Trim();
-        var groups = counts.Where(p => !p.Key.Equals(pack, StringComparison.OrdinalIgnoreCase) &&
+        if (rootFiles && pack != StudioCatalog.RootFiles && StudioCatalog.RootFiles.Contains(search, StringComparison.OrdinalIgnoreCase))
+            AllPacks.Children.Add(Row(StudioCatalog.RootFiles, "\uE8A5", looseCount, false, () => { pack = StudioCatalog.RootFiles; Apply(); }));
+        var groups = counts.Where(p => p.Key != StudioCatalog.RootFiles && !p.Key.Equals(pack, StringComparison.OrdinalIgnoreCase) &&
             p.Key.Contains(search, StringComparison.OrdinalIgnoreCase)).GroupBy(p => Section(p.Key)).OrderBy(g => g.Key);
         foreach (var group in groups)
         {

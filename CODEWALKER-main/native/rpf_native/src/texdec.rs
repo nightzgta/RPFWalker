@@ -412,6 +412,10 @@ fn read_bits_u128(val: u128, pos: &mut u32, count: u8) -> u32 {
 
 #[inline(always)]
 fn unquantize_bc7(v: u8, bits: u8) -> u8 {
+    // Mode 6 endpoints already contain all eight bits, including the p-bit.
+    if bits == 8 {
+        return v;
+    }
     let shift = 8 - bits;
     let base = v << shift;
     base | (base >> bits)

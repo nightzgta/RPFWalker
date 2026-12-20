@@ -9,12 +9,14 @@ namespace CodeWalker.RpfExplorer.WpfPrototype;
 public partial class FilesStudioWindow
 {
     private readonly Dictionary<string, int> formats = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<StudioKind> present = [];
     private int physical, archives, nested;
 
     private void ResetReport()
     {
         physical = archives = nested = 0;
         formats.Clear();
+        present.Clear();
         ReportIssues.Visibility = Visibility.Collapsed;
         ReportButton.Content = "Индекс и форматы";
         if (IndexReport.IsOpen) UpdateReport();
@@ -24,6 +26,7 @@ public partial class FilesStudioWindow
     {
         foreach (var asset in batch)
         {
+            present.Add(asset.Kind);
             string ext = asset.File.Extension;
             formats[ext] = formats.GetValueOrDefault(ext) + 1;
             if (asset.File.Entry.Length == 0)

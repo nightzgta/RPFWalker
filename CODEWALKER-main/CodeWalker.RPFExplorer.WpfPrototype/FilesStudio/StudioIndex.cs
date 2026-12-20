@@ -9,7 +9,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype;
 // Bump the format when changing classification or texture pairing.
 internal static class StudioIndex
 {
-    private const int Version = 2;
+    private const int Version = 3;
 
     internal static List<StudioAsset> Read(string path, StudioCatalog.Source source, bool gen9, long stamp, CancellationToken token)
     {
@@ -17,7 +17,8 @@ internal static class StudioIndex
         try
         {
             using var input = new BinaryReader(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 65536));
-            if (input.ReadInt32() != Version || input.ReadBoolean() != gen9 ||
+            int version = input.ReadInt32();
+            if (version is not (2 or Version) || input.ReadBoolean() != gen9 ||
                 input.ReadInt64() != source.Size || input.ReadInt64() != source.Modified ||
                 !StringComparer.OrdinalIgnoreCase.Equals(input.ReadString(), source.Path)) return null;
 
@@ -32,6 +33,8 @@ internal static class StudioIndex
                 token.ThrowIfCancellationRequested();
                 if (input.ReadBoolean()) pack = input.ReadString();
                 string entry = input.ReadString();
+                // Re-read old lossy archive names without invalidating the entire game index.
+                if (version == 2 && entry.AsSpan().IndexOfAny("�⟦|\u007f") >= 0) return null;
                 if (!StudioCatalog.ValidEntry(entry)) return null;
                 var file = new StudioFile(source.Path, entry, pack, input.ReadInt64(), stamp);
                 var kind = (StudioKind)input.ReadByte();
