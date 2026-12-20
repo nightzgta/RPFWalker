@@ -43,7 +43,7 @@ cbuffer Lighting : register(b1) {
     float4 rimDirIntensity;
     float4 rimColor;
     float4 hemiSky;
-    float4 hemiGround;
+    float4 hemiGround; // rgb = irradiance, w = optional world-space cut height
     float4 cameraPos;
     float4 materialFlags;
     float4 effects;
@@ -135,6 +135,7 @@ float3 EvalRoomEnv(float3 n, float3 v, float3 diffuseColor, float3 f0, float rou
     return (envDiff + envSpec) * envIntensity;
 }
 float4 PSMain(PSInput input) : SV_TARGET {
+    clip(hemiGround.w - input.worldPosition.y);
     float3 n = normalize(input.normal);
     float3 viewDir = normalize(cameraPos.xyz - input.worldPosition);
     if (dot(n, viewDir) < 0) n = -n;
@@ -168,6 +169,11 @@ float4 PSMain(PSInput input) : SV_TARGET {
 
     if (displayMode == 2) return float4(n * 0.5f + 0.5f, 1.0f);
     float4 albedo = diffuseMap.Sample(diffuseSampler, input.uv);
+    if (effects.w > 1.5f) {
+        // Dirt decals pack independent masks in RGB, not visible base colour.
+        float dirt = max(albedo.r, max(albedo.g, albedo.b));
+        albedo = float4(.045f, .036f, .027f, .52f * dirt);
+    }
     if (samplerFlags.w > 0.5f && samplerFlags.w < 1.5f) {
         albedo = float4(0.10f, 0.13f, 0.17f, 0.24f);
     }
@@ -1041,6 +1047,13 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
         internal void SetRenderPreview(ModelRenderCamera? camera)
         {
             renderPreview = camera;
+            RequestFrame();
+        }
+
+        private float sectionHeight = float.MaxValue;
+        internal void SetSectionHeight(float? height)
+        {
+            sectionHeight = height ?? float.MaxValue;
             RequestFrame();
         }
 
@@ -2516,6 +2529,15 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
                 for (var i = 0; i < sortedDrawOrder.Length; i++)
                 {
                     var mesh = sortedDrawOrder[i];
+                    // Normal-only and specular-only decals have no diffuse pass.
+                    if (scene?.IsWorld == true && !wireframe)
+                    {
+                        if (mesh.ShaderFileHash is 341123999u or 3880384844u) continue;
+                        // MLO seam covers use bright helper textures. Keep them
+                        // inspectable when the user turns the cutaway off.
+                        if (sectionHeight < float.MaxValue && mesh.ComponentName?.Contains("ducttapegeo", StringComparison.OrdinalIgnoreCase) == true)
+                            continue;
+                    }
                     if (mesh.IsHitboxMesh && !showHitboxes && anyNonHitbox) continue;
                     var meshLod = mesh.IsPedMesh || mesh.IsHitboxMesh ? "High" : activeLod;
                     if (!mesh.Visible || mesh.VertexBuffer == null || mesh.IndexBuffer == null ||
@@ -2573,6 +2595,7 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
                          (mesh.Material ?? string.Empty).IndexOf("optic", StringComparison.OrdinalIgnoreCase) >= 0 ||
                          (mesh.Material ?? string.Empty).IndexOf("sight", StringComparison.OrdinalIgnoreCase) >= 0);
                     var glassMode = isMissingDiffGlass ? 1f : (isWeaponReticle ? 2f : 0f);
+                    bool dirtMask = scene?.IsWorld == true && mesh.ShaderFileHash == 2655725442u; // decal_dirt.sps
                     var lighting = new LightingData
                     {
                         KeyDirIntensity = new Vector4(keyDir, lightIntensity),
@@ -2582,10 +2605,10 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
                         RimDirIntensity = new Vector4(rimDir, rimScale),
                         RimColor = new Vector4(rimRgb, 0f),
                         HemiSky = new Vector4(skyRgb, ambientIntensity),
-                        HemiGround = new Vector4(groundRgb, 0f),
+                        HemiGround = new Vector4(groundRgb, sectionHeight),
                         CameraPos = new Vector4(cameraPosition, materialDisplayMode),
                         Flags = new Vector4(mesh.NormalView != null ? 1 : 0, mesh.SpecView != null ? 1 : 0, Math.Clamp(mesh.EmissiveStrength, 0, 4) * .35f, mesh.IsCutout ? 1 : 0),
-                        Effects = new Vector4(mesh.EnvironmentView != null ? .24f : 0, mesh.IsTransparent ? 1 : 0, isHair ? 1f : 0f, mesh.IsDecal ? 1 : 0),
+                        Effects = new Vector4(mesh.EnvironmentView != null ? .24f : 0, mesh.IsTransparent ? 1 : 0, isHair ? 1f : 0f, dirtMask ? 2 : mesh.IsDecal ? 1 : 0),
                         Samplers = new Vector4(mesh.DetailView != null ? 1 : 0, mesh.MaskView != null ? 1 : 0, mesh.EnvironmentView != null ? 1 : 0, glassMode),
                         PbrParams = new Vector4(roughness, normalScale, baseEnvIntensity * envMult, alphaCutoff)
                     };

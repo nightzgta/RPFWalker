@@ -1,3 +1,4 @@
+using System.Numerics;
 using CodeWalker.RpfExplorer.WpfPrototype;
 using static CodeWalker.RpfExplorer.WpfPrototype.StudioKind;
 
@@ -13,6 +14,11 @@ static void Check(bool ok, string description)
 {
     if (!ok) throw new Exception(description);
 }
+
+var placement = new StudioPlacement(new(2, 2, 4), Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 2), new(10, 20, 30));
+Check(Vector3.Distance(placement.Point(new(1, 0, 1)), new(10, 34, -22)) < .0001f, "GTA scale, world rotation, translation, Y up");
+Check(Vector3.Distance(placement.Normal(new(1, 0, 1)), Vector3.Normalize(new(0, 1, -2))) < .0001f, "inverse transpose for normal");
+Check(new StudioPlacement(Vector3.Zero, default, Vector3.Zero).Point(Vector3.UnitZ) == Vector3.UnitY, "uninitialized transform");
 
 var files = new List<StudioFile>
 {
@@ -32,7 +38,7 @@ var files = new List<StudioFile>
 var formats = new Dictionary<string, StudioKind>
 {
     ["prop_test.YMAP"] = Map, ["w_ar_test.ytyp"] = Archetype, ["ig_one.ybn"] = Collision,
-    ["cloud.ypt"] = Particles, ["clip.yvr"] = Recording, ["map.ynv"] = NavMesh, ["city.ynd"] = Roads,
+    ["city.ipl"] = Map, ["car.ide"] = Archetype, ["cloud.ypt"] = Particles, ["clip.yvr"] = Recording, ["map.ynv"] = NavMesh, ["city.ynd"] = Roads,
     ["text.gxt2"] = Localization, ["dlc.rpf"] = Archive, ["audio.awc"] = Sound, ["test.ysc"] = Script,
     ["unknown.x-new"] = Other, ["readme"] = Other, ["cars.meta"] = Metadata, ["particle.fxc"] = Shader
 };
@@ -44,7 +50,7 @@ Check(files.Count == catalog.Count && files.ToHashSet().SetEquals(catalog.Select
 foreach (var (name, kind) in formats)
 {
     var asset = catalog.Single(a => a.File.Name == name);
-    Check(asset.Kind == kind && !asset.HasPreview, name + " resource classification");
+    Check(asset.Kind == kind && asset.HasPreview == (asset.File.Extension is ".ymap" or ".ytyp"), name + " resource classification");
 }
 Check(catalog.Single(a => a.File.Name == "readme").File.HasExtension(""), "extensionless files");
 Check(catalog.Single(a => a.File.Name == "prop_test.YMAP").File.HasExtension(".ymap"), "case insensitive filter");

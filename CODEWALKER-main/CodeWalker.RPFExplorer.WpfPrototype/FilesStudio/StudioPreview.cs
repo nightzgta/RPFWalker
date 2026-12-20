@@ -10,15 +10,27 @@ internal sealed class StudioPreview(ExplorerSettings settings)
 {
     internal sealed record Preview(NativeModelRenderer.PreparedModelScene Scene, BitmapSource Image,
         string[] Choices, string Stats, WeaponPedAnimationController Controller = null,
-        YcdPreviewEngine Animation = null, CodeWalker.GameFiles.Skeleton Skeleton = null, StudioPedParts Parts = null);
+        YcdPreviewEngine Animation = null, CodeWalker.GameFiles.Skeleton Skeleton = null, StudioPedParts Parts = null,
+        StudioWorldScene.Info World = null);
 
-    private byte[] Read(StudioFile file, CancellationToken token)
+    internal byte[] Read(StudioFile file, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         if (file.Entry.Length == 0) return File.ReadAllBytes(file.Source);
         if (RpfNativeBridge.TryExtractEntryBytes(file.Source, file.Entry, false, settings.GtaPath,
             settings.GtaGen9, out var bytes, out var error, token)) return bytes;
         throw new IOException(error ?? "Ошибка чтения RPF");
+    }
+
+    internal RpfPreviewResource Resource(StudioFile file, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (file.Entry.Length > 0 && !settings.GtaGen9)
+        {
+            var resource = RpfNativeBridge.TryReadPreviewResource(file.Source, file.Entry, settings.GtaPath, token);
+            if (resource != null) return resource;
+        }
+        return RpfPreviewResource.FromPacked(Read(file, token));
     }
 
     private static string Cache(StudioFile file) => CacheManager.ForSource("FilesStudio",
@@ -127,15 +139,7 @@ internal sealed class StudioPreview(ExplorerSettings settings)
         string folder = Cache(file);
         // Keep the original GTA basename for shader matching, without copying the model to disk.
         var scene = InProcessModelSceneLoader.LoadOrGetCached(Path.Combine(folder, file.LocalName), folder, out _,
-            token, preferred, () =>
-            {
-                if (file.Entry.Length > 0 && !settings.GtaGen9)
-                {
-                    var resource = RpfNativeBridge.TryReadPreviewResource(file.Source, file.Entry, settings.GtaPath, token);
-                    if (resource != null) return resource;
-                }
-                return RpfPreviewResource.FromPacked(Read(file, token));
-            });
+            token, preferred, () => Resource(file, token));
         if (scene.Meshes.Count == 0) throw new InvalidDataException("Нет видимой геометрии");
         WeaponPedAnimationController animation = null;
         CodeWalker.GameFiles.Skeleton rig = null;
@@ -183,6 +187,13 @@ internal sealed class StudioPreview(ExplorerSettings settings)
 
     internal static void ConfigureLighting(NativeModelRenderer renderer, bool vehicle, StudioKind kind)
     {
+        if (kind is StudioKind.Map or StudioKind.Archetype)
+        {
+            renderer.SetLightingMode("InGame");
+            renderer.SetLightingAdjustments(1.13f, 2.45f, .84f, 38f, 54f, false);
+            renderer.SetBackdropMode("graphite");
+            return;
+        }
         renderer.SetLightingMode("Studio");
         renderer.SetBackdropMode(vehicle ? "graphite" : "transparent");
         if (vehicle) renderer.SetLightingAdjustments(1.16f, 2.15f, .72f, 320f, 40f, true);
@@ -197,6 +208,7 @@ internal sealed class StudioPreview(ExplorerSettings settings)
         bool vehicle = preview.Scene.Scene.IsVehicleFragment || asset.Kind == StudioKind.Vehicle;
         ConfigureLighting(renderer, vehicle, asset.Kind);
         renderer.SetPreparedScene(preview.Scene);
+        renderer.SetSectionHeight(preview.World?.Interior == true ? StudioWorldScene.CutHeight(preview.Scene, 60) : null);
         if (preview.Animation != null)
         {
             var clip = preview.Animation.Clips[index];
@@ -204,17 +216,22 @@ internal sealed class StudioPreview(ExplorerSettings settings)
         }
         var scene = preview.Scene;
         float? yaw = CameraAngle(asset.Kind, false);
-        renderer.SetFramingOverride(scene.BoundsCenter, scene.BoundsRadius, yaw, .21f);
+        bool wide = asset.Kind == StudioKind.Map || preview.World?.Interior == true;
+        if (asset.IsWorld) yaw = wide ? .62f : 3.76f;
+        float pitch = preview.World?.Interior == true ? 1f : wide ? .74f : .21f;
+        renderer.SetFramingOverride(scene.BoundsCenter, scene.BoundsRadius, yaw, pitch);
         if (vehicle) new VehicleParts(scene.Scene).ApplyVehicleWheelTransforms(renderer, -18, 0);
         float zoom = asset.Kind switch
         {
+            StudioKind.Map => 1.43f,
+            StudioKind.Archetype when wide => 1.43f,
             StudioKind.Weapon => 1.65f,
             StudioKind.Vehicle => 1.76f,
             StudioKind.Animation or StudioKind.Pants or StudioKind.Ped => 1.08f,
             _ => 1.22f
         };
         BitmapSource bitmap = null;
-        var camera = new ModelRenderCamera(640, 360, zoom, ModelRenderCamera.DefaultFovRadians, vehicle ? "graphite" : "transparent");
+        var camera = new ModelRenderCamera(640, 360, zoom, ModelRenderCamera.DefaultFovRadians, vehicle || asset.IsWorld ? "graphite" : "transparent");
         if (!renderer.CaptureOffscreen(null, camera, null, onBitmap: image => bitmap = image))
             throw new InvalidOperationException("Не удалось отрисовать модель");
         return bitmap;

@@ -41,7 +41,7 @@ public partial class FilesStudioWindow
         SetFavoriteText();
         bool image = asset.Kind == StudioKind.Texture;
         bool ycd = asset.Kind == StudioKind.Animation;
-        VariantLabel.Text = image ? "Текстура" : ycd ? "Клип" : "Расцветка";
+        VariantLabel.Text = asset.IsWorld ? "Архетип" : image ? "Текстура" : ycd ? "Клип" : "Расцветка";
         Fitting.Visibility = asset.Kind is (>= StudioKind.Bag and <= StudioKind.Decal) or StudioKind.Weapon or StudioKind.Animation
             ? Visibility.Visible : Visibility.Collapsed;
         Tip.Text = image ? "Колесо — масштаб   ·   ЛКМ — сдвиг" : "ЛКМ — вращение   ·   Колесо — масштаб   ·   ПКМ — сдвиг";
@@ -59,6 +59,7 @@ public partial class FilesStudioWindow
         syncing = false;
         FileDetails.Visibility = OriginPanel.Visibility = asset.HasPreview ? Visibility.Collapsed : Visibility.Visible;
         VariantLabel.Visibility = Variant.Visibility = ResetCamera.Visibility = asset.HasPreview ? Visibility.Visible : Visibility.Collapsed;
+        if (asset.Kind == StudioKind.Map) VariantLabel.Visibility = Variant.Visibility = Visibility.Collapsed;
         if (!asset.HasPreview)
         {
             var file = asset.File;
@@ -110,6 +111,8 @@ public partial class FilesStudioWindow
         renderer?.Dispose();
         renderer = null;
         Viewport.Content = null;
+        WorldPanel.Visibility = Visibility.Collapsed;
+        WorldTarget.ItemsSource = null;
         TextureImage.Source = null;
         detail = null;
         builtIn = null;
@@ -123,7 +126,7 @@ public partial class FilesStudioWindow
     {
         if (syncing || detail == null || Variant.SelectedIndex < 0 || detail.Selection == Variant.SelectedIndex) return;
         detail.Selection = Variant.SelectedIndex;
-        ReloadDetail(true);
+        ReloadDetail(!detail.IsWorld);
     }
 
     private void ActorChanged(object sender, SelectionChangedEventArgs e)
@@ -146,13 +149,14 @@ public partial class FilesStudioWindow
         Actions.Visibility = Visibility.Collapsed;
         Paths.Text = asset.File.FullPath + (asset.Texture == null ? "" : "\n\n" + asset.Texture.FullPath);
         Note.Text = Stats.Text = "";
-        Loading.Text = "Загрузка…";
+        WorldPanel.Visibility = Visibility.Collapsed;
+        Loading.Text = asset.IsWorld ? "Загрузка моделей и текстур…" : "Загрузка…";
         TextureImage.Source = null;
         Viewport.Opacity = 0;
         preview = null;
         try
         {
-            var result = await Task.Run(() => loader.Load(asset, index, actor, false, token), token);
+            var result = await PreviewAsync(asset, index, actor, false, token);
             token.ThrowIfCancellationRequested();
             preview = result;
             Loading.Text = "";
@@ -166,10 +170,23 @@ public partial class FilesStudioWindow
             Variant.ToolTip = Variant.SelectedItem;
             syncing = false;
             if (result.Image != null) { TextureImage.Source = result.Image; return; }
+            if (result.World is { } world)
+            {
+                Note.Text = world.Message;
+                if (result.Scene == null) { Loading.Text = "Нет геометрии"; return; }
+                WorldPanel.Visibility = Visibility.Visible;
+                WorldCut.Value = world.Interior ? 60 : 100;
+                ApplyCut();
+                syncing = true;
+                WorldTarget.ItemsSource = world.Targets.Select((t, i) => $"{i + 1:00}  ·  {t.Name}").Prepend("Вся сцена").ToArray();
+                WorldTarget.SelectedIndex = 0;
+                syncing = false;
+            }
             ConfigureParts(result);
             renderer.SetPreparedScene(result.Scene, preserveCamera);
             Viewport.Opacity = 1;
-            if (!preserveCamera)
+            if (asset.IsWorld) FrameWorld();
+            else if (!preserveCamera)
             {
                 float? yaw = StudioPreview.CameraAngle(asset.Kind, actor > 0);
                 if (yaw != null)
@@ -396,9 +413,48 @@ public partial class FilesStudioWindow
     private void LightClick(object sender, RoutedEventArgs e) => renderer?.ToggleCameraLight();
     private void Reset(object sender, RoutedEventArgs e)
     {
-        renderer?.Focus();
+        if (preview?.World != null)
+        {
+            WorldTarget.SelectedIndex = 0;
+            FrameWorld();
+        }
+        else renderer?.Focus();
         Zoom.ScaleX = Zoom.ScaleY = 1;
         Pan.X = Pan.Y = 0;
+    }
+
+    private void CutChanged(object sender, RoutedPropertyChangedEventArgs<double> e) => ApplyCut();
+
+    private void ApplyCut()
+    {
+        if (preview?.World == null || preview.Scene == null) return;
+        float? height = StudioWorldScene.CutHeight(preview.Scene, WorldCut.Value);
+        CutValue.Text = height == null ? "Выкл." : $"Z  {height:0.00} м";
+        renderer.SetSectionHeight(height);
+    }
+
+    private void WorldTargetChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!syncing && WorldTarget.SelectedIndex >= 0) FrameWorld();
+    }
+
+    private void WorldTop(object sender, RoutedEventArgs e) => FrameWorld(true);
+
+    private void FrameWorld(bool top = false)
+    {
+        if (preview?.World is not { } world || preview.Scene == null) return;
+        var scene = preview.Scene;
+        var target = world.Targets.ElementAtOrDefault(WorldTarget.SelectedIndex - 1);
+        bool wide = detail.Kind == StudioKind.Map || world.Interior;
+        var p = target?.Origin ?? new System.Numerics.Vector3(scene.BoundsCenter.X, -scene.BoundsCenter.Z, scene.BoundsCenter.Y);
+        WorldPosition.Text = (detail.Kind == StudioKind.Map ? "GTA" : "Локально") +
+            (target == null ? "  ·  центр" : "") + $"\nX {p.X:0.00}   Y {p.Y:0.00}   Z {p.Z:0.00}";
+        var files = target?.Paths ?? (world.Targets.Length == 1 ? world.Targets[0].Paths : null);
+        Paths.Text = files == null ? detail.File.FullPath : string.Join("\n\n",
+            files.Split("\n\n").Prepend(detail.File.FullPath).Distinct());
+        renderer.SetFramingOverride(target?.Center ?? scene.BoundsCenter, target?.Radius ?? scene.BoundsRadius * (wide ? .84f : 1f),
+            top ? MathF.PI : wide ? .62f : 3.76f, top ? 1.5f : wide && target == null ? (world.Interior ? 1f : .74f) : .27f);
+        if (top) renderer.AlignToViewAxis(3, false);
     }
 
     private void ImageZoom(object sender, MouseWheelEventArgs e)

@@ -208,8 +208,21 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             return BuildSceneFromSession(sourcePath, null, token, null, adapter, session);
         }
 
+        // A map can reference hundreds of unrelated drawables. Use only its
+        // assigned dictionary and exact sampler matches, without sibling probing.
+        internal static NativeModelScene LoadWorldModel(string path, RpfPreviewResource resource,
+            IReadOnlyList<Texture> textures, Func<Texture, NativeTexturePixels> decode, HashSet<uint> drawables, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            var adapter = new ModelViewerSceneAdapter(null, null, null);
+            var session = adapter.Open(resource.CreateEntry(path), resource.Data);
+            return BuildSceneFromSession(path, null, token, null, adapter, session, textures, decode, drawables);
+        }
+
         private static NativeModelScene BuildSceneFromSession(string fullPath, string sceneDirectory, CancellationToken cancellationToken,
-            string preferredYtdPath, ModelViewerSceneAdapter adapter, ModelViewerSession session)
+            string preferredYtdPath, ModelViewerSceneAdapter adapter, ModelViewerSession session,
+            IReadOnlyList<Texture> worldTextures = null, Func<Texture, NativeTexturePixels> decode = null,
+            HashSet<uint> drawables = null)
         {
             var name = Path.GetFileName(fullPath);
             var propCorrection = session.UsePreviewOrientationCorrection || ModelTextureMatcher.NeedsPropOrientationCorrection(name)
@@ -235,7 +248,15 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 orderedYtdCandidates.Add(preferredYtdPath);
             }
             var modelFolder = Path.GetDirectoryName(fullPath);
-            if (!string.IsNullOrEmpty(modelFolder) && Directory.Exists(modelFolder))
+            if (worldTextures != null)
+            {
+                foreach (var tex in worldTextures)
+                {
+                    var key = ModelTextureMatcher.NormalizeTextureKey(tex.Name);
+                    if (!string.IsNullOrEmpty(key)) siblingTexturesByKey.TryAdd(key, (tex, "world.ytd"));
+                }
+            }
+            else if (!string.IsNullOrEmpty(modelFolder) && Directory.Exists(modelFolder))
             {
                 var matchedYtds = ModelTextureMatcher.FindMatchingYtdNames(
                     name,
@@ -320,7 +341,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 .Where(s => !string.IsNullOrWhiteSpace(s))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .Count();
-            var allowRandomDiffuseFallback = !isFragmentDocument && (distinctShaderCount <= 1 || (hasMatchedSiblingYtd && siblingPrimaryDiffuse != null));
+            var allowRandomDiffuseFallback = worldTextures == null && !isFragmentDocument && (distinctShaderCount <= 1 || (hasMatchedSiblingYtd && siblingPrimaryDiffuse != null));
 
             if (hasPreferredOverride && preferredPrimaryDiffuse != null)
             {
@@ -351,6 +372,14 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
 
                 try
                 {
+                    if (decode != null)
+                    {
+                        var mip = decode(texture);
+                        if (mip == null) return null;
+                        scene.EmbeddedTextures[keyName] = mip;
+                        registeredTextures[texture] = keyName;
+                        return keyName;
+                    }
                     var pixels = YtdTextureDecoder.DecodeMipPixels(texture, 0);
                     if (pixels == null || texture.Width <= 0 || texture.Height <= 0 || pixels.Length < texture.Width * texture.Height * 4)
                     {
@@ -434,6 +463,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
 
             var visibleMeshes = session.Meshes
                 .Where(m => m?.OwnerDrawable == null || !damagedChildDrawables.Contains(m.OwnerDrawable))
+                .Where(m => drawables == null || (m?.OwnerDrawable != null && drawables.Contains(drawableHashes.GetValueOrDefault(m.OwnerDrawable))))
                 .ToList();
             scene.Meshes.Capacity = visibleMeshes.Count;
 
@@ -553,7 +583,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                         }
                     }
 
-                    if (resolvedTex == null && !string.IsNullOrWhiteSpace(textureItem.DisplayName))
+                    if (worldTextures == null && resolvedTex == null && !string.IsNullOrWhiteSpace(textureItem.DisplayName))
                     {
                         var skipSharedPaintOverlay = isVehiclePaint &&
                             (string.Equals(textureItem.SamplerName, "DiffuseSampler2", StringComparison.OrdinalIgnoreCase) ||
@@ -613,6 +643,12 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 }
 
                 var primary = exportedTextures.FirstOrDefault(x => IsAllowedVehiclePrimary(x) && IsDiffuseSampler(x.Item.SamplerName));
+                if (worldTextures != null && string.IsNullOrEmpty(primary.Key))
+                {
+                    // Terrain materials store the base colour in layer 0.
+                    primary = exportedTextures.FirstOrDefault(x => !string.IsNullOrEmpty(x.Key) &&
+                        string.Equals(x.Item.SamplerName, "TextureSampler_layer0", StringComparison.OrdinalIgnoreCase));
+                }
                 if (string.IsNullOrEmpty(primary.Key))
                 {
                     primary = exportedTextures.FirstOrDefault(x => IsAllowedVehiclePrimary(x) && IsColourTextureName(x.Item.DisplayName));

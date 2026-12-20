@@ -30,11 +30,20 @@ public partial class StudioCard : UserControl
         Gender.Text = asset.Gender;
         Mode.Text = asset.Kind switch { StudioKind.Texture => "2D", StudioKind.Animation => "YCD", _ => "3D" };
         TypeIcon.Text = asset.Kind switch { StudioKind.Texture => "\uEB9F", StudioKind.Animation => "\uE714", _ => "\uF158" };
-        Label.Text = asset.Kind switch { StudioKind.Texture => "Текстура", StudioKind.Animation => "Клип", _ => "Расцветка" };
+        Label.Text = asset.Kind switch { StudioKind.Archetype => "Архетип", StudioKind.Texture => "Текстура", StudioKind.Animation => "Клип", _ => "Расцветка" };
         Open.ToolTip = asset.File.FullPath;
         Open.Click += (_, _) => open(asset);
         Star.Click += (_, _) => favorite(asset);
         Favorite(saved);
+        InfoButton.Click += (_, _) => open(asset);
+        if (asset.Kind == StudioKind.Map && asset.HasPreview)
+        {
+            Variants.Visibility = Visibility.Collapsed;
+            InfoButton.Visibility = Visibility.Visible;
+            InfoButton.Content = "Открыть сцену";
+            Count.Text = asset.File.SizeLabel;
+            return;
+        }
         if (asset.HasPreview)
         {
             ShowChoices(asset.Variants.Select(v => Path.GetFileNameWithoutExtension(v.LocalName)).ToArray());
@@ -42,7 +51,6 @@ public partial class StudioCard : UserControl
         }
         Busy.Visibility = Variants.Visibility = Visibility.Collapsed;
         InfoButton.Visibility = FileSymbol.Visibility = Visibility.Visible;
-        InfoButton.Click += (_, _) => open(asset);
         FileFormat.Text = asset.File.Format;
         Glyph.Text = symbol;
         Count.Text = asset.File.SizeLabel;
@@ -60,14 +68,19 @@ public partial class StudioCard : UserControl
 
     private void ShowChoices(string[] names)
     {
+        if (Asset.Kind == StudioKind.Map)
+        {
+            Count.Text = names.FirstOrDefault() ?? Asset.File.SizeLabel;
+            return;
+        }
         syncing = true;
-        bool dictionary = Asset.Kind is StudioKind.Texture or StudioKind.Animation;
+        bool dictionary = Asset.IsWorld || Asset.Kind is StudioKind.Texture or StudioKind.Animation;
         Choice.ItemsSource = names.Length > 0 ? Options(names) : new[] { dictionary ? "—" : "Без внешнего YTD" };
         Choice.SelectedIndex = Asset.Selection;
         Choice.ToolTip = Choice.SelectedItem;
         Choice.IsEnabled = names.Length > 1;
         Count.Text = names.Length == 0 ? Path.GetExtension(Asset.File.Name).TrimStart('.').ToUpperInvariant() :
-            names.Length + (Asset.Kind == StudioKind.Animation ? " клип." : Asset.Kind == StudioKind.Texture ? " текст." : " YTD");
+            names.Length + (Asset.Kind == StudioKind.Archetype ? " арх." : Asset.Kind == StudioKind.Animation ? " клип." : Asset.Kind == StudioKind.Texture ? " текст." : " YTD");
         syncing = false;
     }
 
@@ -94,6 +107,11 @@ public partial class StudioCard : UserControl
         Picture.Source = bitmap;
         ShowChoices(choices);
         Hint.Text = error == null ? "" : error.StartsWith("В YFT только") ? "Нет геометрии транспорта" : "Нет превью";
+        if (Asset.Kind == StudioKind.Map)
+        {
+            InfoButton.Content = error == null ? "Открыть сцену" : "Сведения о слое";
+            if (error != null) Hint.Text = error.StartsWith("Слой ") ? error.Split(" без ")[0] : "Нет геометрии";
+        }
         Open.ToolTip = error == null ? Asset.File.FullPath : error + "\n" + Asset.File.FullPath;
     }
 

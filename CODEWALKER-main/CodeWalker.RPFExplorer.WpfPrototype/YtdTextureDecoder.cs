@@ -380,7 +380,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             return false;
         }
 
-        private static byte[] DecodeMipPixelsWithFallback(Texture texture, int requestedMip, out int actualMip, out int width, out int height)
+        internal static byte[] DecodeMipPixelsWithFallback(Texture texture, int requestedMip, out int actualMip, out int width, out int height)
         {
             var maxMip = Math.Max(0, Math.Max(1, (int)texture.Levels) - 1);
             var startMip = Math.Clamp(requestedMip, 0, maxMip);

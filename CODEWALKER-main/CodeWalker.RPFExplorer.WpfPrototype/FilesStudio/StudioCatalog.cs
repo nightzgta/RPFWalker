@@ -57,7 +57,8 @@ internal sealed class StudioAsset
     public string Gender { get; init; }
     public string Title { get; init; }
     public StudioFile[] Variants { get; init; } = [];
-    internal bool HasPreview => File.Extension is ".yft" or ".ydr" or ".ydd" or ".ycd" or ".ytd";
+    internal bool IsWorld => File.Extension is ".ymap" or ".ytyp";
+    internal bool HasPreview => File.Extension is ".ymap" or ".ytyp" or ".yft" or ".ydr" or ".ydd" or ".ycd" or ".ytd";
     public int Selection { get; set; }
     public StudioFile Texture => Variants.ElementAtOrDefault(Selection);
 }

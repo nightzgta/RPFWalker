@@ -152,6 +152,17 @@ internal static partial class StudioCatalog
                     .SelectMany(pack => pack.Select((asset, index) => (asset, index)))
                     .OrderBy(item => item.index).Select(item => item.asset));
             }
+            else if (group.Key is StudioKind.Map or StudioKind.Archetype)
+            {
+                // In the default view mix interiors and exterior scenes, ahead
+                // of service layers and legacy text formats. Keep every file.
+                result.AddRange(ordered.ThenBy(a => a.Title, IgnoreCase).ThenBy(a => a.File.Pack, IgnoreCase)
+                    .GroupBy(WorldLayer).OrderBy(g => g.Key)
+                    .SelectMany(g => g.GroupBy(a => a.File.Pack, IgnoreCase)
+                        .SelectMany(pack => pack.Select((asset, i) => (asset, i)))
+                        .OrderBy(t => t.i).Select((t, i) => (t.asset, row: g.Key < 2 ? i : int.MaxValue)))
+                    .OrderBy(item => item.row).Select(item => item.asset));
+            }
             else if (group.Key is StudioKind.Texture or StudioKind.Other or StudioKind.Tuning or StudioKind.Prop)
                 result.AddRange(group.GroupBy(a => a.File.Source, IgnoreCase).OrderBy(g => g.Key, IgnoreCase).SelectMany(g => g));
             else
@@ -159,6 +170,18 @@ internal static partial class StudioCatalog
                     .ThenBy(a => a.Title, IgnoreCase).ThenBy(a => a.File.Pack, IgnoreCase));
         }
         return result;
+    }
+
+    private static int WorldLayer(StudioAsset asset)
+    {
+        if (!asset.IsWorld) return 4;
+        var name = asset.File.LocalName.ToLowerInvariant();
+        if (name.EndsWith("_placement.ymap")) return 3;
+        if (name.Contains("_interior_") || name.StartsWith("v_int_")) return 0;
+        if (name.Contains("_grass_") || name.Contains("lodlights") || name.Contains("distantlights") ||
+            name.Contains("occl") || name.Contains("_cargen")) return 3;
+        if (asset.Kind == StudioKind.Archetype) return name.Contains("_prop_") ? 1 : 2;
+        return name.EndsWith("_strm_0.ymap") && asset.File.Size >= 4096 ? 1 : 2;
     }
 
     private static List<StudioAsset> ReadArchive(string source, string pack, long stamp, string gta, bool gen9, CancellationToken token, List<string> issues)

@@ -73,6 +73,10 @@ public partial class FilesStudioWindow : Window
     private readonly ExplorerSettings settings;
     private readonly Func<StudioFile,Task> openViewer;
     private readonly StudioPreview loader;
+    private CancellationTokenSource worldLifetime;
+    private TaskCompletionSource<List<StudioAsset>> catalogReady;
+    private Task<StudioWorldIndex> worldIndex;
+    private bool rebuildWorld;
     private NativeModelRenderer thumbnails;
     private readonly SemaphoreSlim pending = new(1);
     private readonly Dictionary<(StudioAsset, int), (BitmapSource Image, string[] Choices)> cache = new();
@@ -117,6 +121,8 @@ public partial class FilesStudioWindow : Window
         Closed += (_, _) =>
         {
             closed = true;
+            worldLifetime?.Cancel();
+            worldLifetime?.Dispose();
             debounce.Stop();
             scan?.Cancel();
             scan?.Dispose();
@@ -173,6 +179,12 @@ public partial class FilesStudioWindow : Window
             catch (Exception ex) { AppLog.Write("[Studio] " + ex.Message); }
         }
         if (token.IsCancellationRequested) return;
+        worldLifetime?.Cancel();
+        worldLifetime?.Dispose();
+        worldLifetime = new();
+        catalogReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        worldIndex = null;
+        rebuildWorld = rebuild;
         manifest = null;
         var sources = new List<StudioCatalog.Source>();
         entries = [];
@@ -214,6 +226,7 @@ public partial class FilesStudioWindow : Window
         catch (Exception ex) { errors.Add(ex.Message); }
         if (token.IsCancellationRequested) return;
         scanning = false;
+        catalogReady.TrySetResult(entries);
         warnings = errors.Count == 0 ? null : $"Ошибок индексации — {errors.Count}  ·  {errors[0]}";
         ResetReport();
         AddToReport(entries);
@@ -506,6 +519,20 @@ public partial class FilesStudioWindow : Window
         }
     }
 
+    private async Task<StudioWorldIndex> BuildWorldIndex(string path, CancellationToken lifetime)
+    {
+        var complete = await catalogReady.Task.WaitAsync(lifetime);
+        var rebuild = rebuildWorld;
+        return await Task.Run(() => new StudioWorldIndex(loader, complete, path, settings, rebuild, lifetime), lifetime);
+    }
+
+    private async Task<StudioPreview.Preview> PreviewAsync(StudioAsset asset, int index, int actor, bool thumbnail, CancellationToken token)
+    {
+        if (!asset.IsWorld) return await Task.Run(() => loader.Load(asset, index, actor, thumbnail, token), token);
+        var world = await (worldIndex ??= BuildWorldIndex(root, worldLifetime.Token)).WaitAsync(token);
+        return await Task.Run(() => new StudioWorldScene(world, loader, thumbnail, token).Build(asset.File, index), token);
+    }
+
     private async void LoadCard(StudioCard card)
     {
         if (!card.Asset.HasPreview) return;
@@ -521,8 +548,13 @@ public partial class FilesStudioWindow : Window
             {
                 await Dispatcher.Yield(DispatcherPriority.Background);
                 token.ThrowIfCancellationRequested();
-                var preview = await Task.Run(() => loader.Load(asset, index, 0, true, token), token);
+                var preview = await PreviewAsync(asset, index, 0, true, token);
                 token.ThrowIfCancellationRequested();
+                if (preview.World != null && preview.Scene == null)
+                {
+                    card.Complete(null, preview.Choices, preview.World.Message);
+                    return;
+                }
                 if (preview.Scene != null && thumbnails == null)
                 {
                     var surface = new Rendering.DrawingSurface { Width = 4, Height = 4 };
@@ -536,7 +568,7 @@ public partial class FilesStudioWindow : Window
                 if (cache.Count >= 48) cache.Remove(cache.Keys.First());
                 cache[key] = (image, preview.Choices);
                 card.Complete(image, preview.Choices);
-                if (index == 0 && preview.Scene != null && asset.Kind != Animation)
+                if (index == 0 && preview.Scene != null && !asset.IsWorld && asset.Kind != Animation)
                     await Task.Run(() => loader.RememberThumbnail(asset, image), token);
             }
             finally { pending.Release(); }

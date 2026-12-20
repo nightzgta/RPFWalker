@@ -202,6 +202,18 @@
                   <Separator Margin="0,13,0,0"/>
                   <TextBlock x:Name="VariantLabel" Style="{StaticResource Caption}"/>
                   <ComboBox x:Name="Variant" SelectionChanged="VariantChanged" Padding="8,4,26,4" Height="28"/>
+                  <StackPanel x:Name="WorldPanel" Visibility="Collapsed">
+                    <TextBlock Text="Фокус камеры" Style="{StaticResource Caption}"/>
+                    <ComboBox x:Name="WorldTarget" SelectionChanged="WorldTargetChanged" Padding="8,4,26,4" Height="28" IsTextSearchEnabled="True"/>
+                    <TextBlock x:Name="WorldPosition" FontFamily="Consolas" TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="0,9,0,0"/>
+                    <DockPanel>
+                      <TextBlock DockPanel.Dock="Right" x:Name="CutValue" Foreground="{DynamicResource GroupHeaderText}" Margin="0,14,0,6"/>
+                      <TextBlock Text="Срез по высоте" Style="{StaticResource Caption}"/>
+                    </DockPanel>
+                    <Slider x:Name="WorldCut" Minimum="1" Maximum="100" Value="100" ValueChanged="CutChanged"
+                            ToolTip="Скрыть геометрию выше выбранного уровня. В крайнем правом положении видна вся сцена."/>
+                    <Button Style="{StaticResource OutlineButton}" Click="WorldTop" Content="Вид сверху" Height="29" Margin="0,9,0,0"/>
+                  </StackPanel>
                   <StackPanel x:Name="OriginPanel" Visibility="Collapsed">
                     <TextBlock Text="Источник" Style="{StaticResource Caption}"/>
                     <TextBlock x:Name="OriginPack" TextWrapping="Wrap"/>
