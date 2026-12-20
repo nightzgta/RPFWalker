@@ -57,6 +57,21 @@ public partial class FilesStudioWindow
         Variant.ItemsSource = null;
         SetQuery.Clear();
         syncing = false;
+        FileDetails.Visibility = OriginPanel.Visibility = asset.HasPreview ? Visibility.Collapsed : Visibility.Visible;
+        VariantLabel.Visibility = Variant.Visibility = ResetCamera.Visibility = asset.HasPreview ? Visibility.Visible : Visibility.Collapsed;
+        if (!asset.HasPreview)
+        {
+            var file = asset.File;
+            DetailGlyph.Text = Navigation[(int)asset.Kind].Icon;
+            DetailFormat.Text = file.Format;
+            OriginPack.Text = file.Pack;
+            OriginFolder.Text = System.IO.Path.GetDirectoryName(file.FullPath);
+            Stats.Text = $"{file.SizeLabel}   ·   {(file.Entry.Length == 0 ? "На диске" : "Внутри RPF")}";
+            Paths.Text = file.FullPath;
+            Tip.Text = Loading.Text = Note.Text = "";
+            Wire.Visibility = Light.Visibility = Actions.Visibility = Playback.Visibility = Visibility.Collapsed;
+            return;
+        }
         if (!image)
         {
             NativeModelRenderer.BeginShaderWarmup();

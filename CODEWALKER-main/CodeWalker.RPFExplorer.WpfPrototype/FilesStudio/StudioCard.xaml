@@ -23,7 +23,12 @@
           <TextBlock x:Name="Label" Foreground="{DynamicResource Muted}" FontSize="10" Margin="0,0,8,0" VerticalAlignment="Center"/>
           <ComboBox x:Name="Choice" Height="28" Padding="7,4,22,4" FontSize="10" SelectionChanged="Changed"/>
         </DockPanel>
+        <Button Grid.Row="3" x:Name="InfoButton" Height="28" Visibility="Collapsed" Content="Сведения о файле" Style="{StaticResource OutlineButton}"/>
       </Grid>
+      <StackPanel x:Name="FileSymbol" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="10,20,10,0">
+        <TextBlock x:Name="Glyph" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Foreground="{DynamicResource GroupHeaderText}" FontSize="36" HorizontalAlignment="Center"/>
+        <TextBlock x:Name="FileFormat" Margin="0,10,0,0" FontFamily="Consolas" FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Center" Foreground="{DynamicResource TextSecondary}" TextTrimming="CharacterEllipsis" MaxWidth="140"/>
+      </StackPanel>
       <Image x:Name="Picture" Margin="1,8,1,1" RenderOptions.BitmapScalingMode="HighQuality"/>
       <TextBlock x:Name="Hint" VerticalAlignment="Center" HorizontalAlignment="Center" Foreground="{DynamicResource Muted}" FontSize="11"/>
       <ProgressBar x:Name="Busy" IsIndeterminate="True" Height="2" Width="42" Foreground="{DynamicResource Accent}"/>

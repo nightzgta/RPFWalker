@@ -46,7 +46,29 @@ public partial class FilesStudioWindow : Window
         new(Tuning,"Тюнинг","\uE90F","Тюнинг","РЕСУРСЫ"),
         new(Attachment,"Обвесы оружия","M2,7V4H6 M14,4H18V7 M18,13V16H14 M6,16H2V13 M7,10A3,3 0 1 1 13,10A3,3 0 1 1 7,10Z","Обвес"),
         new(Texture,"Текстуры","\uEB9F","Текстура"),
-        new(Other,"Прочее","\uE8B7","Прочее")
+        new(HighDetail,"HD-модели","\uE8B9","HD"),
+        new(PedFragment,"Фрагменты PED","\uE7EE","Фрагмент PED"),
+        new(Map,"Карты","\uE707","Карта","МИР"),
+        new(Archetype,"Архетипы","\uECA5","Архетипы"),
+        new(Collision,"Коллизии","\uE7EF","Коллизии"),
+        new(NavMesh,"Навигация","\uE774","Навигация"),
+        new(Roads,"Дорожные узлы","\uE81D","Узлы"),
+        new(Recording,"Записи движения","\uE81C","Запись движения"),
+        new(Manifest,"Манифесты","\uE8FD","Манифест"),
+        new(Particles,"Эффекты","\uE945","Эффекты","ГРАФИКА И ЗВУК"),
+        new(Shader,"Шейдеры","\uE790","Шейдер"),
+        new(Cutscene,"Кат-сцены","\uE714","Кат-сцена"),
+        new(Sound,"Звуки","\uE767","Звук"),
+        new(AudioData,"Аудиоданные","\uE9D9","Аудиоданные"),
+        new(Video,"Видео","\uE714","Видео"),
+        new(Interface,"Интерфейс","\uE7F4","Интерфейс"),
+        new(Images,"Изображения","\uEB9F","Изображение"),
+        new(StudioKind.Localization,"Локализация","\uE774","Локализация","ДАННЫЕ"),
+        new(Script,"Скрипты","\uE943","Скрипт"),
+        new(Metadata,"Метаданные","\uE8FD","Метаданные"),
+        new(Config,"Текст и настройки","\uE8A5","Данные"),
+        new(Archive,"Архивы RPF","\uE7B8","Архив RPF"),
+        new(Other,"Прочее","\uE7C3","Прочее")
     ];
     private readonly ExplorerSettings settings;
     private readonly Func<StudioFile,Task> openViewer;
@@ -157,10 +179,11 @@ public partial class FilesStudioWindow : Window
         ClearCards();
         if (!refresh)
         {
-            pack = null;
+            pack = extension = null;
             PackSearch.Clear();
         }
         warnings = null;
+        ResetReport();
         Apply();
         Status.Text = "Поиск файлов…";
         var errors = new List<string>();
@@ -168,6 +191,7 @@ public partial class FilesStudioWindow : Window
         {
             if (token.IsCancellationRequested || !scanning) return;
             entries.AddRange(batch.Added);
+            AddToReport(batch.Added);
             Status.Text = $"Индексация  ·  {entries.Count:N0} файлов  ·  {batch.Completed} источников  ·  из кэша {batch.Cached}";
             Apply(maintainScroll: true, added: batch.Added);
         });
@@ -190,7 +214,11 @@ public partial class FilesStudioWindow : Window
         catch (Exception ex) { errors.Add(ex.Message); }
         if (token.IsCancellationRequested) return;
         scanning = false;
-        warnings = errors.Count == 0 ? null : $"Пропущено источников — {errors.Count}  ·  {errors[0]}";
+        warnings = errors.Count == 0 ? null : $"Ошибок индексации — {errors.Count}  ·  {errors[0]}";
+        ResetReport();
+        AddToReport(entries);
+        ReportIssues.Text = string.Join("\n", errors.Take(12));
+        ReportIssues.Visibility = errors.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         Status.ToolTip = errors.Count == 0 ? root : string.Join("\n", errors.Take(12));
         Apply(maintainScroll: true);
     }
@@ -233,6 +261,11 @@ public partial class FilesStudioWindow : Window
 
     private void KeyPressed(object sender, KeyEventArgs e)
     {
+        if (IndexReport.IsOpen)
+        {
+            if (e.Key == Key.Escape) { IndexReport.IsOpen = false; e.Handled = true; }
+            return;
+        }
         if (detail != null)
         {
             if (e.Key == Key.Escape && Keyboard.FocusedElement is ComboBox { IsDropDownOpen: true }) return;
@@ -259,8 +292,8 @@ public partial class FilesStudioWindow : Window
         menu.Items.Add(Item("Женские", () => { gender = gender == "Ж" ? null : "Ж"; Apply(); }, gender == "Ж"));
         menu.Items.Add(Item("Только с внешним YTD", () => { withTextures = !withTextures; Apply(); }, withTextures));
         menu.Items.Add(new Separator());
-        foreach (var ext in new[] { ".ydd",".ydr",".yft",".ycd",".ytd" })
-            menu.Items.Add(Item(ext, () => { extension = extension == ext ? null : ext; Apply(); }, extension == ext));
+        menu.Items.Add(Item("Все форматы и статистика…", ShowReport));
+        if (extension != null) menu.Items.Add(Item("Снять фильтр  ·  " + ExtensionName(extension), () => { extension = null; Apply(); }));
         menu.Items.Add(new Separator());
         menu.Items.Add(Item("Сбросить фильтры", () =>
         {
@@ -303,7 +336,7 @@ public partial class FilesStudioWindow : Window
         var matches = append ? filtered : new List<StudioAsset>(category == All && pack == null && terms.Length == 0 ? entries.Count : 0);
         foreach (var a in append ? added : entries)
         {
-            if (gender != null && gender != a.Gender || extension != null && !a.File.Name.EndsWith(extension, StringComparison.OrdinalIgnoreCase)
+            if (gender != null && gender != a.Gender || extension != null && !a.File.HasExtension(extension)
                 || withTextures && a.Variants.Length == 0) continue;
             bool match = true;
             foreach (var term in terms)
@@ -332,7 +365,8 @@ public partial class FilesStudioWindow : Window
         Heading.Text = Navigation[(int)category].Title;
         Heading.ToolTip = Heading.Text;
         Total.Text = filtered.Count.ToString("N0");
-        Filter.Content = gender == null && extension == null && !withTextures ? "Фильтры" : "Фильтры •";
+        Filter.Content = extension != null ? ExtensionName(extension) + " •" :
+            gender == null && !withTextures ? "Фильтры" : "Фильтры •";
         Categories.Children.Clear();
         foreach (var item in Navigation)
         {
@@ -344,7 +378,7 @@ public partial class FilesStudioWindow : Window
         ShowPacks();
         Empty.Visibility = filtered.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         EmptyText.Text = scanning ? "Индексируем файлы…" : root == null ? "Перетащите папку или архив RPF" :
-            entries.Count == 0 ? "Нет поддерживаемых файлов" : "Нет совпадений. Проверьте категорию, пак и фильтры.";
+            entries.Count == 0 ? "Нет файлов" : "Нет совпадений. Проверьте категорию, пак и фильтры.";
         if (!scanning) Status.Text = warnings ?? $"{pack ?? "Все источники"}   ·   {filtered.Count:N0} из {entries.Count:N0} файлов   ·   {root}";
         if (!maintainScroll) Scroller.ScrollToTop();
         if (!append) foreach (var card in visible.Values) card.Favorite(Saved(card.Asset));
@@ -407,7 +441,8 @@ public partial class FilesStudioWindow : Window
         AllPacks.Children.Add(Row("Все источники", "\uE8B7", counts.Values.Sum(), pack == null, () => { pack = null; Apply(); }));
         if (pack != null) AllPacks.Children.Add(Row(pack, "\uE711", counts.GetValueOrDefault(pack), true, () => { pack = null; Apply(); }));
         static int Section(string name) => !name.EndsWith(".rpf", StringComparison.OrdinalIgnoreCase) ? 2 :
-            name.StartsWith("x64", StringComparison.OrdinalIgnoreCase) || name.StartsWith("update", StringComparison.OrdinalIgnoreCase) ? 0 : 1;
+            name.StartsWith("x64", StringComparison.OrdinalIgnoreCase) || name.StartsWith("update", StringComparison.OrdinalIgnoreCase) ||
+            name.Equals("common.rpf", StringComparison.OrdinalIgnoreCase) ? 0 : 1;
         string search = PackSearch.Text.Trim();
         var groups = counts.Where(p => !p.Key.Equals(pack, StringComparison.OrdinalIgnoreCase) &&
             p.Key.Contains(search, StringComparison.OrdinalIgnoreCase)).GroupBy(p => Section(p.Key)).OrderBy(g => g.Key);
@@ -459,7 +494,7 @@ public partial class FilesStudioWindow : Window
             if (!visible.TryGetValue(i, out var card))
             {
                 var asset = filtered[i];
-                card = new StudioCard(asset, Navigation[(int)asset.Kind].Badge, Saved(asset), ShowDetail, Favorite, LoadCard);
+                card = new StudioCard(asset, Navigation[(int)asset.Kind].Badge, Navigation[(int)asset.Kind].Icon, Saved(asset), ShowDetail, Favorite, LoadCard);
                 visible.Add(i, card);
                 Cards.Children.Add(card);
                 LoadCard(card);
@@ -473,6 +508,7 @@ public partial class FilesStudioWindow : Window
 
     private async void LoadCard(StudioCard card)
     {
+        if (!card.Asset.HasPreview) return;
         var token = card.Start();
         var asset = card.Asset;
         int index = asset.Selection;

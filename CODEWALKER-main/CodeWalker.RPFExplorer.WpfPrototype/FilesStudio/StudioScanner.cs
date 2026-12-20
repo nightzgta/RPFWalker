@@ -12,18 +12,46 @@ internal static partial class StudioCatalog
 {
     internal sealed record Batch(List<StudioAsset> Added, int Completed, int Cached);
 
-    internal static IEnumerable<Source> Sources(string root, CancellationToken token)
+    internal static IEnumerable<Source> Sources(string root, CancellationToken token, Action<string> warning = null)
     {
-        var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true,
-            AttributesToSkip = FileAttributes.ReparsePoint | FileAttributes.System };
-        IEnumerable<FileInfo> sources = Directory.Exists(root)
-            ? new DirectoryInfo(root).EnumerateFiles("*", options) : [new FileInfo(root)];
-        foreach (var info in sources)
+        if (!Directory.Exists(root))
+        {
+            var file = new FileInfo(root);
+            yield return new(file.FullName, file.Length, file.LastWriteTimeUtc.Ticks);
+            yield break;
+        }
+
+        // Enumerate one directory at a time so an inaccessible child can't silently
+        // truncate a game scan and loose model/texture pairs stay in the same batch.
+        var folders = new Queue<DirectoryInfo>();
+        folders.Enqueue(new(root));
+        while (folders.TryDequeue(out var directory))
         {
             token.ThrowIfCancellationRequested();
-            string ext = info.Extension.ToLowerInvariant();
-            if ((ext == ".rpf" || Supported(ext)) && !info.FullName.Contains(".rpf-tool-", StringComparison.OrdinalIgnoreCase))
-                yield return new(info.FullName, info.Length, info.LastWriteTimeUtc.Ticks);
+            FileSystemInfo[] items;
+            try { items = directory.GetFileSystemInfos(); }
+            catch (Exception ex) when (warning != null && ex is IOException or UnauthorizedAccessException)
+            {
+                warning(directory.FullName + " — " + ex.Message);
+                continue;
+            }
+            foreach (var item in items)
+            {
+                token.ThrowIfCancellationRequested();
+                if (item is DirectoryInfo child)
+                {
+                    if (child.Name.StartsWith(".rpf-tool-", StringComparison.OrdinalIgnoreCase)) continue;
+                    if ((child.Attributes & FileAttributes.ReparsePoint) != 0)
+                    {
+                        if (warning == null) throw new IOException(child.FullName);
+                        warning(child.FullName + " — ссылка на папку");
+                        continue;
+                    }
+                    folders.Enqueue(child);
+                }
+                else if (item is FileInfo info)
+                    yield return new(info.FullName, info.Length, info.LastWriteTimeUtc.Ticks);
+            }
         }
     }
 
@@ -34,13 +62,16 @@ internal static partial class StudioCatalog
         var timer = Stopwatch.StartNew();
         int published = 0, completed = 0, cached = 0;
 
-        void Publish(List<StudioAsset> assets, bool hit)
+        void Warn(string message) { lock (errors) errors.Add(message); }
+
+        void Publish(List<StudioAsset> assets, bool hit, StudioAsset container = null)
         {
             lock (all)
             {
                 completed++;
                 if (hit) cached++;
                 all.AddRange(assets);
+                if (container != null) all.Add(container);
                 if (all.Count == published || published > 0 && timer.ElapsedMilliseconds < 350) return;
                 progress.Report(new(all.Slice(published, all.Count - published), completed, cached));
                 published = all.Count;
@@ -54,7 +85,7 @@ internal static partial class StudioCatalog
         {
             var loose = new List<StudioFile>();
             string directory = null;
-            foreach (var source in Sources(root, token))
+            foreach (var source in Sources(root, token, Warn))
             {
                 manifest.Add(source);
                 if (source.Path.EndsWith(".rpf", StringComparison.OrdinalIgnoreCase))
@@ -77,26 +108,31 @@ internal static partial class StudioCatalog
         var parallel = new ParallelOptions { CancellationToken = token, MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount / 2, 1, 3) };
         Parallel.ForEach(Archives(), parallel, info =>
         {
+            long stamp = info.Modified ^ info.Size;
+            string pack = PackFor(root, info.Path);
+            var container = Resource(new(info.Path, "", pack, info.Size, stamp));
             try
             {
-                long stamp = info.Modified ^ info.Size;
                 string path = null;
                 try { path = Path.Combine(CacheManager.ForSource("StudioIndex", info.Path), gen9 ? "gen9.bin" : "legacy.bin"); }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { AppLog.Write("[Studio] " + ex.Message); }
                 if (!rebuild && StudioIndex.Read(path, info, gen9, stamp, token) is { } hit)
                 {
-                    Publish(hit, true);
+                    Publish(hit, true, container);
                     return;
                 }
-                var assets = ReadArchive(info.Path, PackFor(root, info.Path), stamp, gta, gen9, token);
-                Publish(assets, false);
-                if (path == null) return;
+                var issues = new List<string>();
+                var assets = ReadArchive(info.Path, pack, stamp, gta, gen9, token, issues);
+                foreach (var issue in issues) Warn(info.Path + " — " + issue);
+                Publish(assets, false, container);
+                if (path == null || issues.Count != 0) return;
                 try { StudioIndex.Write(path, info, gen9, assets, token); }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { AppLog.Write("[Studio] " + ex.Message); }
+                catch (Exception ex) when (ex is not OperationCanceledException) { AppLog.Write("[Studio] " + ex.Message); }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                lock (errors) errors.Add(info.Path + " — " + ex.Message);
+                Warn(info.Path + " — " + ex.Message);
+                Publish([container], false);
             }
         });
         token.ThrowIfCancellationRequested();
@@ -125,17 +161,22 @@ internal static partial class StudioCatalog
         return result;
     }
 
-    private static List<StudioAsset> ReadArchive(string source, string pack, long stamp, string gta, bool gen9, CancellationToken token)
+    private static List<StudioAsset> ReadArchive(string source, string pack, long stamp, string gta, bool gen9, CancellationToken token, List<string> issues)
     {
         if (!RpfNativeBridge.TrySearchArchives([source], "", "", "", null, null, gta, gen9, token, out var rows, out var error))
             throw new IOException(error ?? "Не удалось открыть RPF");
-        var files = new List<StudioFile>();
+        var files = new List<StudioFile>(rows.Count);
+        var opened = new HashSet<string>(IgnoreCase);
         foreach (var row in rows)
         {
             token.ThrowIfCancellationRequested();
-            if (row.Type == "directory" || !Supported(Path.GetExtension(row.Path).ToLowerInvariant())) continue;
             var entry = row.Path.Replace('/', '\\').TrimStart('\\');
-            if (!ValidEntry(entry)) continue;
+            if (row.Type == "directory")
+            {
+                if (entry.EndsWith(".rpf", StringComparison.OrdinalIgnoreCase)) opened.Add(entry);
+                continue;
+            }
+            if (!ValidEntry(entry)) { issues.Add("Некорректный путь " + entry); continue; }
             string nestedPack = pack;
             int index = entry.IndexOf(@"dlcpacks\", StringComparison.OrdinalIgnoreCase);
             if (index >= 0)
@@ -146,9 +187,12 @@ internal static partial class StudioCatalog
             }
             files.Add(new(source, entry, nestedPack, row.Size, stamp));
         }
+        // The native reader returns the root directory for each opened nested RPF.
+        // A container without that row may have failed even if its parent succeeded.
+        foreach (var file in files)
+            if (file.Entry.EndsWith(".rpf", StringComparison.OrdinalIgnoreCase) && !opened.Contains(file.Entry))
+                issues.Add("Не удалось прочитать вложенный архив " + file.Entry);
         var assets = Build(files, token);
         return assets.OrderBy(a => a.Kind).ThenBy(a => a.Title, IgnoreCase).ToList();
     }
-
-    private static bool Supported(string ext) => ext is ".yft" or ".ydr" or ".ydd" or ".ycd" or ".ytd";
 }

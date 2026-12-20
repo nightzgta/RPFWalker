@@ -131,7 +131,25 @@
       </Border>
       <Border Grid.Row="2" Grid.ColumnSpan="3" Style="{StaticResource FluentStatusBar}" Padding="12,0">
         <DockPanel VerticalAlignment="Center">
-          <TextBlock DockPanel.Dock="Right" Text="Files Studio" FontSize="10" Foreground="{DynamicResource Muted}"/>
+          <Button x:Name="ReportButton" DockPanel.Dock="Right" Height="22" Padding="8,0" Margin="10,0,0,0" FontSize="11"
+                  Content="Индекс и форматы" Click="ReportClick" ToolTip="Статистика всех файлов и фильтр по расширению"/>
+          <Popup x:Name="IndexReport" PlacementTarget="{Binding ElementName=ReportButton}" Placement="Top" StaysOpen="False" AllowsTransparency="True">
+            <Border Width="350" Margin="0,0,0,6" Padding="14" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1" CornerRadius="6">
+              <StackPanel>
+                <DockPanel>
+                  <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE711;" Click="HideReport" ToolTip="Закрыть"/>
+                  <TextBlock Text="Индекс и форматы" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                </DockPanel>
+                <TextBlock x:Name="ReportSummary" Margin="0,10,0,8" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSecondary}"/>
+                <TextBlock x:Name="ReportIssues" MaxHeight="58" TextWrapping="Wrap" Visibility="Collapsed" Foreground="{DynamicResource Danger}" FontSize="11" Margin="0,0,0,8" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                <TextBox x:Name="ExtensionQuery" Tag="Найти расширение" Height="28" Style="{StaticResource Search}" TextChanged="ExtensionQueryChanged"/>
+                <TextBlock Text="Все источники   ·   Выберите формат для фильтра" FontSize="11" Foreground="{DynamicResource Muted}" Margin="0,10,0,5"/>
+                <ScrollViewer MaxHeight="250" VerticalScrollBarVisibility="Auto">
+                  <StackPanel x:Name="FormatRows"/>
+                </ScrollViewer>
+              </StackPanel>
+            </Border>
+          </Popup>
           <TextBlock x:Name="Status" TextTrimming="CharacterEllipsis" FontSize="10" Foreground="{DynamicResource TextSecondary}"/>
         </DockPanel>
       </Border>
@@ -142,13 +160,18 @@
           <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="350"/></Grid.ColumnDefinitions>
           <Border CornerRadius="6,0,0,6" Background="{DynamicResource Canvas}">
             <Grid ClipToBounds="True">
+              <StackPanel x:Name="FileDetails" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed" Margin="20">
+                <TextBlock x:Name="DetailGlyph" HorizontalAlignment="Center" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Foreground="{DynamicResource GroupHeaderText}" FontSize="68"/>
+                <TextBlock x:Name="DetailFormat" HorizontalAlignment="Center" FontFamily="Consolas" FontSize="20" FontWeight="SemiBold" Margin="0,18,0,8" TextWrapping="Wrap"/>
+                <TextBlock Text="Сведения о файле" FontSize="12" Foreground="{DynamicResource Muted}" HorizontalAlignment="Center"/>
+              </StackPanel>
               <ContentControl x:Name="Viewport" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
               <Image x:Name="TextureImage" RenderTransformOrigin=".5,.5" MouseWheel="ImageZoom" MouseDown="ImageDown" MouseMove="ImageMove" MouseUp="ImageUp">
                 <Image.RenderTransform><TransformGroup><ScaleTransform x:Name="Zoom"/><TranslateTransform x:Name="Pan"/></TransformGroup></Image.RenderTransform>
               </Image>
               <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="16">
                 <Button Style="{StaticResource IconButton}" ToolTip="Развернуть" Click="Expand" Content="&#xE740;"/>
-                <Button Style="{StaticResource IconButton}" ToolTip="Вернуть камеру" Click="Reset" Content="&#xE71E;" Margin="7,0,0,0"/>
+                <Button x:Name="ResetCamera" Style="{StaticResource IconButton}" ToolTip="Вернуть камеру" Click="Reset" Content="&#xE71E;" Margin="7,0,0,0"/>
                 <Button x:Name="Wire" Style="{StaticResource IconButton}" ToolTip="Каркас" Click="WireClick" Content="&#xE809;" Margin="7,0,0,0"/>
                 <Button x:Name="Light" Style="{StaticResource IconButton}" ToolTip="Освещение" Click="LightClick" Content="&#xE706;" Margin="7,0,0,0"/>
               </StackPanel>
@@ -179,6 +202,12 @@
                   <Separator Margin="0,13,0,0"/>
                   <TextBlock x:Name="VariantLabel" Style="{StaticResource Caption}"/>
                   <ComboBox x:Name="Variant" SelectionChanged="VariantChanged" Padding="8,4,26,4" Height="28"/>
+                  <StackPanel x:Name="OriginPanel" Visibility="Collapsed">
+                    <TextBlock Text="Источник" Style="{StaticResource Caption}"/>
+                    <TextBlock x:Name="OriginPack" TextWrapping="Wrap"/>
+                    <TextBlock Text="Папка" Style="{StaticResource Caption}"/>
+                    <TextBlock x:Name="OriginFolder" TextWrapping="Wrap" FontFamily="Consolas"/>
+                  </StackPanel>
                   <StackPanel x:Name="Parts"/>
                   <StackPanel x:Name="VehicleControls" Visibility="Collapsed">
                     <StackPanel x:Name="WheelControls">

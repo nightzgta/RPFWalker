@@ -15,7 +15,7 @@ public partial class StudioCard : UserControl
     private readonly Action<StudioCard> refresh;
     private bool syncing;
 
-    internal StudioCard(StudioAsset asset, string kind, bool saved, Action<StudioAsset> open,
+    internal StudioCard(StudioAsset asset, string kind, string symbol, bool saved, Action<StudioAsset> open,
         Action<StudioAsset> favorite, Action<StudioCard> refresh)
     {
         InitializeComponent();
@@ -35,7 +35,19 @@ public partial class StudioCard : UserControl
         Open.Click += (_, _) => open(asset);
         Star.Click += (_, _) => favorite(asset);
         Favorite(saved);
-        ShowChoices(asset.Variants.Select(v => Path.GetFileNameWithoutExtension(v.LocalName)).ToArray());
+        if (asset.HasPreview)
+        {
+            ShowChoices(asset.Variants.Select(v => Path.GetFileNameWithoutExtension(v.LocalName)).ToArray());
+            return;
+        }
+        Busy.Visibility = Variants.Visibility = Visibility.Collapsed;
+        InfoButton.Visibility = FileSymbol.Visibility = Visibility.Visible;
+        InfoButton.Click += (_, _) => open(asset);
+        FileFormat.Text = asset.File.Format;
+        Glyph.Text = symbol;
+        Count.Text = asset.File.SizeLabel;
+        Mode.Text = asset.File.Entry.Length == 0 ? "Диск" : "RPF";
+        TypeIcon.Text = asset.File.Entry.Length == 0 ? "\uEDA2" : "\uE7B8";
     }
 
     internal static string[] Options(string[] names) => names.Select((n, i) => $"{i + 1:00} / {names.Length:00}  ·  {n}").ToArray();

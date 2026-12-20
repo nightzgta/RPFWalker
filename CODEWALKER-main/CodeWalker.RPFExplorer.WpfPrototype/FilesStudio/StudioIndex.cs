@@ -9,7 +9,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype;
 // Bump the format when changing classification or texture pairing.
 internal static class StudioIndex
 {
-    private const int Version = 1;
+    private const int Version = 2;
 
     internal static List<StudioAsset> Read(string path, StudioCatalog.Source source, bool gen9, long stamp, CancellationToken token)
     {

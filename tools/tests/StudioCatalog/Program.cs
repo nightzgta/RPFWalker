@@ -29,7 +29,27 @@ var files = new List<StudioFile>
     Entry(@"dlc.rpf\pedprops.rpf\a_f_y_tourist_01_p.ydd"),
     new(@"D:\mods\pack\stream\mp_f_freemode_01_foo^jbib_012_u.ydd", "", "pack", 1, 0)
 };
+var formats = new Dictionary<string, StudioKind>
+{
+    ["prop_test.YMAP"] = Map, ["w_ar_test.ytyp"] = Archetype, ["ig_one.ybn"] = Collision,
+    ["cloud.ypt"] = Particles, ["clip.yvr"] = Recording, ["map.ynv"] = NavMesh, ["city.ynd"] = Roads,
+    ["text.gxt2"] = Localization, ["dlc.rpf"] = Archive, ["audio.awc"] = Sound, ["test.ysc"] = Script,
+    ["unknown.x-new"] = Other, ["readme"] = Other, ["cars.meta"] = Metadata, ["particle.fxc"] = Shader
+};
+foreach (var name in formats.Keys) files.Add(Entry(@"dlc.rpf\demo_mods.rpf\" + name));
+files.Add(Entry(folder + "a_f_y_beach_01.ydd"));
+files.Add(Entry(folder + "a_f_y_beach_01.yft"));
 var catalog = StudioCatalog.Build(files, default);
+Check(files.Count == catalog.Count && files.ToHashSet().SetEquals(catalog.Select(a => a.File)), "every path including companions");
+foreach (var (name, kind) in formats)
+{
+    var asset = catalog.Single(a => a.File.Name == name);
+    Check(asset.Kind == kind && !asset.HasPreview, name + " resource classification");
+}
+Check(catalog.Single(a => a.File.Name == "readme").File.HasExtension(""), "extensionless files");
+Check(catalog.Single(a => a.File.Name == "prop_test.YMAP").File.HasExtension(".ymap"), "case insensitive filter");
+Check(catalog.Count(a => a.Kind == HighDetail) == 2, "HD models separately searchable");
+Check(catalog.Single(a => a.Kind == PedFragment).File.Name == "a_f_y_beach_01.yft", "paired PED fragment");
 var bag = catalog.Single(a => a.Kind == Bag);
 Check(bag.File.Pack == "alpha" && bag.Gender == "М", "pack and gender");
 Check(bag.File.FullPath == dlc + @"\stream\mp_m_freemode_01_demo^hand_002_u_1.ydd", "archive prefix");
@@ -39,7 +59,7 @@ Check(catalog.Single(a => a.Kind == Weapon).File.Name == "w_ar_example.ydr", "we
 Check(catalog.Single(a => a.Kind == Glasses).Gender == "Ж" && catalog.Single(a => a.Kind == Top).Gender == "Ж", "FiveM prefix");
 Check(catalog.Count(a => a.Kind == Attachment) == 2 && catalog.Count(a => a.Kind == Prop) == 2, "attachments vs objects");
 Check(catalog.Count(a => a.Kind == PedPart) == 2, "NPC parts");
-Check(catalog.Single(a => a.Kind == Other).File.Name == "mystery.yft", "unknown fragment");
+Check(catalog.Single(a => a.File.Name == "mystery.yft").Kind == Other, "unknown fragment");
 Check(catalog.Count(a => a.Kind == Tuning) == 1 && catalog.Count(a => a.Kind == Animation) == 1, "mods and YCD");
 Check(catalog.Count(a => a.Kind == Texture) == 6, "YTDs remain browseable");
 Check(StudioCatalog.PackFor(@"D:\Game", @"D:\Game\x64e.rpf") == "x64e.rpf", "base game archive");

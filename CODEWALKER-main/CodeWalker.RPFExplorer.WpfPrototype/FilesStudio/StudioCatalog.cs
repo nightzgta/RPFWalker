@@ -10,7 +10,9 @@ namespace CodeWalker.RpfExplorer.WpfPrototype;
 internal enum StudioKind
 {
     All, Favorites, Vehicle, Weapon, Ped, Animation, Prop, Bag, Top, Pants, Shoes, Hat, Mask, Glasses,
-    Accessory, Under, Vest, Hair, Torso, Head, Decal, PedPart, Tuning, Attachment, Texture, Other
+    Accessory, Under, Vest, Hair, Torso, Head, Decal, PedPart, Tuning, Attachment, Texture, HighDetail, PedFragment,
+    Map, Archetype, Collision, NavMesh, Roads, Recording, Manifest, Particles, Shader, Cutscene,
+    Sound, AudioData, Video, Interface, Images, Localization, Script, Metadata, Config, Archive, Other
 }
 
 internal sealed class StudioFile(string source, string entry, string pack, long size, long stamp)
@@ -23,6 +25,17 @@ internal sealed class StudioFile(string source, string entry, string pack, long 
     private string fullPath, name;
     internal string FullPath => fullPath ??= DisplayPath(Source, Entry);
     internal string Name => name ??= Path.GetFileName(Entry.Length == 0 ? Source : Entry);
+    internal string Extension => Path.GetExtension(Entry.Length == 0 ? Source : Entry).ToLowerInvariant();
+    internal bool HasExtension(string extension) => Path.GetExtension((Entry.Length == 0 ? Source : Entry).AsSpan())
+        .Equals(extension.AsSpan(), StringComparison.OrdinalIgnoreCase);
+    internal string Format => Extension.Length > 0 ? Extension[1..].ToUpperInvariant() : "Без расширения";
+    internal string SizeLabel => Size switch
+    {
+        >= 1073741824 => $"{Size / 1073741824d:N2} ГБ",
+        >= 1048576 => $"{Size / 1048576d:N2} МБ",
+        >= 1024 => $"{Size / 1024d:N1} КБ",
+        _ => $"{Size:N0} Б"
+    };
     // Keep the native entry unmodified for extraction, but don't repeat the physical archive in the UI.
     private static string DisplayPath(string source, string entry)
     {
@@ -44,6 +57,7 @@ internal sealed class StudioAsset
     public string Gender { get; init; }
     public string Title { get; init; }
     public StudioFile[] Variants { get; init; } = [];
+    internal bool HasPreview => File.Extension is ".yft" or ".ydr" or ".ydd" or ".ycd" or ".ytd";
     public int Selection { get; set; }
     public StudioFile Texture => Variants.ElementAtOrDefault(Selection);
 }
@@ -80,6 +94,37 @@ internal static partial class StudioCatalog
         return string.IsNullOrEmpty(parent) ? root : parent;
     }
 
+    private static StudioKind ResourceKind(string ext) => ext switch
+    {
+        ".ymap" or ".ipl" => StudioKind.Map,
+        ".ytyp" or ".ide" => StudioKind.Archetype,
+        ".ybn" => StudioKind.Collision,
+        ".ynv" => StudioKind.NavMesh,
+        ".ynd" => StudioKind.Roads,
+        ".yvr" or ".ywr" => StudioKind.Recording,
+        ".ymf" or ".manifest" => StudioKind.Manifest,
+        ".ypt" => StudioKind.Particles,
+        ".fxc" or ".sps" => StudioKind.Shader,
+        ".cut" => StudioKind.Cutscene,
+        ".awc" or ".wav" or ".mp3" or ".ogg" or ".flac" => StudioKind.Sound,
+        ".rel" or ".dat54" or ".dat151" or ".dat150" or ".dat149" or ".dat10" or ".dat4" or ".dat15" => StudioKind.AudioData,
+        ".bik" or ".bk2" or ".mp4" or ".webm" => StudioKind.Video,
+        ".gfx" or ".swf" => StudioKind.Interface,
+        ".png" or ".dds" or ".bmp" or ".jpg" or ".jpeg" or ".tga" or ".webp" or ".gif" => StudioKind.Images,
+        ".gxt2" or ".gxt" => StudioKind.Localization,
+        ".ysc" or ".csc" or ".lua" or ".js" or ".cs" => StudioKind.Script,
+        ".ymt" or ".meta" or ".pso" => StudioKind.Metadata,
+        ".xml" or ".json" or ".ini" or ".cfg" or ".txt" or ".list" or ".dat" => StudioKind.Config,
+        ".rpf" => StudioKind.Archive,
+        _ => StudioKind.Other
+    };
+
+    internal static StudioAsset Resource(StudioFile file) => new()
+    {
+        File = file, Kind = ResourceKind(file.Extension), Gender = "",
+        Title = Path.GetFileNameWithoutExtension(file.Name) is { Length: > 0 } title ? title : file.Name
+    };
+
     internal static List<StudioAsset> Build(List<StudioFile> files, CancellationToken token)
     {
         var paths = files.Where(f => f.Name.EndsWith(".yft", StringComparison.OrdinalIgnoreCase) ||
@@ -103,7 +148,13 @@ internal static partial class StudioCatalog
         foreach (var file in files)
         {
             token.ThrowIfCancellationRequested();
-            string ext = Path.GetExtension(file.Name).ToLowerInvariant();
+            string ext = file.Extension;
+            // Do this before name heuristics: e.g. prop_*.ytyp is an archetype dictionary.
+            if (ext is not (".ydd" or ".ydr" or ".yft" or ".ytd" or ".ycd"))
+            {
+                assets.Add(Resource(file));
+                continue;
+            }
             string stem = Path.GetFileNameWithoutExtension(file.LocalName).ToLowerInvariant();
             string scope = ext is ".ytd" or ".ycd" ? "" : file.Scope;
             string folder = scope.ToLowerInvariant();
@@ -139,14 +190,14 @@ internal static partial class StudioCatalog
                 else if (ext == ".ydd" && (folder.Contains(@"pedprops.rpf\") || stem.EndsWith("_p", StringComparison.Ordinal) && Ped.IsMatch(stem))) kind = StudioKind.PedPart;
                 else if ((ext is ".ydd" or ".yft") && (Ped.IsMatch(stem) || folder.Contains("componentpeds_") || folder.Contains("streamedpeds") || folder.Contains(@"\peds\") || folder.Contains(@"cutspeds.rpf\")))
                 {
-                    if (ext == ".yft" && paths.Contains(scope + core + ".ydd")) continue;
-                    kind = StudioKind.Ped;
+                    kind = ext == ".yft" && paths.Contains(scope + core + ".ydd") ? StudioKind.PedFragment : StudioKind.Ped;
                 }
                 else if (ext == ".yft" && (pair || folder.Contains(@"vehicles.rpf\") || folder.Contains(@"\vehicles\"))) kind = StudioKind.Vehicle;
                 else kind = StudioKind.Other;
 
                 // An HD companion is a level of detail, not another vehicle or weapon.
-                if (hi && (kind is StudioKind.Vehicle or StudioKind.Weapon or StudioKind.Attachment or StudioKind.Prop) && paths.Contains(scope + core + ext)) continue;
+                if (hi && (kind is StudioKind.Vehicle or StudioKind.Weapon or StudioKind.Attachment or StudioKind.Prop) && paths.Contains(scope + core + ext))
+                    kind = StudioKind.HighDetail;
                 if (variants.Length == 0 && (textures.TryGetValue(scope + stem + ".ytd", out var same) ||
                     textures.TryGetValue(scope + core + ".ytd", out same) || textures.TryGetValue(scope + core + "+hi.ytd", out same)))
                     variants = [same];

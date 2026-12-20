@@ -5410,9 +5410,19 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             {
                 filesStudio = new FilesStudioWindow(root, settings, async file =>
                 {
-                    if (operationRunning && operationIsWrite && IsModelExtension(file.Name))
+                    if (operationRunning && operationIsWrite)
                         throw new InvalidOperationException("Дождитесь завершения записи архива.");
-                    if (file.Entry.Length == 0) OpenPhysicalFile(file.Source, modelOwner: filesStudio);
+                    if (file.Name.EndsWith(".rpf", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (file.Entry.Length == 0) await OpenArchiveAsync(file.Source);
+                        else await OpenSearchResultAsync(new RpfSearchResult
+                        {
+                            Type = "directory", Name = file.Name, Path = file.Entry, Archive = file.Source
+                        });
+                        if (filesStudio != null) filesStudio.WindowState = WindowState.Minimized;
+                        Activate();
+                    }
+                    else if (file.Entry.Length == 0) OpenPhysicalFile(file.Source, modelOwner: filesStudio);
                     else await PreviewArchiveEntryAsync(file.Source, file.Entry, file.Name, true, modelOwner: filesStudio);
                 }) { Owner = this };
                 filesStudio.Closed += (_, _) => filesStudio = null;
