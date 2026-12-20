@@ -1,0 +1,4 @@
+interface:
+  display_name: "GTA V · Оружие и скины"
+  short_description: "Поиск WEAPON ID, моделей, обвесов и текстур"
+  default_prompt: "Используй $gta-weapons-catalog. Найди модель карабина и проверь, какие YTD нужны для скина."

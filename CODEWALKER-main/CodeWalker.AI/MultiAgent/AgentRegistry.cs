@@ -246,6 +246,7 @@ namespace CodeWalker.AI.MultiAgent
                     "Use ONLY your assigned RPF MCP tools. Report real paths, byte sizes, entry counts, and encryption flags. Never guess unseen entries.",
                 AllowedTools = new List<string>
                 {
+                    "gta_catalog", "gta_find_assets",
                     "rpf_list_archives", "rpf_open_archive", "rpf_close_archive", "rpf_get_archive_info",
                     "rpf_list_directory", "rpf_search_files", "rpf_get_entry_info", "rpf_extract_file",
                     "rpf_extract_directory", "rpf_compare_entries", "rpf_analyze_archive", "rpf_validate_archive",
@@ -273,6 +274,7 @@ namespace CodeWalker.AI.MultiAgent
                     "Trace forward dependencies and reverse references. For YSC files, explicitly note that CodeWalker.Core supports container/RSC7 header metadata only (no bytecode decompiler).",
                 AllowedTools = new List<string>
                 {
+                    "gta_catalog", "gta_find_assets",
                     "gta_identify_asset", "gta_analyze_asset", "gta_get_asset_metadata",
                     "gta_find_dependencies", "gta_find_references", "gta_search_models",
                     "gta_search_textures", "gta_search_materials", "gta_asset_report", "gta_list_weapons",

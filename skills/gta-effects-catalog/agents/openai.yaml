@@ -1,0 +1,4 @@
+interface:
+  display_name: "GTA V · Частицы и эффекты"
+  short_description: "Диагностика YPT, PTFX, эмиттеров и текстур"
+  default_prompt: "Используй $gta-effects-catalog. Найди словарь дыма от шин и проверь его зависимости."

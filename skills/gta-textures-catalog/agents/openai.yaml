@@ -1,0 +1,4 @@
+interface:
+  display_name: "GTA V · Текстуры и материалы"
+  short_description: "Диагностика YTD, DDS, альфы, шейдеров и mip-уровней"
+  default_prompt: "Используй $gta-textures-catalog. Найди причину белой текстуры у выбранной модели."

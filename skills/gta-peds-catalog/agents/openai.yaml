@@ -1,0 +1,4 @@
+interface:
+  display_name: "GTA V · Персонажи и животные"
+  short_description: "PED, скелеты, животные, татуировки и оверлеи"
+  default_prompt: "Используй $gta-peds-catalog. Найди скелет Франклина и связанные компоненты."

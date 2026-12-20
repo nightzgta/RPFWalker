@@ -1,0 +1,18 @@
+pattern	label	aliases	example	archive
+frontend.awc	Интерфейс	меню|клики|frontend	frontend.awc	x64/audio/sfx/resident.rpf
+vehicles.awc	Транспорт	машины|vehicles	vehicles.awc	x64/audio/sfx/resident.rpf
+sirens.awc	Сирены	сирена|sirens	sirens.awc	x64/audio/sfx/script.rpf
+weapons.awc	Оружие	выстрелы|weapons	weapons.awc	x64/audio/sfx/resident.rpf
+weather.awc	Погода	weather|дождь|rain	weather.awc	x64/audio/sfx/resident.rpf
+distant_horns.awc	Гудки вдали	гудки|distant horns	distant_horns.awc	x64/audio/sfx/oneshot_ambience.rpf
+ambience.awc	Окружение	фон|ambience	ambience.awc	x64/audio/sfx/resident.rpf
+collisions.awc	Столкновения	удары|collision	collisions.awc	x64/audio/sfx/resident.rpf
+explosions.awc	Взрывы	explosions	explosions.awc	x64/audio/sfx/resident.rpf
+sportscar*.awc	Спортивные автомобили	мотор|двигатель|engine	sportscar_vintage1_eur_6_cyl.awc	x64w.rpf
+*horn*.awc	Клаксон	гудок|horn	distant_horns.awc	x64/audio/sfx/oneshot_ambience.rpf
+*radio*.awc	Радио по имени	радио|radio	radio_ga_ga.awc	x64/audio/sfx/radio_01_class_rock.rpf
+*footsteps*.awc	Звуки шагов по имени	шаги|footsteps	snow_footsteps.awc	x64/audio/sfx/script.rpf
+*.dat151.rel	Игровые аудиосвязи	gamedata	dlcbeach_game.dat151.rel	x64w.rpf
+*.dat54.rel	Описание звуков	sounddata	dlcbeach_sounds.dat54.rel	x64w.rpf
+*.dat10.rel	Синтез звука	synthdata	dlcbusiness_amp.dat10.rel	x64w.rpf
+*.nametable	Таблица имён	nametable	dlcbeach_game.dat149.nametable	x64w.rpf

@@ -13,6 +13,12 @@
     <ProjectReference Include="..\CodeWalker.Core\CodeWalker.Core.csproj" />
   </ItemGroup>
 
+  <!-- The standalone skills and the MCP server use the same guides and search terms. -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\skills\**\SKILL.md;..\..\skills\**\catalog.tsv"
+                      LogicalName="GtaSkills/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
   <ItemGroup>
     <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleToAttribute">
       <_Parameter1>RPF Walker</_Parameter1>

@@ -25,6 +25,7 @@ namespace CodeWalker.AI.Mcp
         {
             RegisterResources(engine, bridge, workspace, assetIntel, confirmations, opLog, registeredAgentCountProvider);
             RegisterPrompts(engine);
+            GtaModCatalog.Register(engine, workspace);
         }
 
         private static void RegisterResources(
@@ -209,7 +210,7 @@ namespace CodeWalker.AI.Mcp
             {
                 Uri = "rpfwalker://catalog/weapons",
                 Name = "GTA V Weapons Code-Name Catalog",
-                Description = "Complete GTA V weapons reference mapping Russian/English names and slang to WEAPON_* IDs, w_* model names, .ydr/.ytd filenames, and DLC archive hints.",
+                Description = "GTA V weapons reference mapping Russian/English names and slang to WEAPON_* IDs, w_* model names, .ydr/.ytd filenames, and DLC archive hints.",
                 MimeType = "application/json",
                 Reader = _ => Task.FromResult<object>(new
                 {

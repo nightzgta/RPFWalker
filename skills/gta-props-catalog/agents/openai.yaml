@@ -1,0 +1,4 @@
+interface:
+  display_name: "GTA V · Пропы и декор"
+  short_description: "Предметы мира, их текстуры, архетипы и коллизии"
+  default_prompt: "Используй $gta-props-catalog. Найди дорожный конус и проверь его коллизию."

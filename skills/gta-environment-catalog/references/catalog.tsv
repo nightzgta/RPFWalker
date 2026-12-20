@@ -1,0 +1,18 @@
+pattern	label	aliases	example	archive
+weather.xml	Типы погоды	погода|weather	weather.xml	common.rpf
+visualsettings.dat	Общие настройки графики	свет|visual settings	visualsettings.dat	common.rpf
+timecycle_mods_*.xml	Модификаторы освещения	таймцикл|timecycle	timecycle_mods_1.xml	common.rpf
+w_extrasunny.xml	Яркое солнце	солнечно|extrasunny	w_extrasunny.xml	common.rpf
+w_clear.xml	Ясно	ясная погода|clear	w_clear.xml	common.rpf
+w_clouds.xml	Облачно	облачность|cloudy	w_clouds.xml	common.rpf
+w_rain.xml	Дождь	ливень|rain	w_rain.xml	common.rpf
+w_foggy.xml	Туман	fog	w_foggy.xml	common.rpf
+w_thunder.xml	Гроза	thunder	w_thunder.xml	common.rpf
+w_snow*.xml	Снег	snow	w_snow.xml	common.rpf
+w_xmas.xml	Рождественская погода	зима|xmas	w_xmas.xml	common.rpf
+clouds.xml	Облака	clouds	clouds.xml	common.rpf
+cloudkeyframes.xml	Ключевые кадры облаков	облака	cloudkeyframes.xml	common.rpf
+water.xml	Вода	уровень воды|океан|water	water.xml	common.rpf
+watertune.xml	Настройки воды	волны|water tuning	watertune.xml	common.rpf
+vfxlightningsettings.xml	Молнии	lightning	vfxlightningsettings.xml	common.rpf
+fxweather.ytd	Текстуры погоды	погода	fxweather.ytd	x64a.rpf

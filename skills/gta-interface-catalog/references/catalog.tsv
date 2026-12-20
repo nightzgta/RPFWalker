@@ -1,0 +1,14 @@
+pattern	label	aliases	example	archive
+hud.gfx	Игровой интерфейс	худ|hud	hud.gfx	x64b.rpf
+hud_*.gfx	Элементы HUD	худ|hud	hud_area_name.gfx	x64b.rpf
+minimap.gfx	Логика миникарты	радар|миникарта	minimap.gfx	x64b.rpf
+minimap_*.ytd	Тайлы миникарты	радар|миникарта|карта	minimap_0_0.ytd	x64b.rpf
+minimap_lod_128.ytd	Обзор карты	карта|map lod	minimap_lod_128.ytd	x64b.rpf
+blips.ytd	Значки на карте	иконки|блипы|blips	blips.ytd	x64a.rpf
+pausemenu_gfx.ytd	Меню паузы	пауза|pause menu	pausemenu_gfx.ytd	x64a.rpf
+cellphone_*.gfx	Интерфейс телефона	телефон|phone	cellphone_alert_popup.gfx	x64b.rpf
+font_lib_sc.gfx	Библиотека шрифтов	шрифт|font	font_lib_sc.gfx	x64b.rpf
+gfxfontlib.gfx	Шрифты Scaleform	шрифт|font	gfxfontlib.gfx	common.rpf
+global.gxt2	Общие строки	текст|локализация|перевод	global.gxt2	x64b.rpf
+*.gxt2	Словари строк	локализация|перевод|localization	abgail2.gxt2	x64b.rpf
+*.gfx	Файлы Scaleform	scaleform	gfxfontlib.gfx	common.rpf

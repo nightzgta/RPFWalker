@@ -20,6 +20,86 @@ def call(number, name, **args):
     return request(number, "tools/call", name=name, arguments=args)
 
 
+def catalog_fixture():
+    # A small OPEN RPF7. Searches only need the directory, all entries share one dummy byte.
+    names = b"\0"
+    entries = b""
+    files = [
+        "mp_f_freemode_01_demo^jbib_012_u.ydd", "mp_f_freemode_01_demo^jbib_diff_012_a_uni.ytd",
+        "mp_f_freemode_01_demo^p_eyes_012.ydd", "mp_f_freemode_01_demo^jbib_112_u.ydd",
+        "mp_m_freemode_01_demo^jbib_012_u.ydd", "prop_bench_01a.yft", "prop_bench_01b.ydr",
+        "custom.ydr", "unrelated_012.ytd",
+    ]
+    for name in files:
+        entries += struct.pack("<4I", len(names), 0x100, 1, 0)
+        names += name.encode("ascii") + b"\0"
+    names = names.ljust((len(names) + 15) // 16 * 16, b"\0")
+    header = struct.pack("<8I", 0x52504637, len(files) + 1, len(names), 0x4E45504F,
+                         0, 0x7FFFFF00, 1, len(files))
+    index = header + entries + names
+    assert len(index) <= 512
+    return index.ljust(1024, b"\0")
+
+
+def check_catalogs(rpc, allowed):
+    archive = allowed / "catalog.rpf"
+    original = catalog_fixture()
+    archive.write_bytes(original)
+
+    def invoke(tool, **args):
+        reply = rpc(call(20, tool, **args))
+        assert not reply["isError"], reply
+        return reply["structuredContent"]
+
+    def find(domain, **args):
+        return invoke("gta_find_assets", domain=domain, archive_path=str(archive), **args)
+
+    domains = invoke("gta_catalog")["domains"]
+    index = rpc(request(21, "resources/read", uri="rpfwalker://catalog/modding"))
+    assert json.loads(index["contents"][0]["text"]) == domains
+    assert len({d["domain"] for d in domains}) >= 13
+    for d in domains:
+        domain = d["domain"]
+        guide = rpc(request(22, "resources/read", uri=d["guide"]))["contents"][0]["text"]
+        assert f"gta-{domain}-catalog" in guide and "(references/" not in guide
+        prompt = rpc(request(23, "prompts/get", name="inspect_gtav_" + domain, arguments={"query": "пример 42"}))
+        assert "пример 42" in prompt["messages"][0]["content"]["text"]
+        page = invoke("gta_catalog", domain=domain, limit=100)
+        assert page["total"] == d["hints"] > 0
+        while True:
+            for hint in page["hints"]:
+                assert hint["Example"].split(".")[-1] in d["extensions"], hint
+                assert hint["Pattern"] and hint["Aliases"] and hint["ArchiveHint"], hint
+            if not page["hasMore"]:
+                break
+            page = invoke("gta_catalog", domain=domain, limit=100, offset=page["offset"] + 100)
+
+    assert invoke("gta_catalog", query="вертолет", domain="vehicles")["total"] >= 2
+    assert invoke("gta_catalog", query="prop_bench_01a.yft", domain="props")["hints"][0]["Pattern"] == "prop_bench_*"
+    assert invoke("gta_catalog", query="WEAPON_TECPISTOL")["hints"][0]["Pattern"] == "w_pi_pistolsmg_m31"
+    options = dict(query="ХУДИ", drawable=12, path_filter="mp_f_freemode_01")
+    pair = find("clothing", **options)
+    assert pair["total"] == 2 and pair["patterns"] == ["jbib_*"]
+    assert all(f["slot"] == "jbib" and f["drawable"] == 12 for f in pair["results"])
+    assert find("clothing", **options, extension=".YTD")["total"] == 1
+    assert find("clothing", query="glasses")["results"][0]["slot"] == "p_eyes"
+    assert find("clothing", drawable=12)["total"] == 4
+    first = find("props", query="скамейка", limit=1)
+    last = find("props", query="bench", limit=1, offset=1)
+    assert first["total"] == 2 and first["hasMore"] and not last["hasMore"]
+    assert {f["name"] for f in first["results"] + last["results"]} == {"prop_bench_01a.yft", "prop_bench_01b.ydr"}
+    assert find("props", query="cust?m.*")["results"][0]["entry_path"] == "custom.ydr"
+    for args in [dict(domain="clothing", drawable=-1), dict(domain="props", drawable=0),
+                 dict(domain="props", limit=101), dict(domain="maps", extension="ydd")]:
+        assert rpc(call(24, "gta_find_assets", archive_path=str(archive), **args))["isError"]
+    outside = allowed.parent / "outside.rpf"
+    outside.write_bytes(original)
+    denied = rpc(call(25, "gta_find_assets", archive_path=str(outside), domain="props"))
+    assert denied["isError"] and "outside the allowed" in str(denied)
+    assert archive.read_bytes() == original
+    print("PASS modding guides, prompts, catalog and read-only search")
+
+
 def run_mcp(exe, root):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -109,6 +189,7 @@ def run_mcp(exe, root):
         assert [p["PlanId"] for p in pending] == [plan]
         denied = http(call(16, "archive_confirm_plan", plan_id=plan, approve=True), token)
         assert denied["isError"] and "READ-ONLY" in str(denied)
+        check_catalogs(lambda msg: http(msg, token), allowed)
         assert archive.read_bytes() == original
         print("PASS GUI, RPF, shared plans, read-only, allowed paths and HTTP authentication")
     finally:

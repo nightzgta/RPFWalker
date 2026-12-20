@@ -1,0 +1,23 @@
+pattern	label	aliases	example	archive
+dlclist.xml	Список подключённых DLC	список длс|dlc list	dlclist.xml	common.rpf
+extratitleupdatedata.meta	Метаданные обновления	патч|title update	extratitleupdatedata.meta	update/update.rpf
+setup2.xml	Регистрация пакета	пакет|dlc setup	setup2.xml	x64w.rpf
+content.xml	Содержимое пакета	пакет|content	content.xml	x64w.rpf
+gameconfig.xml	Конфигурация игры	конфиг|game config	gameconfig.xml	common.rpf
+_manifest.ymf	Манифест карты	карта|manifest	_manifest.ymf	x64c.rpf
+*_shop.meta	Ассортимент одежды	магазин одежды|одежда|apparel	mp_f_freemode_01_beach_shop.meta	x64w.rpf
+mp_m_freemode_*.ymt	Мужская коллекция	одежда|male freemode	mp_m_freemode_01.ymt	x64v.rpf
+mp_f_freemode_*.ymt	Женская коллекция	одежда|female freemode	mp_f_freemode_01.ymt	x64v.rpf
+pedalternatevariations.meta	Альтернативы одежды	одежда	pedalternatevariations.meta	common.rpf
+shop_vehicle.meta	Магазин транспорта	машины	shop_vehicle.meta	common.rpf
+vehicles.meta	Описание машин	машины	vehicles.meta	common.rpf
+handling.meta	Управляемость	машины	handling.meta	common.rpf
+carcols.meta	Модкиты	машины	carcols.meta	x64w.rpf
+carvariations.meta	Варианты	машины	carvariations.meta	x64w.rpf
+peds.meta	Персонажи	педы	peds.meta	update/x64/dlcpacks/mp2023_01/dlc.rpf
+weaponcomponents.meta	Компоненты оружия	обвесы	weaponcomponents.meta	common.rpf
+weaponarchetypes.meta	Архетипы оружия	оружие	weaponarchetypes.meta	common.rpf
+weapons.meta	Описание оружия	оружие	weapons.meta	common.rpf
+popgroups.ymt	Группы населения	население|population	popgroups.ymt	x64a.rpf
+popcycle.dat	Плотность населения	трафик|population	popcycle.dat	common.rpf
+*.rpf	Вложенные архивы	архивы|nested	scaleform_frontend.rpf	x64b.rpf
