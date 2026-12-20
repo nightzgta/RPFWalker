@@ -184,6 +184,23 @@
                                 <StackPanel>
                                     <TextBlock Text="СЛОИ И РЕЖИМЫ" FontSize="9.5" FontWeight="SemiBold" Foreground="{DynamicResource Muted}" Margin="0,0,0,5"/>
 
+                                    <StackPanel x:Name="WorldControls" Visibility="Collapsed">
+                                        <DockPanel Margin="0,0,0,6">
+                                            <ToggleButton x:Name="WorldModels" DockPanel.Dock="Left" Content="Модели" IsChecked="True" Style="{StaticResource TogglePillButton}" Padding="8,4" Margin="0,0,6,0" Click="WorldModeChanged" ToolTip="Модели из исходного файла или редактируемая схема"/>
+                                            <Button x:Name="WorldSource" Style="{StaticResource OutlineButton}" Click="ChooseWorldSource" HorizontalContentAlignment="Stretch" Padding="7,4">
+                                                <DockPanel><TextBlock DockPanel.Dock="Right" Text=" ▾"/><TextBlock x:Name="WorldSourceTitle" TextTrimming="CharacterEllipsis"/></DockPanel>
+                                            </Button>
+                                        </DockPanel>
+                                        <StackPanel x:Name="WorldOptions">
+                                            <ComboBox x:Name="WorldObject" SelectionChanged="WorldObjectChanged" Margin="0,0,0,5" ToolTip="Фокус на объекте"/>
+                                            <DockPanel Margin="0,0,0,5">
+                                                <Button DockPanel.Dock="Right" Content="Сверху" Style="{StaticResource OutlineButton}" Padding="7,3" Click="WorldTop"/>
+                                                <TextBlock DockPanel.Dock="Left" Text="Срез" VerticalAlignment="Center" FontSize="11"/>
+                                                <Slider x:Name="WorldSection" Minimum="0" Maximum="100" Value="100" Margin="6,0" VerticalAlignment="Center" ValueChanged="WorldSectionChanged"/>
+                                            </DockPanel>
+                                            <TextBlock x:Name="WorldSummary" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" FontSize="11" MaxHeight="58" Margin="0,0,0,5"/>
+                                        </StackPanel>
+                                    </StackPanel>
                                     <!-- YBN Primitive Filter Toggles -->
                                     <WrapPanel x:Name="YbnControlsPanel" Orientation="Horizontal" Visibility="Collapsed">
                                         <ToggleButton x:Name="YbnTrianglesToggle" Style="{StaticResource TogglePillButton}" Content="Треугольники" IsChecked="True" Padding="8,3" FontSize="10.5" Margin="0,0,5,5" Click="ViewportOption_Changed"/>

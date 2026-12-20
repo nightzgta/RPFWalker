@@ -92,6 +92,28 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 ycdPath.Contains("vehicles.rpf", StringComparison.OrdinalIgnoreCase);
         }
 
+        // Keep the raw dictionary intact in the YCD editor. Files Studio needs a
+        // reproducible first playable clip for the card, detail and fitting picker.
+        internal void PreparePedPreview(string entry, CancellationToken token)
+        {
+            clips.RemoveAll(c => c.Name.Contains("exportcamera", StringComparison.OrdinalIgnoreCase)
+                || c.AnimationName?.Contains("exportcamera", StringComparison.OrdinalIgnoreCase) == true);
+            int best = -1;
+            foreach (var i in Enumerable.Range(0, clips.Count).OrderByDescending(i => clips[i].BoneCount))
+            {
+                token.ThrowIfCancellationRequested();
+                if (FindCompatiblePed(clips[i], entry, token) == null) continue;
+                best = i;
+                break;
+            }
+            if (best > 0)
+            {
+                var clip = clips[best];
+                clips.RemoveAt(best);
+                clips.Insert(0, clip);
+            }
+        }
+
         internal string FindCompatiblePed(ClipDescriptor clip, string archiveEntry, CancellationToken token)
         {
             var bones = GetAnimatedBones(clip);

@@ -15,7 +15,6 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using CodeWalker.RpfExplorer.WpfPrototype.Rendering;
-using NumericsMatrix4x4 = System.Numerics.Matrix4x4;
 using NumericsVector3 = System.Numerics.Vector3;
 
 namespace CodeWalker.RpfExplorer.WpfPrototype
@@ -51,7 +50,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         private readonly string startupYcd;
         private readonly string startupClip;
         private readonly string sourceArchivePath;
-        private readonly Dictionary<string, NumericsVector3> vehiclePartPivots = new Dictionary<string, NumericsVector3>(StringComparer.OrdinalIgnoreCase);
+        private VehicleParts vehicleParts;
         private readonly Dictionary<string, float> vehiclePartTargets = new Dictionary<string, float>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, float> vehiclePartCurrent = new Dictionary<string, float>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, (VehicleModOption Option, List<NativeMesh> Meshes)> equippedVehicleMods =
@@ -64,7 +63,6 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         private bool resumeVehicleAnimation;
         private readonly DrawingSurface nativeViewport;
         private VehicleTuningPackage vehicleTuningPackage;
-        private bool bootIsSideHinged;
         private float wheelSteerDegrees;
         private float wheelSpinRadians;
         private bool wheelSpinEnabled;
@@ -236,7 +234,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                             nativeReadMs += readWatch.Elapsed.TotalMilliseconds;
                             if (resource != null) SetModelSize(resource.PackedSize);
                             return resource;
-                        } : null);
+                        } : null, vehicleFiles: VehicleTextureLibrary.ForViewer(sourceArchivePath, sourcePath, extractedPath, token));
                 }
                 try
                 {
@@ -365,6 +363,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         {
             token.ThrowIfCancellationRequested();
             var preparedScene = NativeModelRenderer.PrepareScene(scene, token);
+            if (scene.IsVehicleFragment) NativeModelRenderer.FitVehicle(preparedScene);
             return BuildParsedPackageMetadataOnly(scene, preparedScene);
         }
 
@@ -1174,38 +1173,12 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
 
             if (VehicleStudioPanel != null) VehicleStudioPanel.Visibility = Visibility.Visible;
 
-            vehiclePartPivots.Clear();
-            foreach (var mesh in scene.Meshes)
-            {
-                if (!string.IsNullOrWhiteSpace(mesh.PartGroup) && !vehiclePartPivots.ContainsKey(mesh.PartGroup))
-                {
-                    vehiclePartPivots[mesh.PartGroup] = mesh.PartPivot;
-                }
-            }
-            foreach (var boneName in new[] { "door_dside_f", "door_pside_f", "door_dside_r", "door_pside_r", "bonnet", "boot", "wheel_lf", "wheel_rf", "wheel_lr", "wheel_rr" })
-            {
-                if (!vehiclePartPivots.ContainsKey(boneName) && scene.BonePivotsYUp.TryGetValue(boneName, out var bp))
-                {
-                    vehiclePartPivots[boneName] = bp;
-                }
-            }
-
-            // Detect side-hinged tailgate (e.g. G-Class / SUV swing gate) vs top-hinged liftgate
-            bootIsSideHinged = false;
-            if (vehiclePartPivots.TryGetValue("boot", out var bootPivot))
-            {
-                var bootMeshes = scene.Meshes.Where(m => string.Equals(m.PartGroup, "boot", StringComparison.OrdinalIgnoreCase) && m.Positions?.Length > 0).ToList();
-                if (bootMeshes.Count > 0)
-                {
-                    var avgX = bootMeshes.SelectMany(m => m.Positions).Average(p => p.X);
-                    bootIsSideHinged = MathF.Abs(avgX - bootPivot.X) > 0.25f || MathF.Abs(bootPivot.X) > 0.35f;
-                }
-            }
+            vehicleParts = new VehicleParts(scene);
 
             void ConfigurePartButton(ToggleButton btn, string group)
             {
                 if (btn == null) return;
-                var present = scene.Meshes.Any(m => string.Equals(m.PartGroup, group, StringComparison.OrdinalIgnoreCase));
+                var present = vehicleParts.Has(group);
                 btn.Visibility = present ? Visibility.Visible : Visibility.Collapsed;
                 btn.IsChecked = false;
                 vehiclePartTargets[group] = 0f;
@@ -1339,65 +1312,10 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         }
 
         private void ApplyDoorOrHoodTransform(string group, float ratio)
-        {
-            if (renderer == null) return;
-            if (ratio <= 0.0001f)
-            {
-                renderer.SetPartGroupTransform(group, NumericsMatrix4x4.Identity);
-                return;
-            }
-
-            if (!vehiclePartPivots.TryGetValue(group, out var pivot)) return;
-
-            NumericsMatrix4x4 rot;
-            switch (group.ToLowerInvariant())
-            {
-                case "door_dside_f":
-                case "door_dside_r":
-                    rot = NumericsMatrix4x4.CreateRotationY(-1.18f * ratio);
-                    break;
-                case "door_pside_f":
-                case "door_pside_r":
-                    rot = NumericsMatrix4x4.CreateRotationY(1.18f * ratio);
-                    break;
-                case "bonnet":
-                    rot = NumericsMatrix4x4.CreateRotationX(0.91f * ratio);
-                    break;
-                case "boot":
-                    rot = bootIsSideHinged
-                        ? NumericsMatrix4x4.CreateRotationY((pivot.X < 0f ? -1.42f : 1.42f) * ratio)
-                        : NumericsMatrix4x4.CreateRotationX(-1.30f * ratio);
-                    break;
-                default:
-                    return;
-            }
-
-            var mat = NumericsMatrix4x4.CreateTranslation(-pivot) * rot * NumericsMatrix4x4.CreateTranslation(pivot);
-            renderer.SetPartGroupTransform(group, mat);
-        }
+            => vehicleParts?.ApplyDoorOrHoodTransform(renderer, group, ratio);
 
         private void ApplyVehicleWheelTransforms()
-        {
-            if (renderer == null) return;
-            var steerRad = wheelSteerDegrees * MathF.PI / 180f;
-            var spinRad = -wheelSpinRadians;
-            foreach (var w in new[] { "wheel_lf", "wheel_rf", "wheel_lr", "wheel_rr" })
-            {
-                if (!vehiclePartPivots.TryGetValue(w, out var pivot)) continue;
-                var isFront = w == "wheel_lf" || w == "wheel_rf";
-                var localSteer = isFront ? steerRad : 0f;
-                if (MathF.Abs(localSteer) < 0.0001f && MathF.Abs(spinRad) < 0.0001f)
-                {
-                    renderer.SetPartGroupTransform(w, NumericsMatrix4x4.Identity);
-                    continue;
-                }
-                var mat = NumericsMatrix4x4.CreateTranslation(-pivot) *
-                          NumericsMatrix4x4.CreateRotationX(spinRad) *
-                          NumericsMatrix4x4.CreateRotationY(localSteer) *
-                          NumericsMatrix4x4.CreateTranslation(pivot);
-                renderer.SetPartGroupTransform(w, mat);
-            }
-        }
+            => vehicleParts?.ApplyVehicleWheelTransforms(renderer, wheelSteerDegrees, wheelSpinRadians);
 
         private async Task DiscoverVehicleTuningAsync(CancellationToken token)
         {

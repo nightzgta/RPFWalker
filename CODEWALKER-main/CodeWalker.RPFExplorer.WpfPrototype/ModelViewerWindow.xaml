@@ -325,8 +325,8 @@
                             </UniformGrid>
 
                             <DockPanel Margin="0,2,0,2">
-                                <TextBlock Text="Поворот колёс" Style="{StaticResource FluentFieldLabel}" VerticalAlignment="Center"/>
                                 <TextBlock x:Name="WheelSteerValueText" DockPanel.Dock="Right" Text="0°" Foreground="{DynamicResource TextSecondary}" FontFamily="Consolas" FontSize="10" VerticalAlignment="Center"/>
+                                <TextBlock Text="Поворот колёс" Style="{StaticResource FluentFieldLabel}" VerticalAlignment="Center"/>
                             </DockPanel>
                             <Slider x:Name="WheelSteerSlider" Minimum="-35" Maximum="35" TickFrequency="1" Value="0" ValueChanged="WheelSteerSlider_Changed"/>
                             <ToggleButton x:Name="WheelSpinToggle" Style="{StaticResource TogglePillButton}" Content="Вращать колёса" HorizontalAlignment="Stretch" Padding="8,5" Margin="0,6,0,8" Click="WheelSpinToggle_Click"/>

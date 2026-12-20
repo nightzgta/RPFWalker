@@ -380,7 +380,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             return false;
         }
 
-        private static byte[] DecodeMipPixelsWithFallback(Texture texture, int requestedMip, out int actualMip, out int width, out int height)
+        internal static byte[] DecodeMipPixelsWithFallback(Texture texture, int requestedMip, out int actualMip, out int width, out int height)
         {
             var maxMip = Math.Max(0, Math.Max(1, (int)texture.Levels) - 1);
             var startMip = Math.Clamp(requestedMip, 0, maxMip);
@@ -433,7 +433,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             return bitmap;
         }
 
-        private static byte[] ResizeBgraBilinear(byte[] src, int srcW, int srcH, int dstW, int dstH)
+        internal static byte[] ResizeBgraBilinear(byte[] src, int srcW, int srcH, int dstW, int dstH)
         {
             var dst = new byte[dstW * dstH * 4];
             if (RpfNativeBridge.TryResizeBgra(src, srcW, srcH, dst, dstW, dstH))

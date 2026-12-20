@@ -22,6 +22,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         public Vector3 PedPlacementOffset { get; internal set; }
         public bool IsFragment { get; internal set; }
         public bool IsVehicleFragment { get; internal set; }
+        public bool IsWorld { get; internal set; }
         public bool IsWeapon { get; internal set; }
         public CodeWalker.GameFiles.Skeleton NativeSkeletonTemplate { get; internal set; }
         public Dictionary<string, Vector3> BonePivotsYUp { get; } = new Dictionary<string, Vector3>(StringComparer.OrdinalIgnoreCase);
@@ -120,6 +121,8 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         public string TextureFile { get; set; }
         public List<NativeTextureReference> Textures { get; } = new List<NativeTextureReference>();
         public string LodName { get; set; } = "High";
+        public string DrawableName { get; set; }
+        public uint DrawableHash { get; set; }
         public string ComponentName { get; set; }
         public bool IsPedMesh { get; set; }
         public string BoneName { get; set; } = string.Empty;

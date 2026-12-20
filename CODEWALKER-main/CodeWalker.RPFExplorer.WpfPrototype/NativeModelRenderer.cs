@@ -43,7 +43,7 @@ cbuffer Lighting : register(b1) {
     float4 rimDirIntensity;
     float4 rimColor;
     float4 hemiSky;
-    float4 hemiGround;
+    float4 hemiGround; // rgb = irradiance, w = optional world-space cut height
     float4 cameraPos;
     float4 materialFlags;
     float4 effects;
@@ -135,6 +135,7 @@ float3 EvalRoomEnv(float3 n, float3 v, float3 diffuseColor, float3 f0, float rou
     return (envDiff + envSpec) * envIntensity;
 }
 float4 PSMain(PSInput input) : SV_TARGET {
+    clip(hemiGround.w - input.worldPosition.y);
     float3 n = normalize(input.normal);
     float3 viewDir = normalize(cameraPos.xyz - input.worldPosition);
     if (dot(n, viewDir) < 0) n = -n;
@@ -146,7 +147,8 @@ float4 PSMain(PSInput input) : SV_TARGET {
         float alpha = diffuseMap.Sample(diffuseSampler, input.uv).a;
         return float4(alpha, alpha, alpha, 1.0f);
     }
-    if (materialFlags.x > .5) {
+    float3 strand = 0;
+    if (materialFlags.x > .5 || effects.z > .5) {
         float3 dp1 = ddx(input.worldPosition);
         float3 dp2 = ddy(input.worldPosition);
         float2 duv1 = ddx(input.uv);
@@ -156,7 +158,9 @@ float4 PSMain(PSInput input) : SV_TARGET {
         float3 T = dp2perp * duv1.x + dp1perp * duv2.x;
         float3 B = dp2perp * duv1.y + dp1perp * duv2.y;
         float maxLenSq = max(dot(T, T), dot(B, B));
-        if (maxLenSq > 1e-6) {
+        // Screen derivatives on small UV islands are much smaller than a texel.
+        if (effects.z > .5 && dot(B,B) > 1e-20f) strand = normalize(B);
+        if (materialFlags.x > .5 && maxLenSq > (effects.z > .5 ? 1e-20f : 1e-6f)) {
             float invmax = rsqrt(maxLenSq);
             float2 mapXY = (normalMap.Sample(diffuseSampler, input.uv).xy * 2.0f - 1.0f) * pbrParams.y;
             float lenXY = length(mapXY);
@@ -168,6 +172,11 @@ float4 PSMain(PSInput input) : SV_TARGET {
 
     if (displayMode == 2) return float4(n * 0.5f + 0.5f, 1.0f);
     float4 albedo = diffuseMap.Sample(diffuseSampler, input.uv);
+    if (effects.w > 1.5f) {
+        // Dirt decals pack independent masks in RGB, not visible base colour.
+        float dirt = max(albedo.r, max(albedo.g, albedo.b));
+        albedo = float4(.045f, .036f, .027f, .52f * dirt);
+    }
     if (samplerFlags.w > 0.5f && samplerFlags.w < 1.5f) {
         albedo = float4(0.10f, 0.13f, 0.17f, 0.24f);
     }
@@ -178,6 +187,8 @@ float4 PSMain(PSInput input) : SV_TARGET {
     float cutoff = pbrParams.w > 0.001f ? pbrParams.w : (materialFlags.w > .5 ? 0.40f : 0.0f);
     if (cutoff > 0.001f) clip(albedo.a - cutoff);
 
+    // Dense strands write depth first, then blend only the translucent fringe.
+    if (effects.z > 1.5f && albedo.a >= .83f) discard;
     float specSample = materialFlags.y > .5 ? specMap.Sample(diffuseSampler, input.uv).r : 0.0f;
     float roughness = materialFlags.y > .5
         ? clamp(lerp(pbrParams.x, 0.34f, specSample * 0.72f), 0.25f, 0.95f)
@@ -195,6 +206,15 @@ float4 PSMain(PSInput input) : SV_TARGET {
     colour += EvalDirectLight(n, viewDir, normalize(rimDirIntensity.xyz), rimColor.rgb, rimDirIntensity.w, albedo.rgb, f0, a2);
     colour += EvalRoomEnv(n, viewDir, albedo.rgb, f0, roughness, pbrParams.z);
 
+    if (effects.z > .5) {
+        float3 h = normalize(viewDir + normalize(keyDirIntensity.xyz));
+        float longitudinal = dot(strand, h);
+        float highlight = pow(saturate(1.0f - longitudinal * longitudinal), 22.0f);
+        float wrap = saturate(.5f + .5f * dot(n, normalize(keyDirIntensity.xyz)));
+        float rim = pow(1.0f - saturate(dot(n,viewDir)), 3.0f);
+        colour += albedo.rgb * (.24f + .28f * wrap + .35f * rim);
+        colour += keyColor.rgb * (.008f + .045f * specSample) * highlight * wrap * dot(strand,strand);
+    }
     if (samplerFlags.z > .5 && effects.x > 0.0f) {
         float mask = samplerFlags.y > .5 ? maskMap.Sample(diffuseSampler, input.uv).r : 1.0f;
         float fresnel = pow(1.0f - saturate(abs(dot(n, viewDir))), 3.0f) * effects.x * mask;
@@ -779,6 +799,39 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
             return vertices;
         }
 
+        // Some vehicle fragments have distant helper vertices and low-detail components.
+        // Frame the visible body, leaving the original vertices and transforms intact.
+        internal static void FitVehicle(PreparedModelScene scene)
+        {
+            var points = scene.Scene.Meshes.Where(m => !m.IsHitboxMesh && m.Positions != null &&
+                string.Equals(m.LodName, "High", StringComparison.OrdinalIgnoreCase)).SelectMany(m => m.Positions).ToArray();
+            if (points.Length < 100) return;
+            var radius = scene.BoundsRadius;
+            var values = new float[points.Length];
+            int edge = points.Length / 500;
+            var min = Vector3.Zero;
+            var max = Vector3.Zero;
+            for (int axis = 0; axis < 3; axis++)
+            {
+                for (int i = 0; i < points.Length; i++) values[i] = points[i][axis];
+                Array.Sort(values);
+                min[axis] = values[edge];
+                max[axis] = values[values.Length - 1 - edge];
+            }
+            if (scene.Scene.IsVehicleFragment)
+            {
+                var center = (min + max) * .5f;
+                scene.ContactShadowVerts = BuildContactShadowQuad(min.Y, (max.X - min.X) * .93f, (max.Z - min.Z) * .82f,
+                    .92f, center.X, center.Z);
+            }
+            float body = Vector3.Distance(min, max) * .5f;
+            if (body > .15f && body < radius * .75f)
+            {
+                scene.BoundsCenter = (min + max) * .5f;
+                scene.BoundsRadius = body * 1.05f;
+            }
+        }
+
         private float ComputeDefaultFitDistance()
         {
             var fitDist = sceneBoundsRadius / MathF.Sin(StudioFovRadians * 0.5f) * 1.15f;
@@ -830,6 +883,13 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
         }
 
         public void Focus() => ApplyDefaultCamera(snap: false);
+
+        internal void OffsetOrbitYaw(float radians)
+        {
+            yaw += radians;
+            targetYaw += radians;
+            RequestFrame();
+        }
 
         public void SetFramingOverride(Vector3 center, float radius, float? yawRadians = null, float? pitchRadians = null, bool snap = true)
         {
@@ -1008,6 +1068,13 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
         internal void SetRenderPreview(ModelRenderCamera? camera)
         {
             renderPreview = camera;
+            RequestFrame();
+        }
+
+        private float sectionHeight = float.MaxValue;
+        internal void SetSectionHeight(float? height)
+        {
+            sectionHeight = height ?? float.MaxValue;
             RequestFrame();
         }
 
@@ -1964,16 +2031,14 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
             return new[] { v0, v1, v2, v0, v2, v3 };
         }
 
-        private static ColoredVertex[] BuildContactShadowQuad(float minY)
+        private static ColoredVertex[] BuildContactShadowQuad(float minY, float hx = .65f, float hz = .45f,
+            float alpha = .46f, float x = 0, float z = 0)
         {
             var y = minY - 0.001f;
-            const float hx = 0.65f;
-            const float hz = 0.45f;
-            const float alpha = 0.46f;
-            var v0 = new ColoredVertex(new Vector3(-hx, y, -hz), new Vector4(0f, 0f, 0f, alpha));
-            var v1 = new ColoredVertex(new Vector3(hx, y, -hz), new Vector4(1f, 0f, 0f, alpha));
-            var v2 = new ColoredVertex(new Vector3(hx, y, hz), new Vector4(1f, 1f, 0f, alpha));
-            var v3 = new ColoredVertex(new Vector3(-hx, y, hz), new Vector4(0f, 1f, 0f, alpha));
+            var v0 = new ColoredVertex(new Vector3(x - hx, y, z - hz), new Vector4(0f, 0f, 0f, alpha));
+            var v1 = new ColoredVertex(new Vector3(x + hx, y, z - hz), new Vector4(1f, 0f, 0f, alpha));
+            var v2 = new ColoredVertex(new Vector3(x + hx, y, z + hz), new Vector4(1f, 1f, 0f, alpha));
+            var v3 = new ColoredVertex(new Vector3(x - hx, y, z + hz), new Vector4(0f, 1f, 0f, alpha));
             return new[] { v0, v1, v2, v0, v2, v3 };
         }
 
@@ -2175,11 +2240,11 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
                 null, includeGrid, useCurrentCamera: false);
 
         internal bool CaptureOffscreen(string outputPath, ModelRenderCamera camera, int? webpQuality,
-            bool includeGrid = false, bool useCurrentCamera = true)
+            bool includeGrid = false, bool useCurrentCamera = true, Action<BitmapSource> onBitmap = null)
         {
             var hasParticles = particleBatches != null && particleBatches.Count > 0;
             var hasSkeleton = showSkeleton && (skeletonVertexCount > 0 || animation != null);
-            if (disposed || device == null || (gpuMeshes.Count == 0 && !hasParticles && !hasSkeleton) || string.IsNullOrWhiteSpace(outputPath)) return false;
+            if (disposed || device == null || (gpuMeshes.Count == 0 && !hasParticles && !hasSkeleton) || (onBitmap == null && string.IsNullOrWhiteSpace(outputPath))) return false;
 
             var context = deviceContext;
             var clearColor = GetBackdropColor(camera.Backdrop);
@@ -2300,6 +2365,13 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
                     context.Unmap(stagingTex, 0);
                 }
 
+                if (onBitmap != null)
+                {
+                    var image = BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgra32, null, pixels, rowBytes);
+                    image.Freeze();
+                    onBitmap(image);
+                    return true;
+                }
                 var dir = Path.GetDirectoryName(outputPath);
                 if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
                 if (webpQuality.HasValue)
@@ -2435,6 +2507,7 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
                     UpdateAnimationMeshes(context);
                     FlushPendingDynamicVertices(context);
                 }
+                if (!isTransparentPass && scene?.IsVehicleFragment == true) DrawContactShadow(context);
                 if (includeGridAndGuides && !isTransparentPass) DrawGridLines(context, cameraPosition, cameraTarget, clearColor.R > 0.5f);
 
                 if (gpuMeshes.Count > 0)
@@ -2474,9 +2547,22 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
                 var skinPipelineBound = false;
                 var anyNonHitbox = sortedDrawOrder.Any(m => !m.IsHitboxMesh);
                 context.RSSetState(wireframe ? wireState : solidState);
-                for (var i = 0; i < sortedDrawOrder.Length; i++)
+                int firstHair = sortedDrawOrder.Length;
+                // Hair is the final group in DrawOrder. Replay just this group for edges.
+                for (int pass = 0; pass <= 1; pass++)
+                for (var i = pass == 0 ? 0 : firstHair; i < sortedDrawOrder.Length; i++)
                 {
                     var mesh = sortedDrawOrder[i];
+                    if (pass == 1 && !mesh.IsHair) continue;
+                    // Normal-only and specular-only decals have no diffuse pass.
+                    if (scene?.IsWorld == true && !wireframe)
+                    {
+                        if (mesh.ShaderFileHash is 341123999u or 3880384844u) continue;
+                        // MLO seam covers use bright helper textures. Keep them
+                        // inspectable when the user turns the cutaway off.
+                        if (sectionHeight < float.MaxValue && mesh.ComponentName?.Contains("ducttapegeo", StringComparison.OrdinalIgnoreCase) == true)
+                            continue;
+                    }
                     if (mesh.IsHitboxMesh && !showHitboxes && anyNonHitbox) continue;
                     var meshLod = mesh.IsPedMesh || mesh.IsHitboxMesh ? "High" : activeLod;
                     if (!mesh.Visible || mesh.VertexBuffer == null || mesh.IndexBuffer == null ||
@@ -2499,15 +2585,16 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
                         camData.ModelTransform = lastModelTransform;
                         context.UpdateSubresource(in camData, cameraBuffer);
                     }
-                    var isHair = mesh.IsHair;
+                    var isHair = mesh.IsHair && !wireframe && materialDisplayMode == 0;
+                    if (isHair && i < firstHair) firstHair = i;
                     var isHead = string.Equals(mesh.ComponentName, "head", StringComparison.OrdinalIgnoreCase);
                     var isSkinBody = mesh.IsPedMesh &&
                         (string.Equals(mesh.ComponentName, "uppr", StringComparison.OrdinalIgnoreCase) ||
                          string.Equals(mesh.ComponentName, "lowr", StringComparison.OrdinalIgnoreCase));
-                    var roughness = isHair ? 0.65f : (isHead || isSkinBody ? 0.74f : 0.80f);
+                    var roughness = mesh.IsVehiclePaint ? .32f : isHair ? 0.65f : (isHead || isSkinBody ? 0.74f : 0.80f);
                     var normalScale = isHair ? 0.70f : (isHead ? 0.50f : (isSkinBody ? 0.75f : 0.85f));
-                    var envMult = (isHead || isSkinBody) ? 0.70f : (isHair ? 0.85f : 1.00f);
-                    var alphaCutoff = isHair ? 0.12f : (mesh.IsCutout ? 0.40f : (mesh.IsTransparent ? 0.02f : 0f));
+                    var envMult = mesh.IsVehiclePaint ? 1.25f : (isHead || isSkinBody) ? 0.70f : (isHair ? 0.85f : 1.00f);
+                    var alphaCutoff = isHair ? (pass == 0 ? .83f : .035f) : (mesh.IsCutout ? 0.40f : (mesh.IsTransparent ? 0.02f : 0f));
 
                     context.PSSetShaderResource(0, !string.IsNullOrWhiteSpace(diffuseOverridePath) ? diffuseView : (mesh.DiffuseView ?? diffuseView));
                     context.PSSetShaderResource(1, mesh.NormalView);
@@ -2520,8 +2607,9 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
                         var cull = mesh.PreferBackfaceCulling && !mesh.IsTransparent && !isHair && !mesh.IsCutout && !mesh.IsDecal && solidBackCullState != null && effectiveTransform.GetDeterminant() > 0f;
                         context.RSSetState(cull ? solidBackCullState : solidState);
                     }
-                    context.OMSetBlendState((mesh.IsTransparent || isHair) ? alphaBlendState : null);
-                    context.OMSetDepthStencilState((mesh.IsTransparent || isHair) ? depthReadState : null, 0);
+                    bool blend = isHair ? pass == 1 : mesh.IsTransparent;
+                    context.OMSetBlendState(blend ? alphaBlendState : null);
+                    context.OMSetDepthStencilState(blend ? depthReadState : null, 0);
                     var isMissingDiffGlass = mesh.IsTransparent && string.IsNullOrWhiteSpace(diffuseOverridePath) && mesh.DiffuseView == null;
                     var isWeaponMesh = (preparedScene?.Scene?.IsWeapon == true && !mesh.IsPedMesh) ||
                                        (!string.IsNullOrEmpty(mesh.ModCategory) && mesh.ModCategory.StartsWith("weapon_att:", StringComparison.OrdinalIgnoreCase));
@@ -2534,6 +2622,7 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
                          (mesh.Material ?? string.Empty).IndexOf("optic", StringComparison.OrdinalIgnoreCase) >= 0 ||
                          (mesh.Material ?? string.Empty).IndexOf("sight", StringComparison.OrdinalIgnoreCase) >= 0);
                     var glassMode = isMissingDiffGlass ? 1f : (isWeaponReticle ? 2f : 0f);
+                    bool dirtMask = scene?.IsWorld == true && mesh.ShaderFileHash == 2655725442u; // decal_dirt.sps
                     var lighting = new LightingData
                     {
                         KeyDirIntensity = new Vector4(keyDir, lightIntensity),
@@ -2543,10 +2632,10 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
                         RimDirIntensity = new Vector4(rimDir, rimScale),
                         RimColor = new Vector4(rimRgb, 0f),
                         HemiSky = new Vector4(skyRgb, ambientIntensity),
-                        HemiGround = new Vector4(groundRgb, 0f),
+                        HemiGround = new Vector4(groundRgb, sectionHeight),
                         CameraPos = new Vector4(cameraPosition, materialDisplayMode),
                         Flags = new Vector4(mesh.NormalView != null ? 1 : 0, mesh.SpecView != null ? 1 : 0, Math.Clamp(mesh.EmissiveStrength, 0, 4) * .35f, mesh.IsCutout ? 1 : 0),
-                        Effects = new Vector4(mesh.EnvironmentView != null ? .24f : 0, mesh.IsTransparent ? 1 : 0, isHair ? 1f : 0f, mesh.IsDecal ? 1 : 0),
+                        Effects = new Vector4(mesh.EnvironmentView != null ? .24f : 0, mesh.IsTransparent ? 1 : 0, isHair ? 1f + pass : 0f, dirtMask ? 2 : mesh.IsDecal ? 1 : 0),
                         Samplers = new Vector4(mesh.DetailView != null ? 1 : 0, mesh.MaskView != null ? 1 : 0, mesh.EnvironmentView != null ? 1 : 0, glassMode),
                         PbrParams = new Vector4(roughness, normalScale, baseEnvIntensity * envMult, alphaCutoff)
                     };
@@ -2931,7 +3020,8 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
             shaderHash == 3509415558u;
 
         private static bool IsHairMesh(string componentName, string shader, uint shaderHash = 0) =>
-            shaderHash == 3429132064u ||
+            // ped_hair_cutout_alpha, ped_hair_spiked, ped_hair, ped_hair_cutout, ped_hair_alpha.
+            shaderHash is 3429132064u or 100720695u or 169565798u or 791066008u or 3097331435u ||
             string.Equals(componentName, "hair", StringComparison.OrdinalIgnoreCase) ||
             (!string.IsNullOrEmpty(shader) && shader.IndexOf("hair", StringComparison.OrdinalIgnoreCase) >= 0);
 

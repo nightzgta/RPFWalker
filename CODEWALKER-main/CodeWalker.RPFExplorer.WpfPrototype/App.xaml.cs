@@ -267,7 +267,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
 
         private static void HandleViewerEscape(object sender, KeyEventArgs e)
         {
-            if (e.Key != Key.Escape || !(sender is Window window) || ReferenceEquals(window, Current?.MainWindow) || window is DarkConfirmDialog) return;
+            if (e.Key != Key.Escape || !(sender is Window window) || ReferenceEquals(window, Current?.MainWindow) || window is DarkConfirmDialog or FilesStudioWindow) return;
             if (window is PreviewWindow pw && pw.FindName("FindBar") is FrameworkElement fb && fb.Visibility == Visibility.Visible) return;
             e.Handled = true;
             var target = window.Owner ?? Current?.MainWindow;

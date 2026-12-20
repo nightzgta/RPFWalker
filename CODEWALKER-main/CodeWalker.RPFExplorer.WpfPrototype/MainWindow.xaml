@@ -59,6 +59,7 @@
                                 <MenuItem Header="Выход" Click="Close_Click"/>
                             </MenuItem>
                             <MenuItem Header="_Инструменты" Style="{StaticResource ExplorerTopMenuItem}">
+                                <MenuItem Header="Files Studio…" Click="FilesStudio_Click"/>
                                 <MenuItem Header="Сервер MCP" InputGestureText="Ctrl+Shift+A" Click="ToggleAiPanel_Click"/>
                                 <Separator/>
                                 <MenuItem Header="Редактор текстур (DDS / Карты)…" Click="TextureLab_Click"/>
@@ -67,6 +68,7 @@
                                 <Separator x:Name="DebugConsoleSeparator" Visibility="Collapsed"/>
                                 <MenuItem x:Name="DebugConsoleMenuItem" Header="Debug консоль…" Click="DebugConsole_Click" Visibility="Collapsed"/>
                             </MenuItem>
+                            <MenuItem Header="Files Studio" Style="{StaticResource ExplorerTopMenuItem}" Click="FilesStudio_Click"/>
                             <MenuItem x:Name="SettingsMenuItem" Header="_Настройки" Style="{StaticResource ExplorerTopMenuItem}" Click="Settings_Click"/>
                         </Menu>
                     </StackPanel>

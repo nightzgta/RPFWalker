@@ -385,6 +385,12 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 .ToList();
 
             var arguments = Environment.GetCommandLineArgs();
+            if (arguments.Length > 1 && arguments[1] == "--files-studio")
+            {
+                ShowFilesStudio(arguments.ElementAtOrDefault(2), arguments.Skip(3));
+                StartupBackgroundRestoreTask = RestoreStartupAfterViewerAsync(savedRoots, startupToken);
+                return;
+            }
             if (arguments.Length > 2 && string.Equals(arguments[1], "--model", StringComparison.OrdinalIgnoreCase) && File.Exists(arguments[2]))
             {
                 string ycd=null,clip=null;for(var i=3;i<arguments.Length-1;i++){if(string.Equals(arguments[i],"--ycd",StringComparison.OrdinalIgnoreCase))ycd=arguments[++i];else if(string.Equals(arguments[i],"--clip",StringComparison.OrdinalIgnoreCase))clip=arguments[++i];}
@@ -931,7 +937,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             return true;
         }
 
-        private void OpenPhysicalFile(string path)
+        private void OpenPhysicalFile(string path, Window modelOwner = null)
         {
             AddRecent(path);
             var name = Path.GetFileName(path);
@@ -980,7 +986,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 if (!RequireEditMode()) return Task.CompletedTask;
                 File.Copy(savedPath, path, true);
                 return Task.CompletedTask;
-            }) { Owner = this }.Show();
+            }) { Owner = modelOwner ?? this }.Show();
             else if (extension == ".awc") new AudioViewerWindow(path, name, savedPath =>
             {
                 if (!RequireEditMode()) return Task.CompletedTask;
@@ -3551,7 +3557,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             return PreviewArchiveEntryAsync(currentArchivePath, row.Path, row.Name, true);
         }
 
-        private async Task PreviewArchiveEntryAsync(string archivePath, string entryPath, string fileName, bool resolveYddCompanion, Action<Window> opened = null)
+        private async Task PreviewArchiveEntryAsync(string archivePath, string entryPath, string fileName, bool resolveYddCompanion, Action<Window> opened = null, Window modelOwner = null)
         {
             void ShowViewer(Window window)
             {
@@ -3595,7 +3601,8 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                     async savedPath =>
                     {
                         if (!RequireEditMode()) return;
-                        await RunMutationAsync("Сохранение " + fileName, token => backend.ReplaceAsync(archivePath, entryPath, savedPath, token));
+                        await RunMutationAsync("Сохранение " + fileName, token => backend.ReplaceAsync(archivePath, entryPath, savedPath, token),
+                            targetArchiveOverride: archivePath);
                     },
                     archivePath,
                     async (reportStatus, token) =>
@@ -3611,7 +3618,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                         return modelPath;
                     })
                 {
-                    Owner = this,
+                    Owner = modelOwner ?? this,
                     ReadArchiveModel = token =>
                     {
                         var context = RpfCliContext.FromSettings(settings);
@@ -5391,6 +5398,62 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         private void DebugConsole_Click(object sender, RoutedEventArgs e) => new DebugConsoleWindow { Owner = this }.Show();
         private void AudioExplorer_Click(object sender, RoutedEventArgs e) => new AudioExplorerWindow { Owner = this }.Show();
         private void HashTools_Click(object sender, RoutedEventArgs e) => new HashToolsWindow { Owner = this }.Show();
+
+        private FilesStudioWindow filesStudio;
+
+        internal async Task RevealStudioFileAsync(StudioFile file)
+        {
+            if (operationRunning) throw new InvalidOperationException("Дождитесь завершения операции.");
+            if (!File.Exists(file.Source)) throw new FileNotFoundException("Файл больше не доступен.", file.Source);
+            SearchBox.Clear();
+            bool loose = file.Entry.Length == 0;
+            var target = new RpfSearchResult
+            {
+                Type = loose ? "physical" : "file", Name = file.Name,
+                Path = loose ? file.Source : file.Entry, Archive = loose ? null : file.Source
+            };
+            await OpenSearchResultAsync(target);
+            if (FileList.SelectedItem is not FileRow row ||
+                !string.Equals(loose ? row.Node?.SourcePath : row.Path, target.Path, StringComparison.OrdinalIgnoreCase))
+                throw new IOException("Не удалось выделить файл в проводнике.");
+        }
+
+        private void FilesStudio_Click(object sender, RoutedEventArgs e)
+            => ShowFilesStudio(currentNode?.IsPhysicalDirectory == true ? currentNode.SourcePath : currentArchivePath ?? currentNode?.SourcePath);
+
+        internal IEnumerable<string> StudioSources() => treeRoots.Select(item => item.Node)
+            .Where(node => node != null)
+            .Select(node => rootArchivePaths.GetValueOrDefault(node) ?? node.SourcePath);
+
+        private void ShowFilesStudio(string root, IEnumerable<string> additional = null)
+        {
+            if (filesStudio == null)
+            {
+                filesStudio = new FilesStudioWindow(root, settings, async file =>
+                {
+                    if (operationRunning && operationIsWrite)
+                        throw new InvalidOperationException("Дождитесь завершения записи архива.");
+                    if (file.Name.EndsWith(".rpf", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (file.Entry.Length == 0) await OpenArchiveAsync(file.Source);
+                        else await OpenSearchResultAsync(new RpfSearchResult
+                        {
+                            Type = "directory", Name = file.Name, Path = file.Entry, Archive = file.Source
+                        });
+                        if (filesStudio != null) filesStudio.WindowState = WindowState.Minimized;
+                        Activate();
+                    }
+                    else if (file.Entry.Length == 0) OpenPhysicalFile(file.Source, modelOwner: filesStudio);
+                    else await PreviewArchiveEntryAsync(file.Source, file.Entry, file.Name, true, modelOwner: filesStudio);
+                }) { Owner = this };
+                filesStudio.Closed += (_, _) => filesStudio = null;
+                if (additional != null) filesStudio.RememberSources(additional);
+                filesStudio.Show();
+            }
+            else filesStudio.SwitchSource(root);
+            if (filesStudio.WindowState == WindowState.Minimized) filesStudio.WindowState = WindowState.Normal;
+            filesStudio.Activate();
+        }
 
         private void BatchRender_Click(object sender, RoutedEventArgs e)
         {

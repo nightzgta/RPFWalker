@@ -350,6 +350,14 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             if (playing) lastRenderSeconds = -1d;
         }
 
+        internal IEnumerable<StanceClip> Stances => stances.Values;
+
+        internal void Seek(NativeModelRenderer renderer, float seconds)
+        {
+            currentTime = Math.Max(0f, seconds);
+            StepAndApply(renderer, 0, forceApply: true);
+        }
+
         public void SetTimeForTest(float timeSeconds)
         {
             currentTime = Math.Max(0f, timeSeconds);
