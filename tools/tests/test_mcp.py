@@ -119,6 +119,7 @@ def run_mcp(exe, root):
     config = subprocess.check_output([exe, "--print-mcp-config"], env=env, timeout=15)
     server = json.loads(config)["mcpServers"]["rpfwalker"]
     assert Path(server["command"]) == exe and server["args"] == ["--mcp"]
+    assert "photocraft" not in json.loads(config)["mcpServers"]
     assert subprocess.run([exe, "--mcp", "--allow-write"], env=env, timeout=10).returncode == 2
 
     gui = subprocess.Popen([exe], env=env)
@@ -189,6 +190,29 @@ def run_mcp(exe, root):
         assert [p["PlanId"] for p in pending] == [plan]
         denied = http(call(16, "archive_confirm_plan", plan_id=plan, approve=True), token)
         assert denied["isError"] and "READ-ONLY" in str(denied)
+        pc = http(call(26, "texture_photocraft_status"), token)["structuredContent"]
+        exchange = root / "PhotoCraft"
+        assert pc["read_only"] and Path(pc["exchange_root"]) == exchange
+        for name, args in [("texture_export_photocraft", {"texture_name": "diffuse"}),
+                           ("texture_import_photocraft", {"edit_id": "missing"})]:
+            refused = http(call(27, name, **args), token)
+            assert refused["isError"] and "READ-ONLY" in str(refused)
+        assert not exchange.exists()
+        prompt = http(request(28, "prompts/get", name="edit_gtav_texture_photocraft",
+                              arguments={"request": "Перекрась полосы"}), token)
+        assert "Перекрась полосы" in prompt["messages"][0]["content"]["text"]
+        config = subprocess.run([exe, "--print-photocraft-config"], env=env, capture_output=True, timeout=15)
+        if pc["installed"]:
+            servers = json.loads(config.stdout)["mcpServers"]
+            assert servers["rpfwalker"] == server
+            assert servers["photocraft"] == {
+                "command": pc["command"],
+                "args": ["mcp", "--automation-read-root", str(exchange / "Input"),
+                         "--automation-read-root", str(exchange / "Edited"),
+                         "--automation-write-root", str(exchange / "Edited")]}
+        else:
+            assert config.returncode == 2 and b"photocraft-cli.exe" in config.stderr
+        print("PASS PhotoCraft setup and read-only restrictions")
         check_catalogs(lambda msg: http(msg, token), allowed)
         assert archive.read_bytes() == original
         print("PASS GUI, RPF, shared plans, read-only, allowed paths and HTTP authentication")

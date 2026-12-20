@@ -76,7 +76,7 @@
                                           FontWeight="SemiBold"
                                           Checked="ReadOnlyModeCheckBox_Changed"
                                           Unchecked="ReadOnlyModeCheckBox_Changed"/>
-                                <TextBlock Text="При запуске доступно только чтение. Снимите флажок для экспорта, Blender и записи. Для изменения архива подтвердите план в окне программы."
+                                <TextBlock Text="При запуске доступно только чтение. Снимите флажок для экспорта, PhotoCraft, Blender и записи. Для изменения архива подтвердите план в окне программы."
                                            Foreground="{DynamicResource Muted}" FontSize="10.5" TextWrapping="Wrap" Margin="0,5,0,0"/>
                             </StackPanel>
                         </Border>
@@ -114,6 +114,8 @@
 
                                 <WrapPanel>
                                     <Button Style="{StaticResource OutlineButton}" Content="Скопировать JSON для MCP" Height="26" Padding="10,0" FontSize="10.5" Margin="0,0,6,4" Click="CopyMcpConfig_Click" ToolTip="Готовый mcpServers JSON для Claude Desktop, Cursor и Gemini CLI"/>
+                                    <Button Style="{StaticResource OutlineButton}" Content="RPF Walker + PhotoCraft MCP" Height="26" Padding="10,0" FontSize="10.5" Margin="0,0,6,4" Click="CopyPhotoCraftConfig_Click" ToolTip="Скопировать JSON двух серверов. PhotoCraft читает только папки Input и Edited и пишет в Edited."/>
+                                    <Button Style="{StaticResource OutlineButton}" Content="PhotoCraft · Codex TOML" Height="26" Padding="10,0" FontSize="10.5" Margin="0,0,6,4" Click="CopyPhotoCraftConfig_Click" Tag="toml" ToolTip="Скопировать настройки RPF Walker и PhotoCraft для config.toml"/>
                                     <Button Style="{StaticResource OutlineButton}" Content="Команда Blender MCP" Height="26" Padding="10,0" FontSize="10.5" Margin="0,0,0,4" Click="CopyBlenderCmd_Click" ToolTip="claude mcp add blender -- uvx blender-mcp"/>
                                 </WrapPanel>
                             </StackPanel>

@@ -40,6 +40,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                     geminiClient: null,
                     gtaPath: settings.GtaPath,
                     gtaGen9: settings.GtaGen9);
+                new PhotoCraftTools(aiRuntime.Mcp, aiRuntime.Workspace).Register();
                 aiRuntime.ModelWorkshop.CustomBlenderPath = settings.BlenderPath;
                 aiRuntime.Mcp.ToolActivityChanged += ReportAiActivityFromBridge;
 

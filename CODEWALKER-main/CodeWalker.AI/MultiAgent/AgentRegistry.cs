@@ -329,6 +329,7 @@ namespace CodeWalker.AI.MultiAgent
                     "Always cite real texture names, resolutions, formats, and owning YTD/model paths from MCP tool outputs.",
                 AllowedTools = new List<string>
                 {
+                    "texture_photocraft_status", "texture_export_photocraft", "texture_import_photocraft",
                     "texture_analyze_ytd", "texture_find_missing", "texture_find_unused", "texture_find_similar",
                     "gta_search_textures", "gta_search_materials", "gta_find_references", "gta_analyze_asset", "gta_list_weapons",
                     "viewer_get_textures", "viewer_get_materials", "viewer_get_shader_info", "rpf_search_files"
