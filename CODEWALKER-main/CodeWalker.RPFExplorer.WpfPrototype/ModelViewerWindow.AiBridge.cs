@@ -72,6 +72,9 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
     {
         private readonly string viewerInstanceId = "mv-" + Guid.NewGuid().ToString("N")[..8];
 
+        internal IEnumerable<System.Windows.Controls.ComboBox> AiCategoryControls =>
+            modCategoryComboBoxes.Concat(weaponAttachmentComboBoxes);
+
         internal string AiViewerId => viewerInstanceId;
         internal string AiDisplayName => displayName;
         internal string AiSourcePath => sourcePath;

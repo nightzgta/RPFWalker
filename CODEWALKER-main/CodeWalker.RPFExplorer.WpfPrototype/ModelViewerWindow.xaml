@@ -221,7 +221,7 @@
                                           Margin="0,10,0,10" Checked="FollowCameraCheckBox_Changed" Unchecked="FollowCameraCheckBox_Changed"/>
 
                                 <Button Style="{StaticResource OutlineButton}" Content="Сбросить свет" HorizontalAlignment="Stretch"
-                                        Padding="10,5" Click="ResetLighting_Click"/>
+                                        Padding="10,5" x:Name="ResetLightingButton" Click="ResetLighting_Click"/>
                             </StackPanel>
                         </Expander>
 
@@ -312,8 +312,8 @@
                                     <ColumnDefinition Width="6"/>
                                     <ColumnDefinition Width="*"/>
                                 </Grid.ColumnDefinitions>
-                                <Button Grid.Column="0" Style="{StaticResource OutlineButton}" Content="Открыть всё" Padding="6,5" FontSize="10.5" Click="OpenAllVehicleParts_Click"/>
-                                <Button Grid.Column="2" Style="{StaticResource OutlineButton}" Content="Закрыть всё" Padding="6,5" FontSize="10.5" Click="CloseAllVehicleParts_Click"/>
+                                <Button Grid.Column="0" Style="{StaticResource OutlineButton}" Content="Открыть всё" Padding="6,5" FontSize="10.5" x:Name="OpenAllVehiclePartsButton" Click="OpenAllVehicleParts_Click"/>
+                                <Button Grid.Column="2" Style="{StaticResource OutlineButton}" Content="Закрыть всё" Padding="6,5" FontSize="10.5" x:Name="CloseAllVehiclePartsButton" Click="CloseAllVehicleParts_Click"/>
                             </Grid>
                             <UniformGrid Columns="2" Margin="0,0,0,8">
                                 <ToggleButton x:Name="DoorLfButton" Style="{StaticResource TogglePillButton}" Content="Лев. перед." Padding="5,5" FontSize="10" Margin="0,0,3,5" Tag="door_dside_f" Click="VehiclePartToggle_Click"/>
@@ -333,14 +333,14 @@
 
                             <TextBlock Text="ЦВЕТ КУЗОВА" Style="{StaticResource FluentSectionLabel}" Margin="0,2,0,6"/>
                             <WrapPanel Orientation="Horizontal" Margin="0,0,0,8">
-                                <Button Width="22" Height="22" Margin="0,0,5,5" Background="#8A96A4" BorderBrush="{DynamicResource Border}" BorderThickness="1" ToolTip="Серебро" Tag="138,150,164" Click="PaintSwatch_Click"/>
-                                <Button Width="22" Height="22" Margin="0,0,5,5" Background="#3E444D" BorderBrush="{DynamicResource Border}" BorderThickness="1" ToolTip="Графит" Tag="62,68,77" Click="PaintSwatch_Click"/>
-                                <Button Width="22" Height="22" Margin="0,0,5,5" Background="#1C1F24" BorderBrush="{DynamicResource Border}" BorderThickness="1" ToolTip="Чёрный" Tag="28,31,36" Click="PaintSwatch_Click"/>
-                                <Button Width="22" Height="22" Margin="0,0,5,5" Background="#E4E7EC" BorderBrush="{DynamicResource Border}" BorderThickness="1" ToolTip="Белый" Tag="228,231,236" Click="PaintSwatch_Click"/>
-                                <Button Width="22" Height="22" Margin="0,0,5,5" Background="#B8242A" BorderBrush="{DynamicResource Border}" BorderThickness="1" ToolTip="Красный" Tag="184,36,42" Click="PaintSwatch_Click"/>
-                                <Button Width="22" Height="22" Margin="0,0,5,5" Background="#204E96" BorderBrush="{DynamicResource Border}" BorderThickness="1" ToolTip="Синий" Tag="32,78,150" Click="PaintSwatch_Click"/>
-                                <Button Width="22" Height="22" Margin="0,0,5,5" Background="#1C6848" BorderBrush="{DynamicResource Border}" BorderThickness="1" ToolTip="Изумруд" Tag="28,104,72" Click="PaintSwatch_Click"/>
-                                <Button Width="22" Height="22" Margin="0,0,5,5" Background="#A68044" BorderBrush="{DynamicResource Border}" BorderThickness="1" ToolTip="Бронза" Tag="166,128,68" Click="PaintSwatch_Click"/>
+                                <Button Width="22" Height="22" Margin="0,0,5,5" Background="#8A96A4" BorderBrush="{DynamicResource Border}" BorderThickness="1" ToolTip="Серебро" Tag="138,150,164" x:Name="PaintSilverButton" Click="PaintSwatch_Click"/>
+                                <Button Width="22" Height="22" Margin="0,0,5,5" Background="#3E444D" BorderBrush="{DynamicResource Border}" BorderThickness="1" ToolTip="Графит" Tag="62,68,77" x:Name="PaintGraphiteButton" Click="PaintSwatch_Click"/>
+                                <Button Width="22" Height="22" Margin="0,0,5,5" Background="#1C1F24" BorderBrush="{DynamicResource Border}" BorderThickness="1" ToolTip="Чёрный" Tag="28,31,36" x:Name="PaintBlackButton" Click="PaintSwatch_Click"/>
+                                <Button Width="22" Height="22" Margin="0,0,5,5" Background="#E4E7EC" BorderBrush="{DynamicResource Border}" BorderThickness="1" ToolTip="Белый" Tag="228,231,236" x:Name="PaintWhiteButton" Click="PaintSwatch_Click"/>
+                                <Button Width="22" Height="22" Margin="0,0,5,5" Background="#B8242A" BorderBrush="{DynamicResource Border}" BorderThickness="1" ToolTip="Красный" Tag="184,36,42" x:Name="PaintRedButton" Click="PaintSwatch_Click"/>
+                                <Button Width="22" Height="22" Margin="0,0,5,5" Background="#204E96" BorderBrush="{DynamicResource Border}" BorderThickness="1" ToolTip="Синий" Tag="32,78,150" x:Name="PaintBlueButton" Click="PaintSwatch_Click"/>
+                                <Button Width="22" Height="22" Margin="0,0,5,5" Background="#1C6848" BorderBrush="{DynamicResource Border}" BorderThickness="1" ToolTip="Изумруд" Tag="28,104,72" x:Name="PaintEmeraldButton" Click="PaintSwatch_Click"/>
+                                <Button Width="22" Height="22" Margin="0,0,5,5" Background="#A68044" BorderBrush="{DynamicResource Border}" BorderThickness="1" ToolTip="Бронза" Tag="166,128,68" x:Name="PaintBronzeButton" Click="PaintSwatch_Click"/>
                             </WrapPanel>
 
                             <TextBlock Text="ТЮНИНГ (*_mods.rpf)" Style="{StaticResource FluentSectionLabel}" Margin="0,2,0,4"/>

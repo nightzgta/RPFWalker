@@ -52,7 +52,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         }
         private void Cancel_Click(object sender, RoutedEventArgs e) => cancellation?.Cancel();
 
-        private static bool TryParsePattern(string text, bool hex, out byte[] bytes, out string error)
+        internal static bool TryParsePattern(string text, bool hex, out byte[] bytes, out string error)
         {
             bytes = null; error = null; text = text ?? string.Empty;
             if (text.Length == 0) { error = "Введите текст или hex-последовательность."; return false; }

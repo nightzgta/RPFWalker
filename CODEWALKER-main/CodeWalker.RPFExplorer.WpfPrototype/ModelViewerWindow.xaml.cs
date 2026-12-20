@@ -1470,6 +1470,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                             Tag = cat.Name,
                             Margin = new Thickness(0, 0, 0, 4)
                         };
+                        combo.Name = "VehicleMod" + modCategoryComboBoxes.Count;
                         combo.SelectionChanged += ModCategoryCombo_SelectionChanged;
                         VehicleModsCategoriesPanel.Children.Add(label);
                         VehicleModsCategoriesPanel.Children.Add(combo);
@@ -1796,6 +1797,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                                 Tag = cat.Name,
                                 Margin = new Thickness(0, 0, 0, 4)
                             };
+                            combo.Name = "WeaponAttachment" + weaponAttachmentComboBoxes.Count;
                             combo.SelectionChanged += WeaponAttachmentCombo_SelectionChanged;
                             WeaponAttachmentsCategoriesPanel.Children.Add(label);
                             WeaponAttachmentsCategoriesPanel.Children.Add(combo);

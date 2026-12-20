@@ -100,15 +100,61 @@ def check_catalogs(rpc, allowed):
     print("PASS modding guides, prompts, catalog and read-only search")
 
 
+def check_windows(rpc, allowed):
+    def invoke(name, **args):
+        reply = rpc(call(31, name, **args))
+        assert not reply["isError"], reply
+        return reply["structuredContent"]
+
+    access = invoke("app_get_tool_access")
+    assert access["read_only"] and "viewer_render_presets" in access["tools"]["WriteFiles"]
+    for tool in ["app_export_asset", "app_new_file", "texture_lab", "texture_edit_ytd", "weather_generate",
+                 "sprite_sheet_convert", "texture_export_image", "viewer_render_presets"]:
+        blocked = rpc(call(30, tool))
+        assert blocked["isError"] and "READ-ONLY" in str(blocked), blocked
+    inventory = invoke("app_list_windows")
+    main = next(w for w in inventory["windows"] if w["kind"] == "MainWindow")
+    assert "hash" in inventory["utilities"]
+    window = invoke("app_open_tool", tool="hash")
+    wid = window["window_id"]
+    invoke("app_control_window", window_id=wid, control="InputBox", value="adder")
+    controls = invoke("app_inspect_window", window_id=wid)["controls"]
+    values = {c["control"]: c["state"] for c in controls}
+    assert values["UnsignedText"]["text"] == "3078201489", values
+    invoke("app_control_window", window_id=wid, control="AsciiRadio", value="true")
+    for win, field in [(main, "ReadOnlyModeCheckBox"), (window, "UnsignedText")]:
+        blocked = rpc(call(32, "app_control_window", window_id=win["window_id"], control=field, value="false"))
+        assert blocked["isError"], blocked
+    assert rpc(call(33, "app_open_tool", tool="settings"))["isError"]
+    assert rpc(call(34, "app_preview_asset", path=str(allowed.parent / "outside.rpf"), entry_path="custom.ydr"))["isError"]
+    sample = allowed / "sample.txt"
+    sample.write_text("test viewer", encoding="utf-8")
+    assert invoke("app_binary_search", path=str(sample), pattern="74 65 73 74", hex=True)["Count"] == 1
+    assert invoke("app_search_files", root=str(allowed), query="sample.txt")["count"] == 1
+    assert rpc(call(36, "app_binary_search", path=str(allowed.parent / "outside.rpf"), pattern="test"))["isError"]
+    opened = invoke("app_preview_asset", path=str(sample))["opened"]
+    assert opened[0]["kind"] == "PreviewWindow" and opened[0]["inspectable"], opened
+    text = invoke("app_inspect_window", window_id=opened[0]["window_id"], control="ContentBox", offset=5)
+    assert text["controls"][0]["state"]["text"] == "viewer", text
+    invoke("app_navigate", path=str(allowed / "catalog.rpf"), entry_path="custom.ydr")
+    page = invoke("app_list_rows")
+    assert any(r["Name"] == "custom.ydr" and r["selected"] for r in page["rows"]), page
+    assert invoke("app_list_rows", limit=1)["hasMore"]
+    assert rpc(call(35, "app_navigate", path=str(allowed / "catalog.rpf"), entry_path="../test"))["isError"]
+    print("PASS Explorer navigation, window controls, JOAAT, preview and isolation")
+
+
 def run_mcp(exe, root):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
-    env = dict(os.environ, RPF_EXPLORER_SETTINGS_DIR=str(root),
+    profile = root / "profile"
+    profile.mkdir()
+    env = dict(os.environ, RPF_EXPLORER_SETTINGS_DIR=str(profile),
                RPFWALKER_MCP_PORT=str(port), TEMP=str(root), TMP=str(root))
     allowed = root / "assets"
     allowed.mkdir()
-    (root / "settings.json").write_text(json.dumps({
+    (profile / "settings.json").write_text(json.dumps({
         "McpHttpEnabled": True, "McpAllowedRoots": [str(allowed)]
     }), encoding="utf-8")
     # Minimal unencrypted RPF7 with one empty root directory.
@@ -124,7 +170,7 @@ def run_mcp(exe, root):
 
     gui = subprocess.Popen([exe], env=env)
     try:
-        token_path = root / "McpHttp" / "mcp-auth.token"
+        token_path = profile / "McpHttp" / "mcp-auth.token"
         deadline = time.monotonic() + 20
         while not token_path.exists() and time.monotonic() < deadline:
             assert gui.poll() is None, "WPF exited during startup"
@@ -191,7 +237,7 @@ def run_mcp(exe, root):
         denied = http(call(16, "archive_confirm_plan", plan_id=plan, approve=True), token)
         assert denied["isError"] and "READ-ONLY" in str(denied)
         pc = http(call(26, "texture_photocraft_status"), token)["structuredContent"]
-        exchange = root / "PhotoCraft"
+        exchange = profile / "PhotoCraft"
         assert pc["read_only"] and Path(pc["exchange_root"]) == exchange
         for name, args in [("texture_export_photocraft", {"texture_name": "diffuse"}),
                            ("texture_import_photocraft", {"edit_id": "missing"})]:
@@ -214,6 +260,7 @@ def run_mcp(exe, root):
             assert config.returncode == 2 and b"photocraft-cli.exe" in config.stderr
         print("PASS PhotoCraft setup and read-only restrictions")
         check_catalogs(lambda msg: http(msg, token), allowed)
+        check_windows(lambda msg: http(msg, token), allowed)
         assert archive.read_bytes() == original
         print("PASS GUI, RPF, shared plans, read-only, allowed paths and HTTP authentication")
     finally:

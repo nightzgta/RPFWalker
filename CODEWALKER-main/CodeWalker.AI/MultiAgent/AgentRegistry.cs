@@ -247,6 +247,7 @@ namespace CodeWalker.AI.MultiAgent
                 AllowedTools = new List<string>
                 {
                     "gta_catalog", "gta_find_assets",
+                    "app_search_files", "app_navigate", "app_list_rows", "app_preview_asset", "app_export_asset",
                     "rpf_list_archives", "rpf_open_archive", "rpf_close_archive", "rpf_get_archive_info",
                     "rpf_list_directory", "rpf_search_files", "rpf_get_entry_info", "rpf_extract_file",
                     "rpf_extract_directory", "rpf_compare_entries", "rpf_analyze_archive", "rpf_validate_archive",
@@ -304,6 +305,7 @@ namespace CodeWalker.AI.MultiAgent
                     "viewer_get_state", "viewer_get_loaded_model", "viewer_get_model_info",
                     "viewer_get_geometry_info", "viewer_get_materials", "viewer_get_textures",
                     "viewer_get_shader_info", "viewer_get_camera_state", "viewer_take_screenshot",
+                    "app_list_windows", "app_inspect_window", "app_control_window", "viewer_render_presets",
                     "viewer_load_asset", "viewer_unload_asset", "gta_analyze_asset", "gta_get_asset_metadata", "gta_search_models", "gta_list_weapons",
                     "model_blender_status", "model_export_for_blender", "model_import_from_xml",
                     "model_generate_blender_script", "model_open_in_blender", "model_validate_gta_budget"
@@ -329,6 +331,7 @@ namespace CodeWalker.AI.MultiAgent
                     "Always cite real texture names, resolutions, formats, and owning YTD/model paths from MCP tool outputs.",
                 AllowedTools = new List<string>
                 {
+                    "texture_export_image", "texture_lab", "texture_edit_ytd", "app_preview_asset",
                     "texture_photocraft_status", "texture_export_photocraft", "texture_import_photocraft",
                     "texture_analyze_ytd", "texture_find_missing", "texture_find_unused", "texture_find_similar",
                     "gta_search_textures", "gta_search_materials", "gta_find_references", "gta_analyze_asset", "gta_list_weapons",
@@ -381,6 +384,7 @@ namespace CodeWalker.AI.MultiAgent
                     "Ground every technical statement in real application telemetry and CodeWalker.Core classes.",
                 AllowedTools = new List<string>
                 {
+                    "app_get_tool_access", "app_list_windows", "app_inspect_window", "app_list_rows",
                     "app_get_status", "app_get_version", "app_get_open_documents",
                     "app_get_active_archive", "app_get_active_viewer", "app_get_application_settings",
                     "app_get_recent_operations", "app_get_diagnostics", "app_get_capabilities",

@@ -80,6 +80,9 @@ namespace CodeWalker.AI.Mcp
                             "GTA V Asset Parsing (CodeWalker.Core)",
                             "Live Model Viewer Bridge (Vortice D3D11)",
                             "Texture & Material Dependency Analysis",
+                            "Explorer navigation, work windows and viewer controls (app_list_windows)",
+                            "Texture Lab, PhotoCraft, YTD copies, sprite sheets and weather XML",
+                            "GUI permission and tool inventory (app_get_tool_access)",
                             "Transactional Backup & Confirmed Archive Editing",
                             "Native ArchiveFix Diagnostics & Recovery Planning",
                             "Gemini Multi-Agent Orchestrator & Specialist Subagents"

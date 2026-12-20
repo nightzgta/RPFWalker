@@ -14,11 +14,11 @@
             <DockPanel Margin="10,0">
                 <TextBlock x:Name="TitleText" FontWeight="SemiBold" VerticalAlignment="Center"/>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button Style="{StaticResource ChromeButton}" Content="−" Width="30" Click="ZoomOut_Click" ToolTip="Уменьшить"/>
+                    <Button Style="{StaticResource ChromeButton}" Content="−" Width="30" x:Name="ZoomOutButton" Click="ZoomOut_Click" ToolTip="Уменьшить"/>
                     <TextBlock x:Name="ZoomText" Width="52" TextAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource Muted}"/>
-                    <Button Style="{StaticResource ChromeButton}" Content="+" Width="30" Click="ZoomIn_Click" ToolTip="Увеличить"/>
-                    <Button Style="{StaticResource OutlineButton}" Content="100%" Click="ActualSize_Click" Margin="5,0,0,0"/>
-                    <Button Style="{StaticResource GoldButton}" Content="Вписать" Click="Fit_Click" Margin="5,0,0,0"/>
+                    <Button Style="{StaticResource ChromeButton}" Content="+" Width="30" x:Name="ZoomInButton" Click="ZoomIn_Click" ToolTip="Увеличить"/>
+                    <Button Style="{StaticResource OutlineButton}" Content="100%" x:Name="ActualSizeButton" Click="ActualSize_Click" Margin="5,0,0,0"/>
+                    <Button Style="{StaticResource GoldButton}" Content="Вписать" x:Name="FitButton" Click="Fit_Click" Margin="5,0,0,0"/>
                     <Button Style="{StaticResource OutlineButton}" Content="Открыть внешне" Click="OpenExternal_Click" Margin="5,0,0,0"/>
                 </StackPanel>
             </DockPanel>

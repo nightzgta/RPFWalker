@@ -45,8 +45,8 @@
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                 <TextBlock Text="Найти:" Foreground="{DynamicResource Muted}" FontSize="10.5" VerticalAlignment="Center" Margin="0,0,8,0"/>
                 <TextBox x:Name="FindBox" Width="230" Height="24" MinHeight="24" Padding="7,0" KeyDown="FindBox_KeyDown" TextChanged="FindBox_TextChanged"/>
-                <Button Style="{StaticResource OutlineButton}" Content="↑" Width="26" Height="24" Padding="0" Margin="6,0,3,0" Click="FindPrev_Click" ToolTip="Предыдущее (Shift+F3)"/>
-                <Button Style="{StaticResource OutlineButton}" Content="↓" Width="26" Height="24" Padding="0" Margin="0,0,8,0" Click="FindNext_Click" ToolTip="Следующее (F3 / Enter)"/>
+                <Button Style="{StaticResource OutlineButton}" Content="↑" Width="26" Height="24" Padding="0" Margin="6,0,3,0" x:Name="FindPrevButton" Click="FindPrev_Click" ToolTip="Предыдущее (Shift+F3)"/>
+                <Button Style="{StaticResource OutlineButton}" Content="↓" Width="26" Height="24" Padding="0" Margin="0,0,8,0" x:Name="FindNextButton" Click="FindNext_Click" ToolTip="Следующее (F3 / Enter)"/>
                 <TextBlock x:Name="FindMatchText" Foreground="{DynamicResource Muted}" FontSize="10" VerticalAlignment="Center" Margin="0,0,10,0"/>
                 <Button Style="{StaticResource ChromeButton}" Content="✕" Width="22" Height="22" Padding="0" Click="FindClose_Click" ToolTip="Закрыть поиск (Esc)"/>
             </StackPanel>
