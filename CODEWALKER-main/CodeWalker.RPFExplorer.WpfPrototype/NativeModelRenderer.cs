@@ -2175,11 +2175,11 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
                 null, includeGrid, useCurrentCamera: false);
 
         internal bool CaptureOffscreen(string outputPath, ModelRenderCamera camera, int? webpQuality,
-            bool includeGrid = false, bool useCurrentCamera = true)
+            bool includeGrid = false, bool useCurrentCamera = true, Action<BitmapSource> onBitmap = null)
         {
             var hasParticles = particleBatches != null && particleBatches.Count > 0;
             var hasSkeleton = showSkeleton && (skeletonVertexCount > 0 || animation != null);
-            if (disposed || device == null || (gpuMeshes.Count == 0 && !hasParticles && !hasSkeleton) || string.IsNullOrWhiteSpace(outputPath)) return false;
+            if (disposed || device == null || (gpuMeshes.Count == 0 && !hasParticles && !hasSkeleton) || (onBitmap == null && string.IsNullOrWhiteSpace(outputPath))) return false;
 
             var context = deviceContext;
             var clearColor = GetBackdropColor(camera.Backdrop);
@@ -2300,6 +2300,13 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
                     context.Unmap(stagingTex, 0);
                 }
 
+                if (onBitmap != null)
+                {
+                    var image = BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgra32, null, pixels, rowBytes);
+                    image.Freeze();
+                    onBitmap(image);
+                    return true;
+                }
                 var dir = Path.GetDirectoryName(outputPath);
                 if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
                 if (webpQuality.HasValue)

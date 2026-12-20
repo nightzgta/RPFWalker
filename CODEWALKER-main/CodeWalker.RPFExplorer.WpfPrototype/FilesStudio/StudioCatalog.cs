@@ -1,0 +1,170 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
+using System.Threading;
+
+namespace CodeWalker.RpfExplorer.WpfPrototype;
+
+internal enum StudioKind
+{
+    All, Favorites, Vehicle, Weapon, Ped, Animation, Prop, Bag, Top, Pants, Shoes, Hat, Mask, Glasses,
+    Accessory, Under, Vest, Hair, Torso, Head, Decal, PedPart, Tuning, Attachment, Texture, Other
+}
+
+internal sealed record StudioFile(string Source, string Entry, string Pack, long Size, long Stamp)
+{
+    internal string FullPath { get; } = DisplayPath(Source, Entry);
+    internal string Name { get; } = Path.GetFileName(Entry.Length == 0 ? Source : Entry);
+    // Keep the native entry unmodified for extraction, but don't repeat the physical archive in the UI.
+    private static string DisplayPath(string source, string entry)
+    {
+        if (entry.Length == 0) return source;
+        var prefix = Path.GetFileName(source) + "\\";
+        if (entry.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) entry = entry[prefix.Length..];
+        return source + "\\" + entry;
+    }
+
+    // FiveM prefixes separate otherwise identical drawable names in one stream folder.
+    internal string LocalName => Name[(Name.LastIndexOf('^') + 1)..];
+    internal string Scope => FullPath[..^LocalName.Length];
+}
+
+internal sealed class StudioAsset
+{
+    public StudioFile File { get; init; }
+    public StudioKind Kind { get; init; }
+    public string Gender { get; init; }
+    public string Title { get; init; }
+    public StudioFile[] Variants { get; init; } = [];
+    public int Selection { get; set; }
+    public StudioFile Texture => Variants.ElementAtOrDefault(Selection);
+}
+
+internal static partial class StudioCatalog
+{
+    private static readonly Regex Component = new(@"^(p_head|p_eyes|p_ears|p_lwrist|p_rwrist|jbib|lowr|hand|feet|berd|hair|head|accs|teef|task|decl|uppr)_(\d{3,4})(?:_[a-z0-9]+)?(?:_(\d+))?$", RegexOptions.Compiled);
+    private static readonly Regex Gender = new(@"(?:^|[\\^_])mp_([mf])_freemode_01(?:$|[\\^_])", RegexOptions.Compiled);
+    private static readonly Regex Ped = new(@"^(?:[asug]_[mf]_[myo]_|a_c_|ig_|csb?_|mp_[mf]_|player_(zero|one|two)$)", RegexOptions.Compiled);
+    private static readonly Regex Gun = new(@"^w_(pi|ar|sr|sb|mg|lr|sg|ex|me|sl)_", RegexOptions.Compiled);
+    private static readonly Regex Attachment = new(@"^w_at_|^w_.*_(mag|boxmag|clip|barrel|camo|scope|supp|grip|stock|muzzle|flsh|sight|slide|shell|drum)(\d|_|$)", RegexOptions.Compiled);
+    private static readonly Regex ObjectName = new(@"(^|_)(prop|props|object|obj|propset)_|^v_(res|ret|ind|serv|med|ilev|club|corp|kitch|tre|fx)_", RegexOptions.Compiled);
+    private static readonly Regex Diffuse = new(@"^(.+)_diff_(\d{3,4})(?:_|$)", RegexOptions.Compiled);
+    private static readonly StringComparer IgnoreCase = StringComparer.OrdinalIgnoreCase;
+
+    internal static string PackFor(string root, string source)
+    {
+        var segments = source.Split('\\');
+        int dlc = Array.FindLastIndex(segments, s => IgnoreCase.Equals(s, "dlcpacks"));
+        if (dlc >= 0 && dlc + 2 < segments.Length) return segments[dlc + 1];
+        if (IgnoreCase.Equals(Path.GetFileName(source), "dlc.rpf") && Path.GetFileName(Path.GetDirectoryName(source)) is { Length: > 0 } parentName)
+            return parentName;
+        if (source.EndsWith(".rpf", StringComparison.OrdinalIgnoreCase)) return Path.GetFileName(source);
+        var relative = Path.GetRelativePath(root, source).Split('\\');
+        string parent = Path.GetFileName(Path.TrimEndingDirectorySeparator(root));
+        if (relative.Length > 1 && !IgnoreCase.Equals(relative[0], "stream") && !IgnoreCase.Equals(relative[0], "data")) return relative[0];
+        return string.IsNullOrEmpty(parent) ? root : parent;
+    }
+
+    internal static List<StudioAsset> Build(List<StudioFile> files, CancellationToken token)
+    {
+        var paths = files.Select(f => f.FullPath).ToHashSet(IgnoreCase);
+        var textures = new Dictionary<string, StudioFile>(IgnoreCase);
+        var colors = new Dictionary<string, List<StudioFile>>(IgnoreCase);
+        foreach (var file in files)
+        {
+            if (!file.Name.EndsWith(".ytd", StringComparison.OrdinalIgnoreCase)) continue;
+            textures[file.FullPath] = file;
+            var diff = Diffuse.Match(Path.GetFileNameWithoutExtension(file.LocalName).ToLowerInvariant());
+            if (!diff.Success) continue;
+            string key = file.Scope + diff.Groups[1].Value + "_" + diff.Groups[2].Value;
+            if (!colors.TryGetValue(key, out var group)) colors[key] = group = new();
+            group.Add(file);
+        }
+
+        var assets = new List<StudioAsset>(files.Count);
+        foreach (var file in files)
+        {
+            token.ThrowIfCancellationRequested();
+            string ext = Path.GetExtension(file.Name).ToLowerInvariant();
+            string stem = Path.GetFileNameWithoutExtension(file.LocalName).ToLowerInvariant();
+            string scope = file.Scope;
+            string folder = scope.ToLowerInvariant();
+            bool hi = stem.EndsWith("_hi", StringComparison.Ordinal);
+            string core = hi ? stem[..^3] : stem;
+            bool pair = ext == ".yft" && paths.Contains(scope + core + (hi ? "" : "_hi") + ext);
+            var component = ext == ".ydd" ? Component.Match(stem) : Match.Empty;
+            var sex = Gender.Match(folder);
+            string gender = sex.Success ? (sex.Groups[1].Value == "m" ? "М" : "Ж") : "";
+            string label = null;
+            StudioKind kind;
+            StudioFile[] variants = [];
+            if (ext == ".ytd") kind = StudioKind.Texture;
+            else if (ext == ".ycd") kind = StudioKind.Animation;
+            else
+            {
+                if (component.Success)
+                {
+                    string slot = component.Groups[1].Value, id = component.Groups[2].Value;
+                    bool npc = !sex.Success && (folder.Contains("peds") || folder.Contains(@"\player_") || folder.Contains(@"\ig_"));
+                    (kind, label) = Slot(slot, npc);
+                    label += " " + id;
+                    if (component.Groups[3].Success) label += " · " + component.Groups[3].Value;
+                    if (colors.TryGetValue(scope + slot + "_" + id, out var group))
+                        variants = group.OrderBy(f => f.Name, IgnoreCase).ToArray();
+                }
+                else if (folder.Contains(@"_mods.rpf\") || folder.Contains(@"\vehiclemods\") || folder.Contains(@"\vehicle_mods\") || folder.Contains(@"\car_mods\") || folder.EndsWith(@"_mods\")) kind = StudioKind.Tuning;
+                else if (core.StartsWith("w_am_", StringComparison.Ordinal) || core.EndsWith("_rocket", StringComparison.Ordinal)) kind = StudioKind.Prop;
+                else if (Attachment.IsMatch(core)) kind = StudioKind.Attachment;
+                else if (Gun.IsMatch(core)) kind = StudioKind.Weapon;
+                else if (ObjectName.IsMatch(stem) || folder.Contains(@"props.rpf\") && !folder.Contains("pedprops")) kind = StudioKind.Prop;
+                else if (ext == ".ydd" && (folder.Contains(@"pedprops.rpf\") || stem.EndsWith("_p", StringComparison.Ordinal) && Ped.IsMatch(stem))) kind = StudioKind.PedPart;
+                else if ((ext is ".ydd" or ".yft") && (Ped.IsMatch(stem) || folder.Contains("componentpeds_") || folder.Contains("streamedpeds") || folder.Contains(@"\peds\") || folder.Contains(@"cutspeds.rpf\")))
+                {
+                    if (ext == ".yft" && paths.Contains(scope + core + ".ydd")) continue;
+                    kind = StudioKind.Ped;
+                }
+                else if (ext == ".yft" && (pair || folder.Contains(@"vehicles.rpf\") || folder.Contains(@"\vehicles\"))) kind = StudioKind.Vehicle;
+                else kind = StudioKind.Other;
+
+                // An HD companion is a level of detail, not another vehicle or weapon.
+                if (hi && (kind is StudioKind.Vehicle or StudioKind.Weapon or StudioKind.Attachment or StudioKind.Prop) && paths.Contains(scope + core + ext)) continue;
+                if (variants.Length == 0 && (textures.TryGetValue(scope + stem + ".ytd", out var same) ||
+                    textures.TryGetValue(scope + core + ".ytd", out same) || textures.TryGetValue(scope + core + "+hi.ytd", out same)))
+                    variants = [same];
+            }
+            string title = label ?? (kind switch
+            {
+                StudioKind.Vehicle => stem.ToUpperInvariant(),
+                StudioKind.Weapon => Gun.Replace(stem, "").Replace('_', ' '),
+                _ => stem.Replace('_', ' ')
+            });
+            assets.Add(new StudioAsset { File = file, Kind = kind, Gender = gender, Variants = variants,
+                Title = title.Length > 0 ? char.ToUpperInvariant(title[0]) + title[1..] : file.Name });
+        }
+        return assets;
+    }
+
+    private static (StudioKind, string) Slot(string slot, bool npc) => slot switch
+    {
+        "p_head" => (StudioKind.Hat, "Головной убор"),
+        "p_eyes" => (StudioKind.Glasses, "Очки"),
+        "p_ears" => (StudioKind.Accessory, "Серьги"),
+        "p_lwrist" or "p_rwrist" => (StudioKind.Accessory, "Запястье"),
+        "head" => (StudioKind.Head, "Голова"),
+        "hair" => (StudioKind.Hair, "Причёска"),
+        "jbib" => (StudioKind.Top, "Верх"),
+        "lowr" => (StudioKind.Pants, "Низ"),
+        "feet" => (StudioKind.Shoes, "Обувь"),
+        "uppr" => (StudioKind.Torso, "Торс"),
+        "decl" => (StudioKind.Decal, "Нашивка"),
+        _ when npc => (StudioKind.PedPart, slot),
+        "hand" => (StudioKind.Bag, "Сумка / парашют"),
+        "berd" => (StudioKind.Mask, "Маска"),
+        "teef" => (StudioKind.Accessory, "Аксессуар"),
+        "accs" => (StudioKind.Under, "Поддёвка"),
+        "task" => (StudioKind.Vest, "Бронежилет"),
+        _ => (StudioKind.PedPart, slot)
+    };
+}

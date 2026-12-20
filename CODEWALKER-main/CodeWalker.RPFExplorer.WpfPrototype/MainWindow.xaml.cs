@@ -385,6 +385,12 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 .ToList();
 
             var arguments = Environment.GetCommandLineArgs();
+            if (arguments.Length > 1 && arguments[1] == "--files-studio")
+            {
+                ShowFilesStudio(arguments.ElementAtOrDefault(2));
+                StartupBackgroundRestoreTask = RestoreStartupAfterViewerAsync(savedRoots, startupToken);
+                return;
+            }
             if (arguments.Length > 2 && string.Equals(arguments[1], "--model", StringComparison.OrdinalIgnoreCase) && File.Exists(arguments[2]))
             {
                 string ycd=null,clip=null;for(var i=3;i<arguments.Length-1;i++){if(string.Equals(arguments[i],"--ycd",StringComparison.OrdinalIgnoreCase))ycd=arguments[++i];else if(string.Equals(arguments[i],"--clip",StringComparison.OrdinalIgnoreCase))clip=arguments[++i];}
@@ -5391,6 +5397,27 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         private void DebugConsole_Click(object sender, RoutedEventArgs e) => new DebugConsoleWindow { Owner = this }.Show();
         private void AudioExplorer_Click(object sender, RoutedEventArgs e) => new AudioExplorerWindow { Owner = this }.Show();
         private void HashTools_Click(object sender, RoutedEventArgs e) => new HashToolsWindow { Owner = this }.Show();
+
+        private FilesStudioWindow filesStudio;
+
+        private void FilesStudio_Click(object sender, RoutedEventArgs e)
+            => ShowFilesStudio(currentArchivePath ?? currentNode?.SourcePath);
+
+        private void ShowFilesStudio(string root)
+        {
+            if (filesStudio == null)
+            {
+                filesStudio = new FilesStudioWindow(root, settings, async file =>
+                {
+                    if (file.Entry.Length == 0) OpenPhysicalFile(file.Source);
+                    else await PreviewArchiveEntryAsync(file.Source, file.Entry, file.Name, true);
+                }) { Owner = this };
+                filesStudio.Closed += (_, _) => filesStudio = null;
+                filesStudio.Show();
+            }
+            if (filesStudio.WindowState == WindowState.Minimized) filesStudio.WindowState = WindowState.Normal;
+            filesStudio.Activate();
+        }
 
         private void BatchRender_Click(object sender, RoutedEventArgs e)
         {

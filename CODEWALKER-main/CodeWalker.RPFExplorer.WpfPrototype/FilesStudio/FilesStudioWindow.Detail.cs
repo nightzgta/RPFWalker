@@ -1,0 +1,406 @@
+using CodeWalker.RpfExplorer.WpfPrototype.Rendering;
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Effects;
+
+namespace CodeWalker.RpfExplorer.WpfPrototype;
+
+public partial class FilesStudioWindow
+{
+    private StudioAsset detail;
+    private NativeModelRenderer renderer;
+    private StudioPreview.Preview preview;
+    private CancellationTokenSource request, clipRequest;
+    private bool syncing, wireframe, playing, updatingTime;
+    private Point anchor;
+    private readonly Stopwatch clock = new();
+    private double seconds;
+    private Action<float> sample;
+    private readonly List<StudioFile> sets = new();
+    private StudioFile[] matching = [];
+    private YcdPreviewEngine custom;
+    private WeaponPedAnimationController.StanceClip[] builtIn;
+
+    private void ShowDetail(StudioAsset asset)
+    {
+        detail = asset;
+        Catalog.Effect = new BlurEffect { Radius = 10 };
+        Catalog.IsEnabled = false;
+        Overlay.Visibility = Visibility.Visible;
+        DetailTitle.Text = asset.Title;
+        DetailName.Text = asset.File.Name;
+        DetailKind.Text = Navigation[(int)asset.Kind].Title + (asset.Gender == "" ? "" : "  ·  " + asset.Gender);
+        SetFavoriteText();
+        bool image = asset.Kind == StudioKind.Texture;
+        bool ycd = asset.Kind == StudioKind.Animation;
+        VariantLabel.Text = image ? "Текстура" : ycd ? "Клип" : "Расцветка";
+        Fitting.Visibility = asset.Kind is (>= StudioKind.Bag and <= StudioKind.Decal) or StudioKind.Weapon or StudioKind.Animation
+            ? Visibility.Visible : Visibility.Collapsed;
+        Tip.Text = image ? "Колесо — масштаб   ·   ЛКМ — сдвиг" : "ЛКМ — вращение   ·   Колесо — масштаб   ·   ПКМ — сдвиг";
+        TextureImage.Visibility = image ? Visibility.Visible : Visibility.Collapsed;
+        Wire.Visibility = Light.Visibility = image ? Visibility.Collapsed : Visibility.Visible;
+        Zoom.ScaleX = Zoom.ScaleY = 1;
+        Pan.X = Pan.Y = 0;
+        wireframe = false;
+        Wire.SetResourceReference(ForegroundProperty, "TextSecondary");
+        syncing = true;
+        Actor.ItemsSource = new[] { ycd ? "Автоподбор" : "Только модель", "Мужской   ·   mp_m_freemode_01", "Женский   ·   mp_f_freemode_01" };
+        Actor.SelectedIndex = 0;
+        Variant.ItemsSource = null;
+        SetQuery.Clear();
+        syncing = false;
+        if (!image)
+        {
+            var surface = new DrawingSurface();
+            renderer = new(surface, renderOnDemand: true);
+            renderer.SetGrid(false);
+            renderer.SetLightingMode("Studio");
+            renderer.SetTransparentBackground(true);
+            Viewport.Content = surface;
+            CompositionTarget.Rendering += Tick;
+        }
+        ReloadDetail(false);
+    }
+
+    private void SetFavoriteText() => SaveFavorite.Content = Saved(detail) ? "★   В избранном" : "☆   В избранное";
+    private void FavoriteClick(object sender, RoutedEventArgs e) => Favorite(detail);
+    private void BackdropClick(object sender, MouseButtonEventArgs e) { if (e.OriginalSource == Overlay) ClosePreview(sender,e); }
+    private void ClosePreview(object sender, RoutedEventArgs e)
+    {
+        var old = detail;
+        StopDetail();
+        Catalog.Effect = null;
+        Catalog.IsEnabled = true;
+        Overlay.Visibility = Visibility.Collapsed;
+        foreach (var card in visible.Values.Where(c => c.Asset == old)) LoadCard(card);
+    }
+
+    private void StopDetail()
+    {
+        CompositionTarget.Rendering -= Tick;
+        request?.Cancel();
+        request?.Dispose();
+        request = null;
+        StopPlayback();
+        renderer?.Dispose();
+        renderer = null;
+        Viewport.Content = null;
+        TextureImage.Source = null;
+        detail = null;
+        builtIn = null;
+        preview = null;
+        sets.Clear();
+        matching = [];
+        ActionSet.ItemsSource = null;
+    }
+
+    private void VariantChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (syncing || detail == null || Variant.SelectedIndex < 0 || detail.Selection == Variant.SelectedIndex) return;
+        detail.Selection = Variant.SelectedIndex;
+        ReloadDetail(true);
+    }
+
+    private void ActorChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!syncing && detail != null && Actor.SelectedIndex >= 0) ReloadDetail(false);
+    }
+
+    private async void ReloadDetail(bool preserveCamera)
+    {
+        request?.Cancel();
+        request?.Dispose();
+        request = new();
+        var token = request.Token;
+        var asset = detail;
+        int actor = Actor.SelectedIndex, index = asset.Selection;
+        var selectedSet = ActionSet.SelectedItem as string;
+        int selectedClip = ClipPicker.SelectedIndex;
+        StopPlayback();
+        Actions.Visibility = Visibility.Collapsed;
+        Paths.Text = asset.File.FullPath + (asset.Texture == null ? "" : "\n\n" + asset.Texture.FullPath);
+        Note.Text = Stats.Text = "";
+        Loading.Text = "Загрузка…";
+        TextureImage.Source = null;
+        Viewport.Opacity = 0;
+        preview = null;
+        try
+        {
+            var result = await Task.Run(() => loader.Load(asset, index, actor, false, token), token);
+            token.ThrowIfCancellationRequested();
+            preview = result;
+            Loading.Text = "";
+            Stats.Text = result.Stats;
+            if ((actor == 1 && asset.Gender == "Ж") || (actor == 2 && asset.Gender == "М"))
+                Note.Text = "Другой тип персонажа. Возможны зазоры между частями одежды.";
+            syncing = true;
+            Variant.IsEnabled = result.Choices.Length > 1;
+            Variant.ItemsSource = result.Choices.Length == 0 ? new[] { "Без внешнего YTD" } : StudioCard.Options(result.Choices);
+            Variant.SelectedIndex = index;
+            Variant.ToolTip = Variant.SelectedItem;
+            syncing = false;
+            if (result.Image != null) { TextureImage.Source = result.Image; return; }
+            renderer.SetPreparedScene(result.Scene, preserveCamera);
+            Viewport.Opacity = 1;
+            if (asset.Kind == StudioKind.Vehicle) renderer.SetVehiclePaintColor(196, 53, 47);
+            if (!preserveCamera)
+            {
+                float? yaw = StudioPreview.CameraAngle(asset.Kind, actor > 0);
+                if (yaw != null) renderer.SetFramingOverride(result.Scene.BoundsCenter, result.Scene.BoundsRadius, yaw, .16f);
+            }
+            if (result.Animation != null)
+            {
+                var clip = result.Animation.Clips[index];
+                var stance = WeaponPedAnimationController.CreateYcdStance(clip);
+                StartPlayback(clip.Duration, t => result.Controller.ApplyYcdPose(renderer, stance, t));
+            }
+            else if (actor > 0 && result.Controller != null)
+            {
+                Actions.Visibility = Visibility.Visible;
+                builtIn = result.Controller.Stances.ToArray();
+                sets.Clear();
+                if (result.Skeleton != null)
+                    sets.AddRange(entries.Where(a => a.Kind == StudioKind.Animation)
+                        .OrderByDescending(a => a.File.Pack == asset.File.Pack).ThenBy(a => a.File.Name).Select(a => a.File));
+                syncing = true;
+                SetQuery.Visibility = sets.Count > 10 ? Visibility.Visible : Visibility.Collapsed;
+                FilterSets(preserveCamera ? selectedSet : null);
+                syncing = false;
+                SelectSet(preserveCamera ? selectedClip : 0);
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            if (token.IsCancellationRequested) return;
+            syncing = false;
+            Loading.Text = "Предпросмотр недоступен";
+            Note.Text = ex.Message;
+            if (asset.Kind == StudioKind.Animation && Variant.Items.Count == 0)
+            {
+                try
+                {
+                    var engine = await Task.Run(() => loader.LoadAnimation(asset.File, token), token);
+                    if (token.IsCancellationRequested) return;
+                    syncing = true;
+                    Variant.IsEnabled = engine.Clips.Count > 1;
+                    Variant.ItemsSource = StudioCard.Options(engine.Clips.Select(c => c.Name).ToArray());
+                    Variant.SelectedIndex = index;
+                    syncing = false;
+                }
+                catch (Exception) when (token.IsCancellationRequested) { }
+                catch (Exception error) { Note.Text = error.Message; }
+            }
+        }
+    }
+
+    private void SetQueryChanged(object sender, TextChangedEventArgs e)
+    {
+        if (syncing || preview == null) return;
+        var selected = ActionSet.SelectedItem as string;
+        syncing = true;
+        FilterSets(selected);
+        syncing = false;
+        if (selected != (ActionSet.SelectedItem as string)) ReloadDetail(true);
+    }
+
+    private void FilterSets(string selected)
+    {
+        var query = SetQuery.Text.Trim();
+        matching = sets.Where(f => f.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+            f.Pack.Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
+        ActionSet.ItemsSource = new[] { "Без анимации", "Встроенные движения" }
+            .Concat(matching.Select(f => f.Name + "  ·  " + f.Pack)).ToArray();
+        ActionSet.SelectedItem = selected;
+        if (ActionSet.SelectedIndex < 0) ActionSet.SelectedIndex = 0;
+    }
+
+    private void SetChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (syncing || preview == null) return;
+        if (ActionSet.SelectedIndex == 0) ReloadDetail(true);
+        else SelectSet(0);
+    }
+
+    private async void SelectSet(int selection)
+    {
+        StopPlayback();
+        ClipGroup.Visibility = Visibility.Collapsed;
+        int set = ActionSet.SelectedIndex;
+        if (set < 1) return;
+        Note.Text = "";
+        clipRequest = new();
+        var token = clipRequest.Token;
+        try
+        {
+            if (set > 1)
+            {
+                var file = matching[set - 2];
+                Note.Text = "Чтение YCD…";
+                var engine = await Task.Run(() => loader.LoadAnimation(file, token), token);
+                token.ThrowIfCancellationRequested();
+                custom = engine;
+                Note.Text = "";
+            }
+            var clips = custom == null ? builtIn.Select(c => c.Label).ToArray()
+                : custom.Clips.Select(c => $"{c.Name}  ·  {c.Duration:0.0} с").ToArray();
+            if (clips.Length == 0) { Note.Text = "Нет доступных движений"; return; }
+            ClipGroup.Visibility = Visibility.Visible;
+            syncing = true;
+            ClipPicker.ItemsSource = clips;
+            ClipPicker.SelectedIndex = Math.Clamp(selection, 0, clips.Length - 1);
+            syncing = false;
+            PlaySelection();
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { if (!token.IsCancellationRequested) Note.Text = ex.Message; }
+    }
+
+    private void ClipChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!syncing && preview != null && ClipPicker.SelectedIndex >= 0) PlaySelection();
+    }
+
+    private void PlaySelection()
+    {
+        var controller = preview.Controller;
+        int i = ClipPicker.SelectedIndex;
+        Note.Text = "";
+        if (custom == null)
+        {
+            var stance = builtIn[i];
+            controller.SetStance(stance.Key);
+            StartPlayback(stance.Duration, t => controller.Seek(renderer, t));
+            return;
+        }
+        var clip = custom.Clips[i];
+        if (!YcdPreviewEngine.MatchesSkeleton(clip, preview.Skeleton))
+        {
+            sample = null;
+            Playback.Visibility = Visibility.Collapsed;
+            Note.Text = "Клип несовместим с персонажем";
+            return;
+        }
+        var action = WeaponPedAnimationController.CreateYcdStance(clip);
+        StartPlayback(clip.Duration, t => controller.ApplyYcdPose(renderer, action, t));
+    }
+
+    private void StopPlayback()
+    {
+        clipRequest?.Cancel();
+        clipRequest?.Dispose();
+        clipRequest = null;
+        playing = false;
+        clock.Reset();
+        custom = null;
+        sample = null;
+
+        Playback.Visibility = Visibility.Collapsed;
+    }
+
+    private void StartPlayback(float duration, Action<float> action)
+    {
+        seconds = 0;
+        sample = action;
+        playing = true;
+        Play.Content = "Ⅱ";
+        Playback.Visibility = Visibility.Visible;
+        Timeline.Maximum = Math.Max(.033f, duration);
+        clock.Restart();
+        DrawFrame();
+    }
+
+    private void PlayClick(object sender, RoutedEventArgs e)
+    {
+        playing = !playing;
+        Play.Content = playing ? "Ⅱ" : "▶";
+        clock.Restart();
+    }
+
+    private void Tick(object sender, EventArgs e)
+    {
+        renderer?.TickContinuousAnimations();
+        if (sample == null || !playing || !IsVisible || WindowState == WindowState.Minimized) return;
+        seconds = (seconds + Math.Min(.1, clock.Elapsed.TotalSeconds) * (Speed.SelectedIndex + 1) / 2) % Timeline.Maximum;
+        clock.Restart();
+        DrawFrame();
+    }
+
+    private void DrawFrame()
+    {
+        updatingTime = true;
+        try
+        {
+            sample?.Invoke((float)seconds);
+            Timeline.Value = seconds;
+            Time.Text = $"{seconds:0.0} / {Timeline.Maximum:0.0} с";
+        }
+        catch (Exception ex) { StopPlayback(); Note.Text = ex.Message; }
+        finally { updatingTime = false; }
+    }
+
+    private void Seek(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (updatingTime || sample == null) return;
+        seconds = e.NewValue;
+        DrawFrame();
+    }
+
+    private void Expand(object sender, RoutedEventArgs e)
+    {
+        bool expand = Dialog.Margin.Left != 0;
+        Dialog.Margin = expand ? new Thickness(0) : new Thickness(52,58,52,58);
+        Dialog.MaxWidth = expand ? double.PositiveInfinity : 1320;
+        Dialog.MaxHeight = expand ? double.PositiveInfinity : 810;
+    }
+
+    private void WireClick(object sender, RoutedEventArgs e)
+    {
+        wireframe = !wireframe;
+        Wire.SetResourceReference(ForegroundProperty, wireframe ? "GroupHeaderText" : "TextSecondary");
+        renderer?.SetWireframe(wireframe);
+    }
+
+    private void LightClick(object sender, RoutedEventArgs e) => renderer?.ToggleCameraLight();
+    private void Reset(object sender, RoutedEventArgs e)
+    {
+        renderer?.Focus();
+        Zoom.ScaleX = Zoom.ScaleY = 1;
+        Pan.X = Pan.Y = 0;
+    }
+
+    private void ImageZoom(object sender, MouseWheelEventArgs e)
+    {
+        Zoom.ScaleX = Zoom.ScaleY = Math.Clamp(Zoom.ScaleX * Math.Pow(1.15, e.Delta / 120.0), .25, 20);
+    }
+    private void ImageDown(object sender, MouseButtonEventArgs e) { anchor = e.GetPosition(this); TextureImage.CaptureMouse(); }
+    private void ImageUp(object sender, MouseButtonEventArgs e) => TextureImage.ReleaseMouseCapture();
+    private void ImageMove(object sender, MouseEventArgs e)
+    {
+        if (!TextureImage.IsMouseCaptured) return;
+        var point = e.GetPosition(this);
+        Pan.X += point.X - anchor.X;
+        Pan.Y += point.Y - anchor.Y;
+        anchor = point;
+    }
+
+    private void CopyPaths(object sender, RoutedEventArgs e)
+    {
+        try { Clipboard.SetText(Paths.Text); Note.Text = "Пути скопированы"; }
+        catch (Exception error) { Note.Text = error.Message; }
+    }
+
+    private async void OpenViewer(object sender, RoutedEventArgs e)
+    {
+        try { await openViewer(detail.File); }
+        catch (Exception error) { Note.Text = error.Message; }
+    }
+}
