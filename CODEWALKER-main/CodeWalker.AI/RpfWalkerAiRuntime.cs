@@ -12,7 +12,7 @@ namespace CodeWalker.AI
 {
     /// <summary>
     /// Unified composition root for RPFWalker AI, MCP Server, Gemini Agent, and Multi-Agent Orchestrator.
-    /// Used identically by both the standalone STDIO MCP server executable and the live WPF RPFWalker UI.
+    /// Both transports use this single instance in the WPF window.
     /// </summary>
     public sealed class RpfWalkerAiRuntime : IDisposable
     {
@@ -77,12 +77,11 @@ namespace CodeWalker.AI
             }
             else
             {
-                var store = new GeminiSecureSettingsStore();
-                var loaded = store.Load();
+                // Only use a key explicitly supplied for this application.
                 GeminiClient = new GeminiHttpClient(new GeminiClientOptions
                 {
-                    ApiKey = loaded.ApiKey,
-                    Model = loaded.Model
+                    ApiKey = Environment.GetEnvironmentVariable("RPFWALKER_GEMINI_API_KEY"),
+                    Model = Environment.GetEnvironmentVariable("RPFWALKER_GEMINI_MODEL") ?? "gemini-2.5-flash"
                 });
             }
 

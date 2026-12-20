@@ -6,22 +6,20 @@
 
 ## Скачать
 
-**[Portable ZIP (AI + MCP v1.0.3-ai)](https://github.com/Hagly1337/RPFWalker/releases/download/v1.0.3-ai/RPF-Walker-AI-1.0.3-win-x64-Portable.zip)** · [Страница релиза v1.0.3-ai](https://github.com/Hagly1337/RPFWalker/releases/tag/v1.0.3-ai) · [Оригинальный RPFWalker](https://github.com/nightzgta/RPFWalker)
+**[Установщик EXE](https://github.com/nightzgta/RPFWalker/releases/download/v1.0.1/RPF-Walker-1.0.1-win-x64-Setup.exe)** · **[Portable ZIP](https://github.com/nightzgta/RPFWalker/releases/download/v1.0.1/RPF-Walker-1.0.1-win-x64-Portable.zip)** · [Что нового в 1.0.1](https://github.com/nightzgta/RPFWalker/releases/tag/v1.0.1)
 
+- **Setup** добавляет ярлыки и регистрирует форматы GTA V. Для обновления запустите установщик поверх текущей версии.
 - **Portable** достаточно распаковать в отдельную папку и открыть `RPF Walker.exe`.
-- Среда .NET входит в пакет. Укажите папку GTA V в настройках, чтобы просмотрщик загружал модели PED, анимации и обвесы из игры.
 
-## AI, MCP и связка с Blender
+Среда .NET входит в оба пакета. Укажите папку GTA V в настройках, чтобы просмотрщик загружал модели PED, анимации и обвесы из игры.
 
-В единый `RPF Walker.exe` встроен локальный MCP-сервер (**68 инструментов**, **7 Live Resources**, **9 Prompts**, `headless = false` — работает напрямую с живым GUI и 3D Model Viewer):
-- **Streamable HTTP MCP**: `http://127.0.0.1:38451/mcp`
-- **STDIO MCP**: `RPF Walker.exe --mcp` (подходит для Claude Code, Claude Desktop, Cursor, Gemini CLI и любых MCP-клиентов; режим `READ-ONLY` управляется только внутри приложения)
-- **Model Workshop + Blender/Sollumz**: экспорт моделей GTA V в CodeWalker XML + `.obj` + `bpy`-скрипт, компиляция XML обратно в `.ydr`/`.yft`/`.ydd`/`.ybn`/`.ytd`, проверка лимитов GTA V и предпросмотр в 3D Model Viewer.
-- **GTA V Weapons Catalog Skill**: встроенный справочник оружия (`gta_list_weapons`, ресурс `rpfwalker://catalog/weapons`, промпт `reskin_gtav_weapon` и скилл [skills/gta-weapons-catalog/SKILL.md](skills/gta-weapons-catalog/SKILL.md)) — маппинг русских/английских названий и сленга в `WEAPON_*` и `w_*` модели.
+## Локальный сервер MCP
 
-Инструкции по настройке:
-- **[Подключение Blender, Sollumz и Blender MCP к RPF Walker](docs/BLENDER_MCP_SETUP.md)** — установка Blender + Sollumz, настройка `blender-mcp` (`uvx blender-mcp`) и готовые объединённые конфиги.
-- **[Архитектура AI, MCP и Multi-Agent системы](docs/AI_MCP_ARCHITECTURE.md)** — карта модулей, матрица форматов, подключение MCP-клиентов.
+В сборке из этой ветки откройте **Инструменты → Сервер MCP** или нажмите **Ctrl+Shift+A**. Кнопка **Скопировать JSON для MCP** выдаёт настройки STDIO с путём к текущему `RPF Walker.exe`. Клиент подключается к открытому окну и может искать файлы в RPF, анализировать ресурсы и получать состояние просмотрщика моделей.
+
+При запуске разрешено только чтение. В панели можно ограничить доступ папками, разрешить экспорт и запись на время сеанса или включить локальный HTTP с токеном. Подробности и примеры для клиентов есть в [инструкции MCP](docs/AI_MCP_ARCHITECTURE.md) и [руководстве по Blender](docs/BLENDER_MCP_SETUP.md).
+
+Спасибо [Hagly1337](https://github.com/Hagly1337) за исходную реализацию MCP в [форке RPFWalker](https://github.com/Hagly1337/RPFWalker). Мы перенесли и адаптировали её для основной версии. Ссылки на оба коммита сохранены в [NOTICE.md](NOTICE.md).
 
 ## Возможности
 

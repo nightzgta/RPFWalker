@@ -10,6 +10,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using CodeWalker.AI.Security;
+using CodeWalker.AI.Mcp;
 
 namespace CodeWalker.AI.Bridge
 {
@@ -38,7 +39,7 @@ namespace CodeWalker.AI.Bridge
         Task<ViewerScreenshotResult> TakeViewerScreenshotAsync(string outputPath, int width, int height, bool includeBase64, CancellationToken ct = default);
         Task<ViewerStateSnapshot> LoadAssetInViewerAsync(string archivePath, string entryPath, string localFilePath, CancellationToken ct = default);
         Task<bool> UnloadViewerAssetAsync(CancellationToken ct = default);
-        Task ReportAiActivityAsync(McpActivityEvent activity, CancellationToken ct = default) => Task.CompletedTask;
+        Task<bool> ConfirmAsync(string message, CancellationToken ct);
     }
 
     internal sealed class PipeBridgeRequest
@@ -57,7 +58,7 @@ namespace CodeWalker.AI.Bridge
 
     /// <summary>
     /// Runs inside RPF Walker.exe and dispatches incoming Named Pipe requests from external
-    /// STDIO MCP servers to the live WPF IApplicationBridge without blocking the UI thread.
+    /// STDIO MCP servers to the live WPF MCP engine without blocking the UI thread.
     /// </summary>
     public sealed class NamedPipeApplicationBridgeServer : IDisposable
     {
@@ -70,7 +71,7 @@ namespace CodeWalker.AI.Bridge
 
         private readonly string pipeName;
         private readonly string explicitAuthToken;
-        private readonly IApplicationBridge target;
+        private readonly McpServerEngine target;
         private readonly CancellationTokenSource cts = new CancellationTokenSource();
         private readonly CancellationToken shutdownToken;
         private volatile string authToken;
@@ -80,7 +81,7 @@ namespace CodeWalker.AI.Bridge
         public string PipeName => pipeName;
         public bool IsRunning => acceptLoops != null && !disposed && Array.Exists(acceptLoops, t => !t.IsCompleted);
 
-        public NamedPipeApplicationBridgeServer(IApplicationBridge target, string pipeName = null, string authToken = null)
+        public NamedPipeApplicationBridgeServer(McpServerEngine target, string pipeName = null, string authToken = null)
         {
             this.target = target ?? throw new ArgumentNullException(nameof(target));
             this.pipeName = string.IsNullOrWhiteSpace(pipeName) ? McpSecurityPolicy.GetDefaultPipeName() : pipeName;
@@ -277,55 +278,15 @@ namespace CodeWalker.AI.Bridge
 
         private async Task<object> DispatchAsync(string method, JsonElement? p, CancellationToken ct)
         {
-            static string Str(JsonElement? el, string prop) =>
-                el.HasValue && el.Value.ValueKind == JsonValueKind.Object && el.Value.TryGetProperty(prop, out var v) && v.ValueKind == JsonValueKind.String
-                    ? v.GetString()
-                    : null;
-            static int Int(JsonElement? el, string prop, int def) =>
-                el.HasValue && el.Value.ValueKind == JsonValueKind.Object && el.Value.TryGetProperty(prop, out var v) && v.TryGetInt32(out var n)
-                    ? n
-                    : def;
-            static bool Bool(JsonElement? el, string prop, bool def) =>
-                el.HasValue && el.Value.ValueKind == JsonValueKind.Object && el.Value.TryGetProperty(prop, out var v) && (v.ValueKind == JsonValueKind.True || v.ValueKind == JsonValueKind.False)
-                    ? v.GetBoolean()
-                    : def;
+            if (method == "ping") return new { ok = true };
+            if (method != "mcp" || p is not { ValueKind: JsonValueKind.Object } args)
+                throw new NotSupportedException("Expected an MCP bridge request.");
 
-            return method switch
-            {
-                "ping" => new { ok = true, guiConnected = target.IsGuiConnected },
-                "app.status" => await target.GetStatusAsync(ct).ConfigureAwait(false),
-                "app.documents" => await target.GetOpenDocumentsAsync(ct).ConfigureAwait(false),
-                "app.activeArchive" => await target.GetActiveArchiveAsync(ct).ConfigureAwait(false),
-                "app.settings" => await target.GetSettingsAsync(ct).ConfigureAwait(false),
-                "app.openArchive" => await target.OpenArchiveInGuiAsync(Str(p, "archivePath"), ct).ConfigureAwait(false),
-                "app.closeArchive" => await target.CloseArchiveInGuiAsync(Str(p, "archivePath"), ct).ConfigureAwait(false),
-                "app.refreshArchive" => await target.RefreshArchiveInGuiAsync(Str(p, "archivePath"), ct).ConfigureAwait(false),
-                "viewer.state" => await target.GetViewerStateAsync(ct).ConfigureAwait(false),
-                "viewer.modelInfo" => await target.GetViewerModelInfoAsync(ct).ConfigureAwait(false),
-                "viewer.geometry" => await target.GetViewerGeometryInfoAsync(ct).ConfigureAwait(false),
-                "viewer.materials" => await target.GetViewerMaterialsAsync(ct).ConfigureAwait(false),
-                "viewer.textures" => await target.GetViewerTexturesAsync(ct).ConfigureAwait(false),
-                "viewer.shaders" => await target.GetViewerShaderInfoAsync(ct).ConfigureAwait(false),
-                "viewer.camera" => await target.GetViewerCameraStateAsync(ct).ConfigureAwait(false),
-                "viewer.screenshot" => await target.TakeViewerScreenshotAsync(
-                    Str(p, "outputPath"), Int(p, "width", 1024), Int(p, "height", 1024), Bool(p, "includeBase64", false), ct).ConfigureAwait(false),
-                "viewer.loadAsset" => await target.LoadAssetInViewerAsync(
-                    Str(p, "archivePath"), Str(p, "entryPath"), Str(p, "localFilePath"), ct).ConfigureAwait(false),
-                "viewer.unload" => await target.UnloadViewerAssetAsync(ct).ConfigureAwait(false),
-                "app.aiActivity" => await HandleAiActivityAsync(p, ct).ConfigureAwait(false),
-                _ => throw new NotSupportedException("Unknown bridge method: " + method)
-            };
-        }
-
-        private async Task<bool> HandleAiActivityAsync(JsonElement? p, CancellationToken ct)
-        {
-            if (p.HasValue)
-            {
-                var ev = JsonSerializer.Deserialize<McpActivityEvent>(p.Value.GetRawText(), JsonOptions);
-                if (ev != null)
-                    await target.ReportAiActivityAsync(ev, ct).ConfigureAwait(false);
-            }
-            return true;
+            var session = args.GetProperty("session").GetGuid();
+            var payload = args.GetProperty("payload").GetString();
+            var readOnly = args.GetProperty("readOnly").GetBoolean();
+            return await target.HandleRawJsonRpcAsync(payload, ct: ct, cancellationScope: session.ToString("N"),
+                forceReadOnly: readOnly).ConfigureAwait(false);
         }
 
         private static async Task WriteResponseAsync(StreamWriter writer, bool ok, object data, string error)
@@ -351,11 +312,11 @@ namespace CodeWalker.AI.Bridge
     }
 
     /// <summary>
-    /// Strict live-GUI bridge client used by CodeWalker.McpServer (headless = false always).
+    /// Strict live-GUI bridge client used by the embedded STDIO transport (headless = false always).
     /// Proxies every request to the running RPF Walker.exe GUI via authenticated Named Pipe.
     /// Never falls back to headless/standalone execution.
     /// </summary>
-    public sealed class NamedPipeApplicationBridgeClient : IApplicationBridge
+    public sealed class NamedPipeApplicationBridgeClient
     {
         private static readonly JsonSerializerOptions JsonOptions = new JsonSerializerOptions
         {
@@ -373,7 +334,7 @@ namespace CodeWalker.AI.Bridge
             string pipeName = null,
             string authToken = null,
             int connectTimeoutMs = 3000,
-            int responseTimeoutMs = 10 * 60 * 1000)
+            int responseTimeoutMs = 31 * 60 * 1000)
         {
             this.pipeName = string.IsNullOrWhiteSpace(pipeName) ? McpSecurityPolicy.GetDefaultPipeName() : pipeName;
             explicitToken = !string.IsNullOrWhiteSpace(authToken);
@@ -387,21 +348,10 @@ namespace CodeWalker.AI.Bridge
         /// <summary>The reason of the last failed probe (timeout, Unauthorized, access denied, ...).</summary>
         public string LastProbeError { get; private set; }
 
-        private long lastProbeTicks;
+        private readonly Guid session = Guid.NewGuid();
 
-        /// <summary>
-        /// Returns true when the GUI answers. A false cached flag (one transient pipe failure) triggers a real
-        /// probe, rate-limited to one per second so a dead GUI does not add a 3 s connect wait to every call.
-        /// </summary>
-        public async Task<bool> EnsureGuiConnectedAsync(CancellationToken ct = default)
-        {
-            if (lastConnected) return true;
-            var now = Environment.TickCount64;
-            var last = Interlocked.Read(ref lastProbeTicks);
-            if (last != 0 && now - last < 1000) return false;
-            Interlocked.Exchange(ref lastProbeTicks, now);
-            return await ProbeAsync(ct).ConfigureAwait(false);
-        }
+        public Task<string> ForwardAsync(string payload, bool readOnly, CancellationToken ct) =>
+            RequireCallAsync<string>("mcp", new { session, payload, readOnly }, ct);
 
         public async Task<bool> ProbeAsync(CancellationToken ct = default)
         {
@@ -510,61 +460,5 @@ namespace CodeWalker.AI.Bridge
             }
         }
 
-        public Task<AppStatusSnapshot> GetStatusAsync(CancellationToken ct = default) =>
-            RequireCallAsync<AppStatusSnapshot>("app.status", null, ct);
-
-        public async Task<IReadOnlyList<OpenDocumentInfo>> GetOpenDocumentsAsync(CancellationToken ct = default) =>
-            await RequireCallAsync<List<OpenDocumentInfo>>("app.documents", null, ct).ConfigureAwait(false) ?? new List<OpenDocumentInfo>();
-
-        public Task<ActiveArchiveSnapshot> GetActiveArchiveAsync(CancellationToken ct = default) =>
-            RequireCallAsync<ActiveArchiveSnapshot>("app.activeArchive", null, ct);
-
-        public Task<ApplicationSettingsSnapshot> GetSettingsAsync(CancellationToken ct = default) =>
-            RequireCallAsync<ApplicationSettingsSnapshot>("app.settings", null, ct);
-
-        public Task<bool> OpenArchiveInGuiAsync(string archivePath, CancellationToken ct = default) =>
-            RequireCallAsync<bool>("app.openArchive", new { archivePath }, ct);
-
-        public Task<bool> CloseArchiveInGuiAsync(string archivePath, CancellationToken ct = default) =>
-            RequireCallAsync<bool>("app.closeArchive", new { archivePath }, ct);
-
-        public Task<bool> RefreshArchiveInGuiAsync(string archivePath, CancellationToken ct = default) =>
-            RequireCallAsync<bool>("app.refreshArchive", new { archivePath }, ct);
-
-        public Task<ViewerStateSnapshot> GetViewerStateAsync(CancellationToken ct = default) =>
-            RequireCallAsync<ViewerStateSnapshot>("viewer.state", null, ct);
-
-        public Task<ViewerModelInfoSnapshot> GetViewerModelInfoAsync(CancellationToken ct = default) =>
-            RequireCallAsync<ViewerModelInfoSnapshot>("viewer.modelInfo", null, ct);
-
-        public Task<ViewerGeometryInfoSnapshot> GetViewerGeometryInfoAsync(CancellationToken ct = default) =>
-            RequireCallAsync<ViewerGeometryInfoSnapshot>("viewer.geometry", null, ct);
-
-        public async Task<IReadOnlyList<ViewerMaterialInfoSnapshot>> GetViewerMaterialsAsync(CancellationToken ct = default) =>
-            await RequireCallAsync<List<ViewerMaterialInfoSnapshot>>("viewer.materials", null, ct).ConfigureAwait(false) ?? new List<ViewerMaterialInfoSnapshot>();
-
-        public async Task<IReadOnlyList<ViewerTextureRefSnapshot>> GetViewerTexturesAsync(CancellationToken ct = default) =>
-            await RequireCallAsync<List<ViewerTextureRefSnapshot>>("viewer.textures", null, ct).ConfigureAwait(false) ?? new List<ViewerTextureRefSnapshot>();
-
-        public async Task<IReadOnlyList<ViewerShaderInfoSnapshot>> GetViewerShaderInfoAsync(CancellationToken ct = default) =>
-            await RequireCallAsync<List<ViewerShaderInfoSnapshot>>("viewer.shaders", null, ct).ConfigureAwait(false) ?? new List<ViewerShaderInfoSnapshot>();
-
-        public Task<ViewerCameraStateSnapshot> GetViewerCameraStateAsync(CancellationToken ct = default) =>
-            RequireCallAsync<ViewerCameraStateSnapshot>("viewer.camera", null, ct);
-
-        public Task<ViewerScreenshotResult> TakeViewerScreenshotAsync(string outputPath, int width, int height, bool includeBase64, CancellationToken ct = default) =>
-            RequireCallAsync<ViewerScreenshotResult>("viewer.screenshot", new { outputPath, width, height, includeBase64 }, ct);
-
-        public Task<ViewerStateSnapshot> LoadAssetInViewerAsync(string archivePath, string entryPath, string localFilePath, CancellationToken ct = default) =>
-            RequireCallAsync<ViewerStateSnapshot>("viewer.loadAsset", new { archivePath, entryPath, localFilePath }, ct);
-
-        public Task<bool> UnloadViewerAssetAsync(CancellationToken ct = default) =>
-            RequireCallAsync<bool>("viewer.unload", null, ct);
-
-        public async Task ReportAiActivityAsync(McpActivityEvent activity, CancellationToken ct = default)
-        {
-            if (activity == null) return;
-            try { await RequireCallAsync<bool>("app.aiActivity", activity, ct).ConfigureAwait(false); } catch { }
-        }
     }
 }

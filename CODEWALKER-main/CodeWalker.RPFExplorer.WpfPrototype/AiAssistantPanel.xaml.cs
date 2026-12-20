@@ -1,7 +1,6 @@
 // CodeWalker.RPFExplorer.WpfPrototype/AiAssistantPanel.xaml.cs
 using CodeWalker.AI;
 using CodeWalker.AI.Bridge;
-using CodeWalker.AI.Gemini;
 using CodeWalker.AI.Mcp;
 using CodeWalker.AI.Security;
 using Microsoft.Win32;
@@ -9,7 +8,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text.Json;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -22,7 +20,6 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         private RpfWalkerAiRuntime runtime;
         private NamedPipeApplicationBridgeServer pipeServer;
         private LocalHttpMcpServer httpServer;
-        private readonly GeminiSecureSettingsStore settingsStore = new GeminiSecureSettingsStore();
         private IReadOnlyList<McpToolDefinition> cachedTools = Array.Empty<McpToolDefinition>();
         private List<PendingOperationPlan> displayedPlans = new List<PendingOperationPlan>();
         private bool suppressReadOnlyEvent;
@@ -54,17 +51,17 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
 
         private void LoadSettingsIntoUi()
         {
-            var saved = settingsStore.Load();
+            HttpEnabledCheckBox.IsChecked = httpServer?.IsRunning == true;
             suppressReadOnlyEvent = true;
             try
             {
-                ReadOnlyModeCheckBox.IsChecked = runtime?.Security.ReadOnlyMode ?? saved.ReadOnlyMode;
+                ReadOnlyModeCheckBox.IsChecked = runtime?.Security.ReadOnlyMode ?? true;
             }
             finally
             {
                 suppressReadOnlyEvent = false;
             }
-            AllowedRootsBox.Text = string.Join(Environment.NewLine, saved.AllowedRoots);
+            AllowedRootsBox.Text = string.Join(Environment.NewLine, runtime.Security.AllowedRoots);
             BlenderPathBox.Text = ExplorerSettings.Current.BlenderPath ?? string.Empty;
             UpdateBadges();
         }
@@ -72,13 +69,11 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         private void PopulateQuickCommands()
         {
             var selfExe = Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "RPF Walker.exe");
-            var endpoint = httpServer?.IsRunning == true
-                ? httpServer.EndpointUrl
-                : $"http://127.0.0.1:{LocalHttpMcpServer.DefaultPort}/mcp";
-
-            ClaudeHttpCmdBox.Text = $"claude mcp add --transport http rpfwalker {endpoint}";
+            var endpoint = httpServer?.IsRunning == true ? httpServer.EndpointUrl : null;
+            CopyHttpButton.IsEnabled = CopyTokenButton.IsEnabled = endpoint != null;
+            ClaudeHttpCmdBox.Text = endpoint ?? "HTTP выключен";
             ClaudeStdioCmdBox.Text = $"claude mcp add rpfwalker -- \"{selfExe}\" --mcp";
-            HttpEndpointBadge.Text = endpoint.Replace("http://", string.Empty, StringComparison.OrdinalIgnoreCase);
+            HttpEndpointBadge.Text = endpoint?.Replace("http://", string.Empty, StringComparison.OrdinalIgnoreCase) ?? "HTTP выкл.";
         }
 
         private void RefreshBlenderStatus()
@@ -136,7 +131,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             ModeBadgeText.Text = ro ? "READ-ONLY" : "WRITE (CONFIRMED)";
             ModeBadgeText.Foreground = (Brush)FindResource(ro ? "ArchiveEncryptionBlue" : "ArchiveEncryptionRed");
             McpStatusSummaryText.Text =
-                $"MCP {(httpServer?.IsRunning == true ? "ONLINE" : "IDLE")} · Tools: {cachedTools.Count} · Resources: {runtime.Mcp.GetResources().Count} · Prompts: {runtime.Mcp.GetPrompts().Count}";
+                $"STDIO {(pipeServer?.IsRunning == true ? "ONLINE" : "OFF")} · Tools: {cachedTools.Count} · Resources: {runtime.Mcp.GetResources().Count} · Prompts: {runtime.Mcp.GetPrompts().Count}";
         }
 
         internal async Task RefreshLivePanelsAsync()
@@ -217,25 +212,48 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             var ro = ReadOnlyModeCheckBox.IsChecked != false;
             runtime.Security.ReadOnlyMode = ro;
 
-            var current = settingsStore.Load();
-            settingsStore.Save(current.ApiKey, current.Model, ro, current.MultiAgentEnabled, current.AllowedRoots);
-
             UpdateBadges();
             SettingsStatusText.Text = ro
-                ? "Включён режим READ-ONLY (запись в .rpf заблокирована)."
-                : "Запись в .rpf разрешена (с подтверждением плана и SHA-256 бэкапом).";
+                ? "Включён режим READ-ONLY."
+                : "Разрешены экспорт и запись. Для изменения архива подтвердите план.";
+        }
+
+        private void HttpEnabled_Click(object sender, RoutedEventArgs e)
+        {
+            if (runtime == null || Window.GetWindow(this) is not MainWindow mw) return;
+            try
+            {
+                httpServer = mw.SetHttpEnabled(HttpEnabledCheckBox.IsChecked == true);
+                SettingsStatusText.Text = httpServer == null ? "HTTP выключен." : "HTTP включён. Для подключения нужен токен.";
+            }
+            catch (Exception ex)
+            {
+                httpServer = mw.McpHttpServer;
+                SettingsStatusText.Text = ex.Message;
+            }
+            HttpEnabledCheckBox.IsChecked = httpServer?.IsRunning == true;
+            PopulateQuickCommands();
+            _ = RefreshLivePanelsAsync();
+        }
+
+        private void CopyToken_Click(object sender, RoutedEventArgs e)
+        {
+            if (httpServer?.IsRunning != true) return;
+            Clipboard.SetText(httpServer.AccessToken);
+            SettingsStatusText.Text = "Токен скопирован. Не публикуйте его.";
         }
 
         private void CopyClaudeHttpCmd_Click(object sender, RoutedEventArgs e)
         {
-            Clipboard.SetText(ClaudeHttpCmdBox.Text);
-            SettingsStatusText.Text = "Команда Claude Code (HTTP) скопирована.";
+            if (httpServer?.IsRunning != true) return;
+            Clipboard.SetText($"claude mcp add --transport http rpfwalker {httpServer.EndpointUrl} --header \"Authorization: Bearer {httpServer.AccessToken}\"");
+            SettingsStatusText.Text = "Команда с секретным токеном скопирована. Не публикуйте её.";
         }
 
         private void CopyClaudeStdioCmd_Click(object sender, RoutedEventArgs e)
         {
             Clipboard.SetText(ClaudeStdioCmdBox.Text);
-            SettingsStatusText.Text = "Команда Claude Code (STDIO, без --read-only) скопирована.";
+            SettingsStatusText.Text = "Команда Claude Code (STDIO) скопирована.";
         }
 
         private void CopyBlenderCmd_Click(object sender, RoutedEventArgs e)
@@ -246,25 +264,8 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
 
         private void CopyMcpConfig_Click(object sender, RoutedEventArgs e)
         {
-            var selfExe = Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "RPF Walker.exe");
-            var cfg = new
-            {
-                mcpServers = new Dictionary<string, object>
-                {
-                    ["rpfwalker"] = new
-                    {
-                        command = selfExe,
-                        args = new[] { "--mcp" }
-                    },
-                    ["blender"] = new
-                    {
-                        command = "uvx",
-                        args = new[] { "blender-mcp" }
-                    }
-                }
-            };
-            Clipboard.SetText(JsonSerializer.Serialize(cfg, new JsonSerializerOptions { WriteIndented = true }));
-            SettingsStatusText.Text = "JSON-конфиг (RPF Walker + Blender MCP) скопирован.";
+            Clipboard.SetText(EmbeddedMcpCliHost.BuildConfig());
+            SettingsStatusText.Text = "JSON для RPF Walker скопирован.";
         }
 
         private void BrowseBlender_Click(object sender, RoutedEventArgs e)
@@ -312,7 +313,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         private PendingOperationPlan GetSelectedPendingPlan()
         {
             var idx = PendingPlansListBox.SelectedIndex;
-            if (idx < 0 || idx >= displayedPlans.Count) return displayedPlans.FirstOrDefault();
+            if (idx < 0 || idx >= displayedPlans.Count) return null;
             return displayedPlans[idx];
         }
 
@@ -322,6 +323,8 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             if (plan == null || runtime == null) return;
             try
             {
+                if (MessageBox.Show(plan.DescribeForApproval(), "RPF Walker MCP", MessageBoxButton.YesNo,
+                    MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
                 runtime.Confirmations.Approve(plan.PlanId, Environment.UserName);
                 RefreshPendingPlansList();
                 SettingsStatusText.Text = $"План {plan.PlanId[..8]} одобрен.";
@@ -345,12 +348,10 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             }
 
             var confirm = MessageBox.Show(
-                $"Применить план '{plan.Summary}' к архиву:\n{plan.ArchivePath}\n\n" +
-                $"Затрагиваемые элементы:\n{string.Join("\n", plan.AffectedEntries.Take(10))}\n\n" +
-                "Перед изменением будет автоматически создана SHA-256 резервная копия.",
+                plan.DescribeForApproval() + "\n\nПеред изменением будет создана резервная копия.",
                 "Подтверждение изменения RPF",
                 MessageBoxButton.YesNo,
-                MessageBoxImage.Warning);
+                MessageBoxImage.Warning, MessageBoxResult.No);
 
             if (confirm != MessageBoxResult.Yes) return;
 
@@ -398,7 +399,6 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         private void SaveAiSettings_Click(object sender, RoutedEventArgs e)
         {
             if (runtime == null) return;
-            var current = settingsStore.Load();
             var ro = ReadOnlyModeCheckBox.IsChecked != false;
             var roots = (AllowedRootsBox.Text ?? string.Empty)
                 .Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
@@ -407,11 +407,17 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
-            settingsStore.Save(current.ApiKey, current.Model, ro, current.MultiAgentEnabled, roots);
-
+            try
+            {
+                runtime.Security.SetAllowedRoots(roots);
+            }
+            catch (Exception ex)
+            {
+                SettingsStatusText.Text = ex.Message;
+                return;
+            }
+            ExplorerSettings.Current.McpAllowedRoots = roots;
             runtime.Security.ReadOnlyMode = ro;
-            runtime.Security.ClearAllowedRoots();
-            foreach (var r in roots) runtime.Security.AddAllowedRoot(r);
 
             var blenderPath = BlenderPathBox?.Text?.Trim();
             ExplorerSettings.Current.BlenderPath = string.IsNullOrWhiteSpace(blenderPath) ? null : blenderPath;

@@ -201,7 +201,8 @@ namespace CodeWalker.AI.Mcp
                 return new McpToolCallResult
                 {
                     IsError = false,
-                    StructuredContent = data,
+                    // MCP structuredContent is an object. Preserve lists and scalars in the text content.
+                    StructuredContent = jsonText.StartsWith("{", StringComparison.Ordinal) ? data : null,
                     Content = new List<Dictionary<string, object>>
                     {
                         new Dictionary<string, object>
@@ -305,7 +306,7 @@ namespace CodeWalker.AI.Mcp
         /// notifications/cancelled for requests from that single client; HTTP passes null because request ids are
         /// only unique per client and several HTTP clients may share the endpoint.
         /// </summary>
-        public async Task<string> HandleRawJsonRpcAsync(string rawJson, string transportAuthToken = null, CancellationToken ct = default, string cancellationScope = null)
+        public async Task<string> HandleRawJsonRpcAsync(string rawJson, string transportAuthToken = null, CancellationToken ct = default, string cancellationScope = null, bool forceReadOnly = false)
         {
             JsonRpcRequest req;
             try
@@ -437,7 +438,12 @@ namespace CodeWalker.AI.Mcp
                         var argsEl = p.TryGetProperty("arguments", out var a) && a.ValueKind == JsonValueKind.Object
                             ? a
                             : EmptyArguments;
-                        result = await ExecuteToolAsync(toolName, argsEl, "mcp-client", null, ct).ConfigureAwait(false);
+                        // A client may restrict itself further, never override the window's policy.
+                        if (forceReadOnly && (tools[toolName].AccessLevel > ToolAccessLevel.UiAction ||
+                            toolName.Equals("agent_delegate_task", StringComparison.OrdinalIgnoreCase)))
+                            result = BuildToolError("This STDIO client is in READ-ONLY mode.");
+                        else
+                            result = await ExecuteToolAsync(toolName, argsEl, "mcp-client", null, ct).ConfigureAwait(false);
                         break;
                     }
 
@@ -676,13 +682,11 @@ namespace CodeWalker.AI.Mcp
     /// </summary>
     public sealed class StdioMcpTransport
     {
-        private readonly McpServerEngine engine;
-        private readonly string transportAuthToken;
+        private readonly Func<string, CancellationToken, Task<string>> forward;
 
-        public StdioMcpTransport(McpServerEngine engine, string transportAuthToken = null)
+        public StdioMcpTransport(Func<string, CancellationToken, Task<string>> forward)
         {
-            this.engine = engine ?? throw new ArgumentNullException(nameof(engine));
-            this.transportAuthToken = transportAuthToken;
+            this.forward = forward ?? throw new ArgumentNullException(nameof(forward));
         }
 
         public async Task RunAsync(Stream input, Stream output, TextWriter stderr, CancellationToken ct = default)
@@ -696,7 +700,7 @@ namespace CodeWalker.AI.Mcp
             var writeLock = new SemaphoreSlim(1, 1);
             var pending = new ConcurrentDictionary<Task, byte>();
 
-            stderr?.WriteLine($"[rpfwalker-mcp] STDIO transport listening (protocol {McpServerEngine.ProtocolVersion}, readOnly={engine.Security.ReadOnlyMode})");
+            stderr?.WriteLine($"[rpfwalker-mcp] STDIO transport listening (protocol {McpServerEngine.ProtocolVersion})");
 
             while (!ct.IsCancellationRequested)
             {
@@ -774,12 +778,23 @@ namespace CodeWalker.AI.Mcp
             string responseJson;
             try
             {
-                responseJson = await engine.HandleRawJsonRpcAsync(payload, transportAuthToken, ct, "stdio").ConfigureAwait(false);
+                responseJson = await forward(payload, ct).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
                 stderr?.WriteLine("[rpfwalker-mcp] Request failed: " + ex.Message);
-                return;
+                // Keep the transport alive across GUI restarts. Never replay a failed write.
+                JsonElement? id = null;
+                try
+                {
+                    using var doc = JsonDocument.Parse(payload);
+                    if (doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("method", out _) &&
+                        !doc.RootElement.TryGetProperty("id", out _)) return;
+                    if (doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("id", out var value))
+                        id = value.Clone();
+                }
+                catch (JsonException) { }
+                responseJson = JsonSerializer.Serialize(new { jsonrpc = "2.0", id, error = new { code = -32000, message = ex.Message } });
             }
             if (string.IsNullOrEmpty(responseJson)) return;
 

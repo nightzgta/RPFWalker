@@ -73,7 +73,7 @@ foreach ($file in Get-ChildItem -LiteralPath $build -Recurse -File) {
     [IO.File]::Copy($file.FullName, $target)
 }
 
-foreach ($name in @('System\RPF Walker.dll', 'System\rpfcli.exe', 'System\rpfcli.dll',
+foreach ($name in @('System\RPF Walker.dll', 'System\CodeWalker.AI.dll', 'System\rpfcli.exe', 'System\rpfcli.dll',
     'System\CodeWalker.ModelConverter.exe', 'System\CodeWalker.ModelConverter.dll', 'System\rpf_native.dll', 'System\coreclr.dll',
     'Keys\gtav_ng_encrypt_luts.dat', 'Assets\ThirdPartyNotices\Magick.NET.txt')) {
     if (!(Test-Path -LiteralPath (Join-Path $payload $name) -PathType Leaf)) { throw "Missing $name in publish output." }

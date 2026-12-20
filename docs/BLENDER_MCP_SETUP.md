@@ -42,7 +42,7 @@
 |---|---|
 | `model_blender_status` | Проверяет установленные версии Blender и наличие Sollumz |
 | `model_export_for_blender` | Экспортирует `.ydr/.ydd/.yft/.ybn/.ytd` из RPF или с диска в CodeWalker XML + `.dds` текстуры + `.obj` + готовый скрипт `open_in_blender.py` |
-| `model_open_in_blender` | Запускает окно Blender с экспортированным `.obj`, `.blend` или `.py` скриптом |
+| `model_open_in_blender` | Запускает окно Blender с экспортированным `.obj`, `.blend` или созданным в этом сеансе RPF Walker скриптом `.py` |
 | `model_generate_blender_script` | Генерирует готовые `bpy`-скрипты (`create_gta_prop_template`, `import_sollumz_xml`, `create_lod_decimate`, `export_sollumz_xml`) |
 | `model_import_from_xml` | Компилирует отредактированный CodeWalker/Sollumz XML обратно в бинарный GTA V ресурс (`.ydr`/`.yft`/`.ydd`/`.ybn`/`.ytd`), валидирует через `CodeWalker.Core` и при `preview_in_viewer: true` сразу открывает в 3D Model Viewer |
 | `model_validate_gta_budget` | Проверяет модель на лимиты движка GTA V (≤ 65 535 вершин на геометрию, ≤ 128 костей, наличие LOD, шейдеров и текстур) |
@@ -61,20 +61,13 @@
 
 Чтобы AI мог **не только экспортировать/импортировать**, но и **сам моделировать прямо в сцене Blender** (двигать вершины, строить пропы, назначать шейдеры, генерировать LOD), подключите `blender-mcp` рядом с `rpfwalker`.
 
-### Шаг 3.1. Установите `uv` (менеджер пакетов Python для запуска `uvx blender-mcp`)
-Откройте PowerShell и выполните одну из команд:
+### Шаг 3.1. Установите `uv`
 
 ```powershell
 winget install --id=astral-sh.uv -e
 ```
-или:
-```powershell
-powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
-```
-После установки перезапустите терминал и проверьте:
-```powershell
-uvx --version
-```
+
+Перезапустите терминал и проверьте `uvx --version`.
 
 ### Шаг 3.2. Установите аддон Blender MCP в Blender
 1. Скачайте файл `addon.py` из репозитория [github.com/ahujasid/blender-mcp](https://github.com/ahujasid/blender-mcp).
@@ -82,31 +75,18 @@ uvx --version
 3. Включите галочку **Interface: Blender MCP**.
 4. В окне 3D Viewport нажмите клавишу `N` → перейдите во вкладку **BlenderMCP** → нажмите **Connect to Claude** (поднимется локальный сервер на `127.0.0.1:9876`).
 
-> **Важно (`headless = false`):** и RPF Walker MCP, и Blender MCP работают только с **живыми запущенными окнами**:
-> 1. Запустите `RPF Walker.exe` (встроенный HTTP MCP сразу слушает `http://127.0.0.1:38451/mcp`, а STDIO `--mcp` цепляется к окну по Named Pipe).
-> 2. Запустите `Blender` и нажмите **Connect to Claude** во вкладке **BlenderMCP**.
-
----
+Оставьте открытыми **RPF Walker** и **Blender**. Для экспорта и запуска Blender снимите флажок **READ-ONLY** в панели MCP. Используйте отдельную рабочую папку. Для запуска Blender из RPF Walker потребуется подтверждение в окне.
 
 ## 4. Готовые MCP-конфиги (RPF Walker + Blender MCP)
 
-Замените `C:\\Path\\To\\RPF Walker.exe` на ваш реальный путь к `RPF Walker.exe`.
-Актуальный блок для `rpfwalker` с вашим локальным токеном также можно скопировать в один клик внутри RPF Walker: **✦ AI → Контекст → «Скопировать MCP JSON-конфиг»**.
+В панели MCP (`Ctrl+Shift+A`) нажмите **Скопировать JSON для MCP**. Кнопка копирует только конфигурацию RPF Walker. Добавляйте внешний сервер `blender-mcp` отдельно, если хотите дать клиенту управление Blender. В примерах ниже замените путь к программе на свой. Для HTTP смотрите [инструкцию по токену](AI_MCP_ARCHITECTURE.md#подключение-по-http).
 
-### Вариант A: Claude Code (CLI)
+### Вариант A. Claude Code
 
-**Через встроенный HTTP (рекомендуется для RPF Walker, без дочернего процесса):**
-```bat
-claude mcp add --transport http rpfwalker http://127.0.0.1:38451/mcp
-claude mcp add blender -- uvx blender-mcp
-```
-
-**Или через STDIO для обоих серверов:**
 ```bat
 claude mcp add rpfwalker -- "C:\Path\To\RPF Walker.exe" --mcp
 claude mcp add blender -- uvx blender-mcp
 ```
-*(Режим READ-ONLY / запись управляется **только внутри самого приложения RPF Walker** во вкладке **«Настройка и гайд»** — флаг `--read-only` в Claude Code не нужен.)*
 
 ### Вариант B: Claude Desktop
 Файл: `%APPDATA%\Claude\claude_desktop_config.json`
@@ -133,7 +113,8 @@ claude mcp add blender -- uvx blender-mcp
 {
   "mcpServers": {
     "rpfwalker": {
-      "url": "http://127.0.0.1:38451/mcp"
+      "command": "C:\\Path\\To\\RPF Walker.exe",
+      "args": ["--mcp"]
     },
     "blender": {
       "command": "uvx",
@@ -176,7 +157,7 @@ claude mcp add blender -- uvx blender-mcp
 
 | Проблема | Причина и решение |
 |---|---|
-| `RPF Walker.exe --mcp` завершается с кодом `2` | Окно `RPF Walker.exe` не запущено (`headless = false`). Сначала откройте `RPF Walker.exe` или добавьте флаг `--launch-gui` в `args`. |
+| Клиент не видит окно RPF Walker | Окно `RPF Walker.exe` не запущено (`headless = false`). Сначала откройте `RPF Walker.exe` или добавьте флаг `--launch-gui` в `args`. |
 | `model_blender_status` показывает `installed: false` | Blender установлен в нестандартную папку. Добавьте папку с `blender.exe` в системный `PATH` и перезапустите RPF Walker. |
 | `sollumzInstalled: false` | Sollumz не установлен или выключен в Blender Preferences. Установите `.zip` из GitHub Sollumz в нужную версию Blender. |
 | Blender MCP не отвечает | В открытом Blender нажмите `N` → **BlenderMCP** → **Connect to Claude** (порт `9876`). |

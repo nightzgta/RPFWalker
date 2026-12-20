@@ -33,6 +33,7 @@ try {
     # 1. Verify bundled portable layout and .NET 10 runtimeconfigs
     $requiredRelative = @(
         "RPF Walker.dll",
+        "CodeWalker.AI.dll",
         "RPF Walker.runtimeconfig.json",
         "rpf_native.dll",
         "rpfcli.exe",

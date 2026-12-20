@@ -79,7 +79,11 @@ namespace CodeWalker.AI.Mcp
                     {
                         var safeDir = engine.Security.ValidateFileSystemPath(dirPath, mustExist: true, expectDirectory: true);
                         var recursive = JsonArgs.GetBool(args, "recursive", false);
-                        var opt = recursive ? SearchOption.AllDirectories : SearchOption.TopDirectoryOnly;
+                        var opt = new EnumerationOptions
+                        {
+                            RecurseSubdirectories = recursive, IgnoreInaccessible = true,
+                            AttributesToSkip = FileAttributes.ReparsePoint
+                        };
                         foreach (var file in Directory.EnumerateFiles(safeDir, "*.rpf", opt).Take(500))
                         {
                             ct.ThrowIfCancellationRequested();
@@ -137,6 +141,7 @@ namespace CodeWalker.AI.Mcp
                 Handler = async (args, ct) =>
                 {
                     var path = await ResolveArchivePathAsync(args, ct).ConfigureAwait(false);
+                    if (!string.IsNullOrWhiteSpace(path)) path = engine.Security.ValidateFileSystemPath(path);
                     var closedWorkspace = workspace.CloseArchive(path);
                     var closedGui = false;
                     if (JsonArgs.GetBool(args, "close_in_gui", false) && !string.IsNullOrWhiteSpace(path))
@@ -241,7 +246,8 @@ namespace CodeWalker.AI.Mcp
             {
                 Name = "rpf_extract_file",
                 Category = "rpf",
-                AccessLevel = ToolAccessLevel.ReadOnly,
+                AccessLevel = ToolAccessLevel.WriteFiles,
+                Annotations = new McpToolAnnotations { ReadOnlyHint = false, IdempotentHint = false },
                 Description = "Extract a single file from an RPF archive to a validated output directory (reconstructs RSC7 header unless raw=true).",
                 InputSchema = McpSchemaBuilder.Object(new Dictionary<string, object>
                 {
@@ -266,7 +272,8 @@ namespace CodeWalker.AI.Mcp
             {
                 Name = "rpf_extract_directory",
                 Category = "rpf",
-                AccessLevel = ToolAccessLevel.ReadOnly,
+                AccessLevel = ToolAccessLevel.WriteFiles,
+                Annotations = new McpToolAnnotations { ReadOnlyHint = false, IdempotentHint = false },
                 Description = "Extract all files inside an RPF directory to a validated output directory (enforces file count & byte caps).",
                 InputSchema = McpSchemaBuilder.Object(new Dictionary<string, object>
                 {
@@ -348,7 +355,8 @@ namespace CodeWalker.AI.Mcp
             {
                 Name = "rpf_export_metadata",
                 Category = "rpf",
-                AccessLevel = ToolAccessLevel.ReadOnly,
+                AccessLevel = ToolAccessLevel.WriteFiles,
+                Annotations = new McpToolAnnotations { ReadOnlyHint = false, IdempotentHint = false },
                 Description = "Export full RPF archive structure and metadata report to JSON or CSV on disk.",
                 InputSchema = McpSchemaBuilder.Object(new Dictionary<string, object>
                 {
@@ -731,7 +739,8 @@ namespace CodeWalker.AI.Mcp
             {
                 Name = "viewer_take_screenshot",
                 Category = "viewer",
-                AccessLevel = ToolAccessLevel.UiAction,
+                AccessLevel = ToolAccessLevel.WriteFiles,
+                Annotations = new McpToolAnnotations { ReadOnlyHint = false, IdempotentHint = false },
                 Description = "Render an offscreen Direct3D 11 PNG screenshot of the currently open Model Viewer scene via NativeModelRenderer.CaptureOffscreen.",
                 InputSchema = McpSchemaBuilder.Object(new Dictionary<string, object>
                 {
@@ -774,6 +783,7 @@ namespace CodeWalker.AI.Mcp
                     }
                     var archive = await ResolveArchivePathAsync(args, ct).ConfigureAwait(false);
                     var entry = McpSecurityPolicy.ValidateArchiveEntryPath(JsonArgs.RequireString(args, "entry_path"), allowEmpty: false);
+                    archive = engine.Security.ValidateFileSystemPath(archive, mustExist: true);
                     return await bridge.LoadAssetInViewerAsync(archive, entry, null, ct).ConfigureAwait(false);
                 }
             });
@@ -986,16 +996,21 @@ namespace CodeWalker.AI.Mcp
                 InputSchema = McpSchemaBuilder.Object(new Dictionary<string, object>
                 {
                     ["plan_id"] = McpSchemaBuilder.String("Plan ID returned by archive_create_change_plan or archive_create_recovery_plan"),
-                    ["approve"] = McpSchemaBuilder.Boolean("true to approve, false to reject"),
-                    ["confirmed_by"] = McpSchemaBuilder.String("User identifier confirming the operation")
+                    ["approve"] = McpSchemaBuilder.Boolean("true to request approval in the GUI, false to reject")
                 }, "plan_id", "approve"),
-                Handler = (args, _) =>
+                Handler = async (args, ct) =>
                 {
                     var planId = JsonArgs.RequireString(args, "plan_id");
                     var approve = JsonArgs.RequireBool(args, "approve");
-                    var by = JsonArgs.GetString(args, "confirmed_by", "user");
-                    var updated = approve ? confirmations.Approve(planId, by) : confirmations.Reject(planId, "Rejected by " + by);
-                    return Task.FromResult<object>(updated);
+                    var plan = confirmations.GetPlan(planId) ?? throw new KeyNotFoundException("Unknown plan.");
+                    if (plan.Status != ConfirmationStatus.Pending)
+                        throw new InvalidOperationException("Plan is no longer pending.");
+                    if (!approve) return confirmations.Reject(planId, "Rejected by MCP client");
+                    var ok = await bridge.ConfirmAsync(plan.DescribeForApproval(), ct).ConfigureAwait(false);
+                    ct.ThrowIfCancellationRequested();
+                    engine.Security.EnsureAccessAllowed(ToolAccessLevel.WriteArchive, "archive_confirm_plan");
+                    return ok ? confirmations.Approve(planId, Environment.UserName)
+                              : confirmations.Reject(planId, "Declined in RPF Walker");
                 }
             });
 
@@ -1042,7 +1057,8 @@ namespace CodeWalker.AI.Mcp
             {
                 Name = "archive_create_backup",
                 Category = "archive_edit",
-                AccessLevel = ToolAccessLevel.ReadOnly,
+                AccessLevel = ToolAccessLevel.WriteFiles,
+                Annotations = new McpToolAnnotations { ReadOnlyHint = false, IdempotentHint = false },
                 Description = "Create a durable SHA-256 verified backup copy and JSON manifest of an RPF archive before editing or repairing.",
                 InputSchema = McpSchemaBuilder.Object(new Dictionary<string, object>
                 {
@@ -1077,7 +1093,7 @@ namespace CodeWalker.AI.Mcp
                 {
                     var backupPath = JsonArgs.RequireString(args, "backup_file_path");
                     var target = JsonArgs.GetString(args, "target_archive_path");
-                    var validation = await workspace.RestoreBackupAsync(backupPath, target, ct).ConfigureAwait(false);
+                    var validation = await workspace.RestoreBackupAsync(backupPath, target, bridge.ConfirmAsync, ct).ConfigureAwait(false);
                     var guiRefreshed = await TryRefreshGuiAsync(validation.ArchivePath, ct).ConfigureAwait(false);
                     return new { restored = true, guiRefreshed, validation };
                 }
@@ -1381,7 +1397,7 @@ namespace CodeWalker.AI.Mcp
                 Name = "agent_delegate_task",
                 Category = "multi_agent",
                 AccessLevel = ToolAccessLevel.ReadOnly,
-                Description = "Delegate a complex RPFWalker task to the Master Orchestrator, which decomposes it across specialized subagents in parallel and runs QA validation.",
+                Description = "Delegate a complex RPFWalker task locally or, when configured and approved in the GUI, via Google Gemini to the Master Orchestrator, which decomposes it across specialized subagents in parallel and runs QA validation.",
                 InputSchema = McpSchemaBuilder.Object(new Dictionary<string, object>
                 {
                     ["request"] = McpSchemaBuilder.String("Task description for the Master Orchestrator"),
@@ -1394,6 +1410,9 @@ namespace CodeWalker.AI.Mcp
                     var orchestrator = orchestratorProvider?.Invoke()
                         ?? throw new InvalidOperationException("Multi-Agent Master Orchestrator is not initialized.");
                     var request = JsonArgs.RequireString(args, "request");
+                    if (orchestrator.UsesGemini && !await bridge.ConfirmAsync(
+                        $"Передать запрос и контекст проекта в Google Gemini? Возможна оплата по тарифу API.\n\n{request}", ct).ConfigureAwait(false))
+                        throw new UnauthorizedAccessException("Gemini request declined.");
                     var targetAgent = JsonArgs.GetString(args, "target_agent_id");
                     var archive = JsonArgs.GetString(args, "archive_path");
                     var entry = JsonArgs.GetString(args, "entry_path");
@@ -1419,7 +1438,8 @@ namespace CodeWalker.AI.Mcp
             {
                 Name = "model_export_for_blender",
                 Category = "model_workshop",
-                AccessLevel = ToolAccessLevel.ReadOnly,
+                AccessLevel = ToolAccessLevel.WriteFiles,
+                Annotations = new McpToolAnnotations { ReadOnlyHint = false, IdempotentHint = false },
                 Description = "Export a GTA V asset (.ydr/.ydd/.yft/.ybn/.ytd) to CodeWalker XML (+ DDS textures), optional Wavefront .obj, and a ready-to-run Blender/Sollumz import script.",
                 InputSchema = McpSchemaBuilder.Object(new Dictionary<string, object>
                 {
@@ -1447,7 +1467,8 @@ namespace CodeWalker.AI.Mcp
             {
                 Name = "model_import_from_xml",
                 Category = "model_workshop",
-                AccessLevel = ToolAccessLevel.ReadOnly,
+                AccessLevel = ToolAccessLevel.WriteFiles,
+                Annotations = new McpToolAnnotations { ReadOnlyHint = false, IdempotentHint = false },
                 Description = "Compile an edited CodeWalker/Sollumz XML (.ydr.xml/.ydd.xml/.yft.xml/.ybn.xml/.ytd.xml) back into a binary GTA V resource and validate it through CodeWalker.Core.",
                 InputSchema = McpSchemaBuilder.Object(new Dictionary<string, object>
                 {
@@ -1476,7 +1497,8 @@ namespace CodeWalker.AI.Mcp
             {
                 Name = "model_generate_blender_script",
                 Category = "model_workshop",
-                AccessLevel = ToolAccessLevel.ReadOnly,
+                AccessLevel = ToolAccessLevel.WriteFiles,
+                Annotations = new McpToolAnnotations { ReadOnlyHint = false, IdempotentHint = false },
                 Description = "Generate a ready-to-run Blender Python (bpy) script for GTA V modeling: starter prop template, Sollumz XML import, automatic LOD decimation, or export.",
                 InputSchema = McpSchemaBuilder.Object(new Dictionary<string, object>
                 {
@@ -1497,13 +1519,23 @@ namespace CodeWalker.AI.Mcp
             {
                 Name = "model_open_in_blender",
                 Category = "model_workshop",
-                AccessLevel = ToolAccessLevel.UiAction,
+                AccessLevel = ToolAccessLevel.WriteFiles,
+                Annotations = new McpToolAnnotations { ReadOnlyHint = false, IdempotentHint = false },
                 Description = "Launch installed Blender GUI with an exported .obj, Sollumz .xml, .blend, or a .py script generated in this session by model_generate_blender_script / model_export_for_blender (other .py files are refused).",
                 InputSchema = McpSchemaBuilder.Object(new Dictionary<string, object>
                 {
                     ["file_path"] = McpSchemaBuilder.String("Optional .obj, .xml, .blend, or session-generated .py file to open in Blender")
                 }),
-                Handler = (args, _) => Task.FromResult(modelWorkshop.OpenInBlender(JsonArgs.GetString(args, "file_path")))
+                Handler = async (args, ct) =>
+                {
+                    var path = JsonArgs.GetString(args, "file_path");
+                    if (!string.IsNullOrWhiteSpace(path)) path = engine.Security.ValidateFileSystemPath(path, true);
+                    if (!await bridge.ConfirmAsync($"Запустить Blender?\n{path}", ct).ConfigureAwait(false))
+                        throw new UnauthorizedAccessException("Blender launch declined.");
+                    ct.ThrowIfCancellationRequested();
+                    engine.Security.EnsureAccessAllowed(ToolAccessLevel.WriteFiles, "model_open_in_blender");
+                    return modelWorkshop.OpenInBlender(path);
+                }
             });
 
             engine.RegisterTool(new McpToolDefinition

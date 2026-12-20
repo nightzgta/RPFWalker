@@ -184,11 +184,9 @@ namespace CodeWalker.AI.Services
         }
 
         /// <summary>
-        /// The semaphore only serializes writers inside one process, but the STDIO MCP host
-        /// (`RPF Walker.exe --mcp`), the GUI-process HTTP endpoint/AI panel and other runtimes each have their
-        /// own coordinator. Without a shared lock two processes interleaved header rewrites of the same
-        /// archive, and one process' rollback silently discarded the other's committed changes. An exclusive
-        /// lock file (per archive, in %TEMP%) is released by the OS even if the process dies.
+        /// Multiple RPF Walker windows can serve independent clients. The per-process semaphore
+        /// cannot protect an archive opened in two windows, so writers also hold an exclusive
+        /// lock file (per archive, in %TEMP%) released by the OS even if the process dies.
         /// </summary>
         private static async Task<FileStream> AcquireCrossProcessLockAsync(string fullPath, CancellationToken ct)
         {
@@ -1058,7 +1056,7 @@ namespace CodeWalker.AI.Services
             }, ct).ConfigureAwait(false);
         }
 
-        public async Task<ArchiveValidationResultDto> RestoreBackupAsync(string backupFilePath, string targetArchivePath = null, CancellationToken ct = default)
+        public async Task<ArchiveValidationResultDto> RestoreBackupAsync(string backupFilePath, string targetArchivePath, Func<string, CancellationToken, Task<bool>> confirm, CancellationToken ct = default)
         {
             var fullBackup = security.ValidateFileSystemPath(backupFilePath, mustExist: true);
             var manifestPath = fullBackup + ".json";
@@ -1081,6 +1079,10 @@ namespace CodeWalker.AI.Services
             if (!destination.EndsWith(".rpf", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("Backups can only be restored over .rpf archives: " + destination);
 
+            security.EnsureModsOnlyWriteAllowed(destination, gtaPath);
+            if (!await confirm($"Восстановить архив из резервной копии?\n{fullBackup}\n\nБудет заменён файл\n{destination}", ct).ConfigureAwait(false))
+                throw new UnauthorizedAccessException("Restore declined.");
+            security.EnsureAccessAllowed(ToolAccessLevel.WriteArchive, "archive_restore_backup");
             using (await writeCoordinator.AcquireWriteLockAsync(destination, ct).ConfigureAwait(false))
             {
                 return await RestoreBackupNoLockAsync(fullBackup, destination, manifest.Sha256, ct).ConfigureAwait(false);
@@ -1364,6 +1366,11 @@ namespace CodeWalker.AI.Services
 
             using (await writeCoordinator.AcquireWriteLockAsync(plan.ArchivePath, ct).ConfigureAwait(false))
             {
+                security.EnsureAccessAllowed(ToolAccessLevel.WriteArchive, "archive_apply_plan");
+                security.EnsureModsOnlyWriteAllowed(security.ValidateFileSystemPath(plan.ArchivePath, true), gtaPath);
+                foreach (var change in plan.Changes)
+                    if (!string.IsNullOrEmpty(change.SourceLocalPath))
+                        security.ValidateFileSystemPath(change.SourceLocalPath, true);
                 // Re-check under the lock: two concurrent archive_apply_plan calls for the same plan both pass the
                 // pre-lock status check, and the second one would otherwise apply every change a second time.
                 if (plan.Status != ConfirmationStatus.Approved)
@@ -2052,7 +2059,7 @@ namespace CodeWalker.AI.Services
                     if (!string.IsNullOrEmpty(streamDir)) Directory.CreateDirectory(streamDir);
                     EnsureFreeSpace(streamDir ?? outputDir, raw.FileUncompressedSize, "extract " + entry.Name);
                     using (var src = new FileStream(owner.GetPhysicalFilePath(), FileMode.Open, FileAccess.Read, FileShare.ReadWrite, CopyBufferSize))
-                    using (var dst = new FileStream(streamTarget, FileMode.Create, FileAccess.Write, FileShare.None, CopyBufferSize))
+                    using (var dst = new FileStream(streamTarget, FileMode.CreateNew, FileAccess.Write, FileShare.None, CopyBufferSize))
                     {
                         src.Position = owner.StartPos + ((long)raw.FileOffset * 512);
                         var buffer = new byte[CopyBufferSize];
@@ -2099,7 +2106,8 @@ namespace CodeWalker.AI.Services
                 var targetPath = McpSecurityPolicy.CombineSafeOutputPath(outputDir, rel);
                 var targetDir = Path.GetDirectoryName(targetPath);
                 if (!string.IsNullOrEmpty(targetDir)) Directory.CreateDirectory(targetDir);
-                File.WriteAllBytes(targetPath, data);
+                using (var output = new FileStream(targetPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                    output.Write(data);
                 result.WrittenFiles.Add(targetPath);
                 result.ExtractedCount++;
                 result.TotalBytesWritten += data.LongLength;

@@ -2,11 +2,9 @@
 using CodeWalker.AI.Mcp;
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -77,95 +75,6 @@ namespace CodeWalker.AI.Gemini
     }
 
     /// <summary>
-    /// DPAPI-backed local configuration store for Gemini API key and AI workspace preferences.
-    /// Secrets are never written in plaintext and never exposed to subagent shared memory.
-    /// </summary>
-    public sealed class GeminiSecureSettingsStore
-    {
-        private sealed class PersistedAiConfig
-        {
-            public string ProtectedApiKeyBase64 { get; set; }
-            public string Model { get; set; } = "gemini-2.5-flash";
-            public bool ReadOnlyMode { get; set; } = true;
-            public bool MultiAgentEnabled { get; set; } = true;
-            public List<string> AllowedRoots { get; set; } = new List<string>();
-        }
-
-        private readonly string configPath;
-
-        public GeminiSecureSettingsStore(string directoryOverride = null)
-        {
-            var dir = !string.IsNullOrWhiteSpace(directoryOverride)
-                ? directoryOverride
-                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RPF Walker");
-            configPath = Path.Combine(dir, "ai-config.json");
-        }
-
-        public (string ApiKey, string Model, bool ReadOnlyMode, bool MultiAgentEnabled, List<string> AllowedRoots) Load()
-        {
-            var envKey = Environment.GetEnvironmentVariable("GEMINI_API_KEY")
-                ?? Environment.GetEnvironmentVariable("GOOGLE_API_KEY");
-            var envModel = Environment.GetEnvironmentVariable("RPFWALKER_GEMINI_MODEL");
-
-            PersistedAiConfig cfg = null;
-            try
-            {
-                if (File.Exists(configPath))
-                {
-                    cfg = JsonSerializer.Deserialize<PersistedAiConfig>(File.ReadAllText(configPath));
-                }
-            }
-            catch { }
-
-            string key = envKey;
-            if (string.IsNullOrWhiteSpace(key) && !string.IsNullOrWhiteSpace(cfg?.ProtectedApiKeyBase64))
-            {
-                try
-                {
-                    var protectedBytes = Convert.FromBase64String(cfg.ProtectedApiKeyBase64);
-                    var plainBytes = ProtectedData.Unprotect(protectedBytes, null, DataProtectionScope.CurrentUser);
-                    key = Encoding.UTF8.GetString(plainBytes);
-                }
-                catch { }
-            }
-
-            return (
-                key ?? string.Empty,
-                !string.IsNullOrWhiteSpace(envModel) ? envModel : (cfg?.Model ?? "gemini-2.5-flash"),
-                cfg?.ReadOnlyMode ?? true,
-                cfg?.MultiAgentEnabled ?? true,
-                cfg?.AllowedRoots ?? new List<string>());
-        }
-
-        public void Save(string apiKey, string model, bool readOnlyMode, bool multiAgentEnabled, IEnumerable<string> allowedRoots)
-        {
-            var dir = Path.GetDirectoryName(configPath);
-            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-
-            string protectedBase64 = null;
-            if (!string.IsNullOrWhiteSpace(apiKey))
-            {
-                var plainBytes = Encoding.UTF8.GetBytes(apiKey.Trim());
-                var protectedBytes = ProtectedData.Protect(plainBytes, null, DataProtectionScope.CurrentUser);
-                protectedBase64 = Convert.ToBase64String(protectedBytes);
-            }
-
-            var cfg = new PersistedAiConfig
-            {
-                ProtectedApiKeyBase64 = protectedBase64,
-                Model = string.IsNullOrWhiteSpace(model) ? "gemini-2.5-flash" : model.Trim(),
-                ReadOnlyMode = readOnlyMode,
-                MultiAgentEnabled = multiAgentEnabled,
-                AllowedRoots = allowedRoots?.Where(r => !string.IsNullOrWhiteSpace(r)).Distinct(StringComparer.OrdinalIgnoreCase).ToList() ?? new List<string>()
-            };
-
-            var tmp = configPath + ".tmp";
-            File.WriteAllText(tmp, JsonSerializer.Serialize(cfg, new JsonSerializerOptions { WriteIndented = true }), new UTF8Encoding(false));
-            File.Move(tmp, configPath, overwrite: true);
-        }
-    }
-
-    /// <summary>
     /// Real Google Gemini REST API client supporting dynamic MCP function declarations,
     /// tool-calling rounds, retries with backoff on transient errors, and strict timeouts.
     /// </summary>
@@ -206,10 +115,10 @@ namespace CodeWalker.AI.Gemini
         public async Task<GeminiGenerationResponse> GenerateAsync(GeminiGenerationRequest request, CancellationToken ct = default)
         {
             if (!IsConfigured)
-                throw new InvalidOperationException("Gemini API key is not configured. Set GEMINI_API_KEY or configure it in RPFWalker AI Settings.");
+                throw new InvalidOperationException("Gemini API key is not configured. Set RPFWALKER_GEMINI_API_KEY to opt in.");
 
             var model = string.IsNullOrWhiteSpace(request.Model) ? options.Model : request.Model;
-            var url = $"{options.EndpointBase.TrimEnd('/')}/models/{Uri.EscapeDataString(model)}:generateContent?key={Uri.EscapeDataString(options.ApiKey)}";
+            var url = $"{options.EndpointBase.TrimEnd('/')}/models/{Uri.EscapeDataString(model)}:generateContent";
             var payload = BuildPayload(request);
             var jsonBody = JsonSerializer.Serialize(payload);
 
@@ -225,6 +134,7 @@ namespace CodeWalker.AI.Gemini
                     {
                         Content = new StringContent(jsonBody, Encoding.UTF8, "application/json")
                     };
+                    httpReq.Headers.Add("x-goog-api-key", options.ApiKey);
                     using var resp = await httpClient.SendAsync(httpReq, ct).ConfigureAwait(false);
                     var body = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
 

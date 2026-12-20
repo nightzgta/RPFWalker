@@ -1,7 +1,6 @@
 // CodeWalker.RPFExplorer.WpfPrototype/MainWindow.AiBridge.cs
 using CodeWalker.AI;
 using CodeWalker.AI.Bridge;
-using CodeWalker.AI.Gemini;
 using CodeWalker.AI.Mcp;
 using CodeWalker.AI.Security;
 using System;
@@ -30,14 +29,9 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         {
             try
             {
-                var store = new GeminiSecureSettingsStore();
-                var saved = store.Load();
-                var policy = new McpSecurityPolicy
-                {
-                    ReadOnlyMode = saved.ReadOnlyMode,
-                    LocalAuthToken = McpSecurityPolicy.GetOrCreateLocalTokenFile()
-                };
-                foreach (var root in saved.AllowedRoots) policy.AddAllowedRoot(root);
+                // Always reopen in read-only mode, even after an editing session.
+                var policy = new McpSecurityPolicy();
+                policy.SetAllowedRoots(settings.McpAllowedRoots ?? new List<string>());
 
                 aiBridge = new WpfApplicationBridge(this);
                 aiRuntime = new RpfWalkerAiRuntime(
@@ -47,15 +41,15 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                     gtaPath: settings.GtaPath,
                     gtaGen9: settings.GtaGen9);
                 aiRuntime.ModelWorkshop.CustomBlenderPath = settings.BlenderPath;
-                aiRuntime.Mcp.ToolActivityChanged += ev => ReportAiActivityFromBridge(ev, recordInOpLog: false);
+                aiRuntime.Mcp.ToolActivityChanged += ReportAiActivityFromBridge;
 
-                mcpPipeServer = new NamedPipeApplicationBridgeServer(aiBridge);
+                mcpPipeServer = new NamedPipeApplicationBridgeServer(aiRuntime.Mcp);
                 if (!mcpPipeServer.Start())
                     AppLog.Write("[AI/MCP] Bridge pipe NOT started: " + mcpPipeServer.LastError);
 
                 mcpHttpServer = new LocalHttpMcpServer(aiRuntime.Mcp);
-                if (!mcpHttpServer.Start())
-                    AppLog.Write($"[AI/MCP] HTTP MCP endpoint failed to start on ports {LocalHttpMcpServer.DefaultPort}-{LocalHttpMcpServer.DefaultPort + 15}.");
+                if (settings.McpHttpEnabled && !mcpHttpServer.Start())
+                    AppLog.Write("[AI/MCP] HTTP MCP endpoint failed to start.");
 
                 AiPanel?.AttachRuntime(aiRuntime, mcpPipeServer, mcpHttpServer);
                 AppLog.Write($"[AI/MCP] Runtime ready: tools={aiRuntime.Mcp.GetTools().Count}, agents={aiRuntime.AgentRegistry.GetAllAgents().Count}, http={mcpHttpServer.EndpointUrl}, pipe={mcpPipeServer.PipeName}");
@@ -83,6 +77,23 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 try { runtime.Workspace.ConfigureGtaContext(path, gen9); }
                 catch (Exception ex) { AppLog.Write("[AI/MCP] GTA context update failed: " + ex.Message); }
             });
+        }
+
+        internal LocalHttpMcpServer SetHttpEnabled(bool enabled)
+        {
+            if (enabled)
+            {
+                mcpHttpServer ??= new LocalHttpMcpServer(aiRuntime.Mcp);
+                if (!mcpHttpServer.Start()) throw new IOException("Не удалось открыть локальный порт MCP.");
+            }
+            else
+            {
+                mcpHttpServer?.Dispose();
+                mcpHttpServer = null;
+            }
+            settings.McpHttpEnabled = enabled;
+            settings.Save();
+            return mcpHttpServer;
         }
 
         private void DisposeAiIntegration()
@@ -122,21 +133,9 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             }
         }
 
-        internal void ReportAiActivityFromBridge(McpActivityEvent ev, bool recordInOpLog = true)
+        private void ReportAiActivityFromBridge(McpActivityEvent ev)
         {
             if (ev == null) return;
-            if (recordInOpLog && aiRuntime != null && !string.Equals(ev.Phase, "started", StringComparison.OrdinalIgnoreCase))
-            {
-                aiRuntime.OperationLog.Record(
-                    "mcp-stdio",
-                    ev.ToolName ?? "tool",
-                    ev.Source ?? "stdio",
-                    ev.Success,
-                    ev.DurationMs,
-                    ev.Detail ?? string.Empty,
-                    ev.Success ? null : ev.Detail);
-            }
-
             Dispatcher.BeginInvoke(() =>
             {
                 var running = string.Equals(ev.Phase, "started", StringComparison.OrdinalIgnoreCase);

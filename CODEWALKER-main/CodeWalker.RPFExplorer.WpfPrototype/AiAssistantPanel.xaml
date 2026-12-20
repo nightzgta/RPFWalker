@@ -43,7 +43,7 @@
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
                     <TextBlock x:Name="McpStatusSummaryText" Text="MCP: инициализация…" FontFamily="Consolas" FontSize="10" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                    <TextBlock x:Name="HttpEndpointBadge" Grid.Column="1" Text="127.0.0.1:38451" FontFamily="Consolas" FontSize="9.5" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                    <TextBlock x:Name="HttpEndpointBadge" Grid.Column="1" Text="HTTP выкл." FontFamily="Consolas" FontSize="9.5" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Margin="8,0,0,0"/>
                 </Grid>
                 <Grid x:Name="LiveActivityStrip" Margin="0,4,0,0" Visibility="Collapsed">
                     <Grid.ColumnDefinitions>
@@ -69,14 +69,14 @@
                         <Border Background="{DynamicResource Card}" BorderBrush="{DynamicResource Border}" BorderThickness="1" CornerRadius="5" Padding="9" Margin="0,0,0,10">
                             <StackPanel>
                                 <CheckBox x:Name="ReadOnlyModeCheckBox"
-                                          Content="Режим READ-ONLY (запретить запись и ремонт .rpf)"
+                                          Content="READ-ONLY · запретить запись и экспорт"
                                           IsChecked="True"
                                           Foreground="{DynamicResource Text}"
                                           FontSize="11.5"
                                           FontWeight="SemiBold"
                                           Checked="ReadOnlyModeCheckBox_Changed"
                                           Unchecked="ReadOnlyModeCheckBox_Changed"/>
-                                <TextBlock Text="Переключается только в приложении (флаг --read-only в Claude Code не нужен). При выключенном READ-ONLY любые правки архивов всё равно требуют подтверждения плана и делают SHA-256 бэкап."
+                                <TextBlock Text="При запуске доступно только чтение. Снимите флажок для экспорта, Blender и записи. Для изменения архива подтвердите план в окне программы."
                                            Foreground="{DynamicResource Muted}" FontSize="10.5" TextWrapping="Wrap" Margin="0,5,0,0"/>
                             </StackPanel>
                         </Border>
@@ -85,17 +85,24 @@
                         <TextBlock Text="2. ПОДКЛЮЧЕНИЕ CLAUDE CODE / MCP-КЛИЕНТОВ" Style="{StaticResource FluentSectionLabel}" Margin="0,0,0,4"/>
                         <Border Background="{DynamicResource Card}" BorderBrush="{DynamicResource Border}" BorderThickness="1" CornerRadius="5" Padding="9" Margin="0,0,0,10">
                             <StackPanel>
-                                <TextBlock Text="Claude Code — HTTP (рекомендуется, напрямую к этому окну):" Foreground="{DynamicResource TextSecondary}" FontSize="10.5" Margin="0,0,0,3"/>
+                                <CheckBox x:Name="HttpEnabledCheckBox" Content="Включить локальный HTTP-сервер"
+                                          Foreground="{DynamicResource Text}" Click="HttpEnabled_Click" Margin="0,0,0,5"/>
+                                <TextBlock Text="HTTP требует токен Bearer. Команда для Claude Code содержит токен. Не публикуйте её."
+                                           Foreground="{DynamicResource Muted}" FontSize="10.5" TextWrapping="Wrap" Margin="0,0,0,5"/>
+                                <WrapPanel>
+                                    <Button x:Name="CopyTokenButton" Style="{StaticResource OutlineButton}" Click="CopyToken_Click"
+                                            Content="Копировать токен" Height="25" Padding="10,0" FontSize="10.5" Margin="0,0,0,5"/>
+                                </WrapPanel>
                                 <Grid Margin="0,0,0,8">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
                                     <TextBox x:Name="ClaudeHttpCmdBox" IsReadOnly="True" Padding="6,4" FontFamily="Consolas" FontSize="10" Background="{DynamicResource CanvasDeep}" Foreground="{DynamicResource Text}" BorderBrush="{DynamicResource Border}"/>
-                                    <Button Grid.Column="1" Style="{StaticResource GoldButton}" Content="Копировать" Height="25" Padding="10,0" Margin="6,0,0,0" FontSize="10.5" Click="CopyClaudeHttpCmd_Click"/>
+                                    <Button Grid.Column="1" Style="{StaticResource GoldButton}" Content="Команда Claude" Height="25" Padding="10,0" Margin="6,0,0,0" FontSize="10.5" x:Name="CopyHttpButton" Click="CopyClaudeHttpCmd_Click"/>
                                 </Grid>
 
-                                <TextBlock Text="Claude Code — STDIO (без --read-only):" Foreground="{DynamicResource TextSecondary}" FontSize="10.5" Margin="0,0,0,3"/>
+                                <TextBlock Text="Claude Code · STDIO" Foreground="{DynamicResource TextSecondary}" FontSize="10.5" Margin="0,0,0,3"/>
                                 <Grid Margin="0,0,0,8">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
@@ -106,7 +113,7 @@
                                 </Grid>
 
                                 <WrapPanel>
-                                    <Button Style="{StaticResource OutlineButton}" Content="Скопировать JSON (RPF Walker + Blender)" Height="26" Padding="10,0" FontSize="10.5" Margin="0,0,6,4" Click="CopyMcpConfig_Click" ToolTip="Готовый mcpServers JSON для Claude Desktop, Cursor и Gemini CLI"/>
+                                    <Button Style="{StaticResource OutlineButton}" Content="Скопировать JSON для MCP" Height="26" Padding="10,0" FontSize="10.5" Margin="0,0,6,4" Click="CopyMcpConfig_Click" ToolTip="Готовый mcpServers JSON для Claude Desktop, Cursor и Gemini CLI"/>
                                     <Button Style="{StaticResource OutlineButton}" Content="Команда Blender MCP" Height="26" Padding="10,0" FontSize="10.5" Margin="0,0,0,4" Click="CopyBlenderCmd_Click" ToolTip="claude mcp add blender -- uvx blender-mcp"/>
                                 </WrapPanel>
                             </StackPanel>
@@ -148,10 +155,8 @@
                             <StackPanel>
                                 <TextBlock Text="По одному пути на строку (пусто = без ограничения каталогов):" Foreground="{DynamicResource Muted}" FontSize="10" TextWrapping="Wrap" Margin="0,0,0,4"/>
                                 <TextBox x:Name="AllowedRootsBox" Height="62" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" Padding="6" FontFamily="Consolas" FontSize="10.5" Background="{DynamicResource CanvasDeep}" Foreground="{DynamicResource Text}" BorderBrush="{DynamicResource Border}" Margin="0,0,0,8"/>
-                                <StackPanel Orientation="Horizontal">
-                                    <Button Style="{StaticResource GoldButton}" Content="Сохранить настройки" Height="26" Padding="12,0" FontSize="10.5" Click="SaveAiSettings_Click"/>
-                                    <TextBlock x:Name="SettingsStatusText" Foreground="{DynamicResource ArchiveEncryptionBlue}" FontSize="10.5" VerticalAlignment="Center" Margin="10,0,0,0"/>
-                                </StackPanel>
+                                <Button Style="{StaticResource GoldButton}" Content="Сохранить настройки" Height="26" Padding="12,0" FontSize="10.5" HorizontalAlignment="Left" Click="SaveAiSettings_Click"/>
+                                <TextBlock x:Name="SettingsStatusText" Foreground="{DynamicResource ArchiveEncryptionBlue}" FontSize="10.5" TextWrapping="Wrap" Margin="0,6,0,0"/>
                             </StackPanel>
                         </Border>
                     </StackPanel>
@@ -194,15 +199,15 @@
                     <Border Grid.Row="1" Margin="8,0,8,8" Background="{DynamicResource Card}" BorderBrush="{DynamicResource Border}" BorderThickness="1" CornerRadius="5" Padding="6">
                         <StackPanel>
                             <ListBox x:Name="PendingPlansListBox" MaxHeight="135" Background="{DynamicResource CanvasDeep}" BorderBrush="{DynamicResource Border}" Foreground="{DynamicResource Text}" FontFamily="Consolas" FontSize="10.5"/>
-                            <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                            <WrapPanel Orientation="Horizontal" Margin="0,6,0,0">
                                 <Button Style="{StaticResource GoldButton}" Content="Подтвердить и применить" Height="25" Padding="10,0" FontSize="10.5" Click="ApproveAndApplyPlan_Click"/>
                                 <Button Style="{StaticResource OutlineButton}" Content="Только одобрить" Height="25" Padding="8,0" Margin="6,0,0,0" FontSize="10.5" Click="ApprovePlanOnly_Click"/>
                                 <Button Style="{StaticResource OutlineButton}" Content="Отклонить" Height="25" Padding="8,0" Margin="6,0,0,0" FontSize="10.5" Click="RejectPlan_Click"/>
-                            </StackPanel>
+                            </WrapPanel>
                         </StackPanel>
                     </Border>
 
-                    <TextBlock Text="ЖУРНАЛ ВЫПОЛНЕННЫХ ОПЕРАЦИЙ" Style="{StaticResource FluentSectionLabel}" Margin="8,2,8,4"/>
+                    <TextBlock Grid.Row="2" Text="ЖУРНАЛ ВЫПОЛНЕННЫХ ОПЕРАЦИЙ" Style="{StaticResource FluentSectionLabel}" Margin="8,2,8,4"/>
                     <ListBox x:Name="OperationsListBox" Grid.Row="3" Margin="8,0,8,8" Background="{DynamicResource CanvasDeep}" BorderBrush="{DynamicResource Border}" Foreground="{DynamicResource TextSecondary}" FontFamily="Consolas" FontSize="10"/>
                 </Grid>
             </TabItem>

@@ -15,7 +15,8 @@ namespace CodeWalker.AI.Security
         ReadOnly = 0,
         UiAction = 1,
         WriteArchive = 2,
-        RepairArchive = 3
+        RepairArchive = 3,
+        WriteFiles = 4
     }
 
     public enum ConfirmationStatus
@@ -45,6 +46,14 @@ namespace CodeWalker.AI.Security
         public string ApprovedBy { get; set; }
         public DateTime? ConfirmedUtc { get; set; }
         public string ExecutionResult { get; set; }
+
+        public string DescribeForApproval()
+        {
+            var changes = Changes.Select(c => $"{c.Action}  {c.TargetEntryPath}  {c.NewName}  {c.SourceLocalPath}".Trim());
+            return $"Разрешить изменение архива?\n{ArchivePath}\n{Summary}\n\n" +
+                string.Join("\n", changes.Take(12)) +
+                (Changes.Count > 12 ? $"\n… ещё {Changes.Count - 12}" : "");
+        }
     }
 
     public sealed class PlannedChangeItem
@@ -64,7 +73,7 @@ namespace CodeWalker.AI.Security
         private readonly object sync = new object();
         private readonly HashSet<string> allowedRoots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        public bool ReadOnlyMode { get; set; } = true;
+        public volatile bool ReadOnlyMode = true;
         public bool RequireLocalAuthToken { get; set; } = false;
         public string LocalAuthToken { get; set; }
         public long MaxInspectionFileBytes { get; set; } = 128L * 1024 * 1024;
@@ -85,24 +94,21 @@ namespace CodeWalker.AI.Security
             }
         }
 
-        public void AddAllowedRoot(string path)
+        public void SetAllowedRoots(IEnumerable<string> paths)
         {
-            if (string.IsNullOrWhiteSpace(path)) return;
-            var full = NormalizeDirectoryPath(path);
-            if (!string.IsNullOrEmpty(full))
+            var next = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var path in paths)
             {
-                lock (sync)
-                {
-                    allowedRoots.Add(full);
-                }
+                if (string.IsNullOrWhiteSpace(path)) continue;
+                if (!Path.IsPathFullyQualified(path))
+                    throw new ArgumentException($"Укажите полный путь к папке: {path}");
+                next.Add(Path.GetFullPath(path));
             }
-        }
-
-        public void ClearAllowedRoots()
-        {
+            // Never expose the temporary unrestricted state during a settings update.
             lock (sync)
             {
                 allowedRoots.Clear();
+                allowedRoots.UnionWith(next);
             }
         }
 
@@ -118,6 +124,8 @@ namespace CodeWalker.AI.Security
         public void EnsureAccessAllowed(ToolAccessLevel level, string toolName)
         {
             if (level == ToolAccessLevel.ReadOnly || level == ToolAccessLevel.UiAction) return;
+            if (level == ToolAccessLevel.WriteFiles && ReadOnlyMode)
+                throw new UnauthorizedAccessException($"Tool '{toolName}' is disabled in READ-ONLY mode. Enable writing in the MCP panel.");
             if (ReadOnlyMode)
             {
                 throw new UnauthorizedAccessException(
@@ -137,6 +145,7 @@ namespace CodeWalker.AI.Security
                 throw new ArgumentException("Target archive path is required.");
 
             var fullTarget = Path.GetFullPath(targetArchivePath.Trim());
+            RejectReparsePoints(fullTarget);
             var gameRoot = FindOwningGtaGameDirectory(fullTarget, configuredGameDir);
             if (string.IsNullOrEmpty(gameRoot))
                 return; // Standalone/external archive outside any GTA V installation
@@ -246,6 +255,8 @@ namespace CodeWalker.AI.Security
                 }
             }
 
+            if (roots.Count > 0) RejectReparsePoints(fullPath);
+
             if (mustExist)
             {
                 if (expectDirectory)
@@ -293,13 +304,28 @@ namespace CodeWalker.AI.Security
             return string.Join("\\", segments);
         }
 
+        private static void RejectReparsePoints(string path)
+        {
+            for (var current = path; current != null; current = Path.GetDirectoryName(current))
+            {
+                try
+                {
+                    if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
+                        throw new UnauthorizedAccessException("Links and junctions are not allowed: " + current);
+                }
+                catch (FileNotFoundException) { }
+                catch (DirectoryNotFoundException) { }
+            }
+        }
+
         public static string CombineSafeOutputPath(string outputDir, string relativePath)
         {
-            var fullRoot = Path.GetFullPath(outputDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            var fullRoot = Path.GetFullPath(outputDir);
             var safeRel = ValidateArchiveEntryPath(relativePath, allowEmpty: false);
             var combined = Path.GetFullPath(Path.Combine(fullRoot, safeRel));
             if (!IsPathUnderRoot(combined, fullRoot))
                 throw new UnauthorizedAccessException("Output path escapes target extraction directory.");
+            RejectReparsePoints(combined);
             return combined;
         }
 
@@ -309,7 +335,7 @@ namespace CodeWalker.AI.Security
         };
 
         /// <summary>
-        /// Output-file validation for tools that are allowed in READ-ONLY mode (metadata export, screenshots):
+        /// Output-file validation for metadata export and screenshots:
         /// the extension must be one the tool actually produces, so they can no longer truncate an original
         /// .rpf archive or an executable by pointing output_path at it.
         /// </summary>
@@ -355,6 +381,7 @@ namespace CodeWalker.AI.Security
 
         public static string GetOrCreateLocalTokenFile(string overrideDirectory = null)
         {
+            overrideDirectory ??= Environment.GetEnvironmentVariable("RPF_EXPLORER_SETTINGS_DIR");
             var dir = !string.IsNullOrWhiteSpace(overrideDirectory)
                 ? overrideDirectory
                 : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RPF Walker");
@@ -419,8 +446,9 @@ namespace CodeWalker.AI.Security
         {
             var user = Environment.UserName ?? "user";
             var machine = Environment.MachineName ?? "local";
-            var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(machine + "|" + user))).Substring(0, 12).ToLowerInvariant();
-            return "rpfwalker-mcp-bridge-v1-" + hash;
+            var settings = Environment.GetEnvironmentVariable("RPF_EXPLORER_SETTINGS_DIR");
+            var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(machine + "|" + user + "|" + settings))).Substring(0, 12).ToLowerInvariant();
+            return "rpfwalker-mcp-bridge-v2-" + hash;
         }
     }
 

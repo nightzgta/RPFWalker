@@ -382,6 +382,8 @@ namespace CodeWalker.AI.Services
 
             using (await workspace.WriteCoordinator.AcquireWriteLockAsync(plan.ArchivePath, ct).ConfigureAwait(false))
             {
+                security.EnsureAccessAllowed(ToolAccessLevel.RepairArchive, "archive_repair_execute");
+                security.EnsureModsOnlyWriteAllowed(security.ValidateFileSystemPath(plan.ArchivePath, true), workspace.GtaPath);
                 if (plan.Status != ConfirmationStatus.Approved)
                     throw new InvalidOperationException($"Repair plan '{planId}' is '{plan.Status}' (it was executed concurrently).");
 

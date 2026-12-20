@@ -1,6 +1,7 @@
 // CodeWalker.AI/Mcp/LocalHttpMcpServer.cs
 using System;
 using System.IO;
+using CodeWalker.AI.Security;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -19,6 +20,8 @@ namespace CodeWalker.AI.Mcp
         public const int DefaultPort = 38451;
 
         private readonly McpServerEngine engine;
+        private readonly McpSecurityPolicy httpAuth = new() { RequireLocalAuthToken = true };
+        public string AccessToken => httpAuth.LocalAuthToken;
         private readonly CancellationTokenSource cts = new CancellationTokenSource();
         private HttpListener listener;
         private Task listenTask;
@@ -37,6 +40,11 @@ namespace CodeWalker.AI.Mcp
         {
             if (IsRunning) return true;
 
+            if (disposed) return false;
+            var settingsDir = Environment.GetEnvironmentVariable("RPF_EXPLORER_SETTINGS_DIR");
+            if (string.IsNullOrWhiteSpace(settingsDir))
+                settingsDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RPF Walker");
+            httpAuth.LocalAuthToken = McpSecurityPolicy.GetOrCreateLocalTokenFile(Path.Combine(settingsDir, "McpHttp"));
             var envPort = Environment.GetEnvironmentVariable("RPFWALKER_MCP_PORT");
             if (int.TryParse(envPort, out var parsed) && parsed >= 1024 && parsed <= 65535)
                 preferredPort = parsed;
@@ -158,6 +166,13 @@ namespace CodeWalker.AI.Mcp
                     return;
                 }
 
+                if (!httpAuth.ValidateAuthToken(ExtractToken(req)))
+                {
+                    resp.Headers["WWW-Authenticate"] = "Bearer";
+                    await WriteJsonAsync(resp, 401, "{\"error\":\"MCP access token required.\"}").ConfigureAwait(false);
+                    return;
+                }
+
                 var path = (req.Url?.AbsolutePath ?? "/").TrimEnd('/');
                 if (string.IsNullOrEmpty(path)) path = "/";
 
@@ -192,14 +207,21 @@ namespace CodeWalker.AI.Mcp
                     return;
                 }
 
-                string body;
-                using (var reader = new StreamReader(req.InputStream, req.ContentEncoding ?? Encoding.UTF8))
+                const int limit = McpStdioFrameReader.MaxFrameBytes;
+                using var buffer = new MemoryStream();
+                var chunk = new byte[8192];
+                int count;
+                while ((count = await req.InputStream.ReadAsync(chunk, ct).ConfigureAwait(false)) > 0)
                 {
-                    body = await reader.ReadToEndAsync(ct).ConfigureAwait(false);
+                    if (buffer.Length + count > limit)
+                    {
+                        await WriteJsonAsync(resp, 413, "{\"error\":\"Request too large.\"}").ConfigureAwait(false);
+                        return;
+                    }
+                    buffer.Write(chunk, 0, count);
                 }
-
-                var authToken = ExtractToken(req);
-                var responseJson = await engine.HandleRawJsonRpcAsync(body, authToken, ct).ConfigureAwait(false);
+                var body = Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
+                var responseJson = await engine.HandleRawJsonRpcAsync(body, ct: ct).ConfigureAwait(false);
                 if (string.IsNullOrEmpty(responseJson))
                 {
                     resp.StatusCode = 202;

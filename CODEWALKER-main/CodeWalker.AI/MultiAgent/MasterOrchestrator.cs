@@ -32,6 +32,8 @@ namespace CodeWalker.AI.MultiAgent
         private readonly IGeminiClient gemini;
         private readonly OperationLogService opLog;
 
+        public bool UsesGemini => gemini.IsConfigured;
+
         public event Action<string> ProgressReported;
 
         public MasterOrchestrator(

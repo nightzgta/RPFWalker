@@ -267,11 +267,10 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 return true;
             }, ct);
 
-        public Task ReportAiActivityAsync(McpActivityEvent activity, CancellationToken ct = default)
-        {
-            mainWindow.ReportAiActivityFromBridge(activity, recordInOpLog: true);
-            return Task.CompletedTask;
-        }
+        public Task<bool> ConfirmAsync(string message, CancellationToken ct) =>
+            EnqueueUiAsync(() => System.Windows.MessageBox.Show(mainWindow, message, "RPF Walker MCP",
+                System.Windows.MessageBoxButton.YesNo, System.Windows.MessageBoxImage.Warning,
+                System.Windows.MessageBoxResult.No) == System.Windows.MessageBoxResult.Yes, ct);
 
         public void Dispose()
         {
