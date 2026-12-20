@@ -55,6 +55,7 @@ public partial class FilesStudioWindow
         Wire.Visibility = Light.Visibility = image ? Visibility.Collapsed : Visibility.Visible;
         Zoom.ScaleX = Zoom.ScaleY = 1;
         Pan.X = Pan.Y = 0;
+        BonesButton.Visibility = Visibility.Collapsed;
         wireframe = false;
         Wire.SetResourceReference(ForegroundProperty, "TextSecondary");
         syncing = true;
@@ -169,6 +170,7 @@ public partial class FilesStudioWindow
             preview = result;
             Loading.Text = "";
             Stats.Text = result.Stats;
+            if (result.Dictionaries is { Length: > 0 }) ShowPaths([asset.File, asset.Texture, ..result.Dictionaries]);
             if ((actor == 1 && asset.Gender == "Ж") || (actor == 2 && asset.Gender == "М"))
                 Note.Text = "Другой тип персонажа. Возможны зазоры между частями одежды.";
             syncing = true;
@@ -197,6 +199,9 @@ public partial class FilesStudioWindow
             }
             ConfigureParts(result);
             renderer.SetPreparedScene(result.Scene, preserveCamera);
+            renderer.SetWireframe(wireframe);
+            BonesButton.Visibility = result.Scene.Scene.Bones.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            SetBones(BonesButton.IsVisible && (preserveCamera ? renderer.IsSkeletonVisible : asset.Kind == StudioKind.PedFragment));
             if (!preserveCamera) animatedFacing = false;
             else if (actor > 0 && result.Animation == null && (selectedSet == 0 || result.Controller == null))
                 SetAnimatedFacing(false);
@@ -208,7 +213,10 @@ public partial class FilesStudioWindow
                 if (yaw != null)
                 {
                     float scale = result.Scene.Scene.IsVehicleFragment ? .81f : 1f;
-                    renderer.SetFramingOverride(result.Scene.BoundsCenter, result.Scene.BoundsRadius * scale, yaw, .18f);
+                    if (actor > 0 && asset.Kind == StudioKind.Hair &&
+                        result.Scene.Scene.Bones.FirstOrDefault(b => b.Tag == 31086) is { } head)
+                        renderer.SetFramingOverride(head.Position, .35f, yaw, .10f);
+                    else renderer.SetFramingOverride(result.Scene.BoundsCenter, result.Scene.BoundsRadius * scale, yaw, .18f);
                 }
             }
             if (result.Animation != null)
@@ -469,6 +477,14 @@ public partial class FilesStudioWindow
         Dialog.Margin = expand ? new Thickness(0) : new Thickness(52,58,52,58);
         Dialog.MaxWidth = expand ? double.PositiveInfinity : 1320;
         Dialog.MaxHeight = expand ? double.PositiveInfinity : 810;
+    }
+
+    private void BonesClick(object sender, RoutedEventArgs e) => SetBones(!renderer.IsSkeletonVisible);
+
+    private void SetBones(bool visible)
+    {
+        renderer.SetSkeleton(visible);
+        BonesButton.SetResourceReference(ForegroundProperty, visible ? "GroupHeaderText" : "TextSecondary");
     }
 
     private void WireClick(object sender, RoutedEventArgs e)

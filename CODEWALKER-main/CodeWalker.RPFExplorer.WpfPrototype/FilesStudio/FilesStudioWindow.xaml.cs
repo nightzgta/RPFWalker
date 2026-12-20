@@ -76,6 +76,7 @@ public partial class FilesStudioWindow : Window
     private CancellationTokenSource worldLifetime;
     private TaskCompletionSource<List<StudioAsset>> catalogReady;
     private Task<StudioWorldIndex> worldIndex;
+    private Task<VehicleTextureIndex> vehicleIndex;
     private bool rebuildWorld;
     private NativeModelRenderer thumbnails;
     private readonly SemaphoreSlim pending = new(1);
@@ -90,7 +91,10 @@ public partial class FilesStudioWindow : Window
     private List<StudioCatalog.Source> manifest;
     private bool indexedGen9;
     private StudioKind category;
+    private const string BaseGame = "basegame · GTA V";
     private string root, pack, gender, extension;
+    private bool PackMatches(string name) => pack == null || (pack == BaseGame
+        ? StudioCatalog.BaseArchive(name) : pack.Equals(name, StringComparison.OrdinalIgnoreCase));
     private string warnings;
     private bool withTextures, closed, scanning;
     private int density = 1;
@@ -168,7 +172,7 @@ public partial class FilesStudioWindow : Window
         scanning = true;
         bool gen9 = settings.GtaGen9;
         var previous = manifest;
-        if (refresh && !rebuild && worldIndex == null && previous != null && gen9 == indexedGen9)
+        if (refresh && !rebuild && worldIndex == null && vehicleIndex == null && previous != null && gen9 == indexedGen9)
         {
             try
             {
@@ -190,6 +194,7 @@ public partial class FilesStudioWindow : Window
         worldLifetime = new();
         catalogReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
         worldIndex = null;
+        vehicleIndex = null;
         rebuildWorld = rebuild;
         manifest = null;
         var sources = new List<StudioCatalog.Source>();
@@ -229,7 +234,7 @@ public partial class FilesStudioWindow : Window
                 entries.AddRange(result.Where(a => !seen.Contains(a)));
             }
             else entries = result;
-            if (pack != null && !entries.Any(a => a.File.Pack.Equals(pack, StringComparison.OrdinalIgnoreCase))) pack = null;
+            if (pack != null && !entries.Any(a => PackMatches(a.File.Pack))) pack = null;
         }
         catch (OperationCanceledException) { return; }
         catch (Exception ex) { errors.Add(ex.Message); }
@@ -274,6 +279,13 @@ public partial class FilesStudioWindow : Window
             if (e.Key == Key.Escape && Keyboard.FocusedElement is ComboBox { IsDropDownOpen: true }) return;
             if (e.Key == Key.Escape && SetQuery.IsKeyboardFocused && SetQuery.Text.Length > 0) SetQuery.Clear();
             else if (e.Key == Key.Escape) ClosePreview(sender, e);
+            else if (e.Key is Key.F or Key.B && Keyboard.Modifiers == ModifierKeys.None &&
+                     Keyboard.FocusedElement is not System.Windows.Controls.Primitives.TextBoxBase
+                     and not ComboBox { IsDropDownOpen: true } && Wire.IsVisible)
+            {
+                if (!e.IsRepeat && e.Key == Key.F) WireClick(sender, e);
+                if (!e.IsRepeat && e.Key == Key.B && BonesButton.IsVisible) BonesClick(sender, e);
+            }
             else if (e.Key == Key.Space && Playback.IsVisible && Keyboard.FocusedElement is not TextBox) PlayClick(sender, e);
             else return;
         }
@@ -351,7 +363,7 @@ public partial class FilesStudioWindow : Window
             bool favorite = Saved(a);
             bool categoryMatch = category == All || a.Kind == category || (category == Favorites && favorite);
             if (categoryMatch) counts[a.File.Pack] = counts.GetValueOrDefault(a.File.Pack) + 1;
-            if (pack != null && !pack.Equals(a.File.Pack, StringComparison.OrdinalIgnoreCase)) continue;
+            if (!PackMatches(a.File.Pack)) continue;
             categoryCounts[(int)All]++;
             categoryCounts[(int)a.Kind]++;
             if (favorite) categoryCounts[(int)Favorites]++;
@@ -464,21 +476,25 @@ public partial class FilesStudioWindow : Window
         bool rootFiles = counts.TryGetValue(StudioCatalog.RootFiles, out int looseCount);
         PackCount.Text = (counts.Count - (rootFiles ? 1 : 0)).ToString("N0");
         AllPacks.Children.Add(Row("Все паки и архивы", "\uE8B7", counts.Values.Sum(), pack == null, () => { pack = null; Apply(); }));
-        if (pack != null) AllPacks.Children.Add(Row(pack, "\uE711", counts.GetValueOrDefault(pack), true, () => { pack = null; Apply(); }));
-        static int Section(string name) => !name.EndsWith(".rpf", StringComparison.OrdinalIgnoreCase) ? 2 :
-            name.StartsWith("x64", StringComparison.OrdinalIgnoreCase) || name.StartsWith("update", StringComparison.OrdinalIgnoreCase) ||
-            name.Equals("common.rpf", StringComparison.OrdinalIgnoreCase) ? 0 : 1;
         string search = PackSearch.Text.Trim();
+        int baseCount = counts.Where(p => StudioCatalog.BaseArchive(p.Key)).Sum(p => p.Value);
+        if (pack != null) AllPacks.Children.Add(Row(pack, "\uE711", pack == BaseGame ? baseCount : counts.GetValueOrDefault(pack),
+            true, () => { pack = null; Apply(); }));
+        if (pack != BaseGame && baseCount > 0 && BaseGame.Contains(search, StringComparison.OrdinalIgnoreCase))
+            AllPacks.Children.Add(Row(BaseGame, "\uE8B7", baseCount, false, () => { pack = BaseGame; Apply(); }));
+        // Keep individual x64 archives accessible below the chronological pack list.
+        static int Section(string name) => StudioCatalog.BaseArchive(name) ? 1 :
+            name.EndsWith(".rpf", StringComparison.OrdinalIgnoreCase) ? 2 : 0;
         if (rootFiles && pack != StudioCatalog.RootFiles && StudioCatalog.RootFiles.Contains(search, StringComparison.OrdinalIgnoreCase))
             AllPacks.Children.Add(Row(StudioCatalog.RootFiles, "\uE8A5", looseCount, false, () => { pack = StudioCatalog.RootFiles; Apply(); }));
         var groups = counts.Where(p => p.Key != StudioCatalog.RootFiles && !p.Key.Equals(pack, StringComparison.OrdinalIgnoreCase) &&
             p.Key.Contains(search, StringComparison.OrdinalIgnoreCase)).GroupBy(p => Section(p.Key)).OrderBy(g => g.Key);
         foreach (var group in groups)
         {
-            string label = group.Key switch { 0 => "БАЗОВАЯ ИГРА", 1 => "АРХИВЫ RPF", _ => "DLC-ПАКИ И ПАПКИ" };
+            string label = group.Key switch { 0 => "DLC-ПАКИ И ПАПКИ", 1 => "АРХИВЫ БАЗОВОЙ ИГРЫ", _ => "АРХИВЫ RPF" };
             rows.Add(new(label));
-            var icon = ExplorerIconCache.Get(group.Key == 2 ? "folder" : "rpf");
-            foreach (var (name, count) in group.OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase))
+            var icon = ExplorerIconCache.Get(group.Key == 0 ? "folder" : "rpf");
+            foreach (var (name, count) in group.OrderBy(p => StudioCatalog.ReleaseOrder(p.Key)).ThenBy(p => p.Key, StringComparer.OrdinalIgnoreCase))
                 rows.Add(new(name, count, icon));
         }
         PackRows.ItemsSource = rows;
@@ -535,6 +551,12 @@ public partial class FilesStudioWindow : Window
         }
     }
 
+    private async Task<VehicleTextureIndex> BuildVehicleIndex(string path, CancellationToken lifetime)
+    {
+        var complete = await catalogReady.Task.WaitAsync(lifetime);
+        return await Task.Run(() => VehicleTextureLibrary.Build(settings, path, complete, lifetime), lifetime);
+    }
+
     private async Task<StudioWorldIndex> BuildWorldIndex(string path, CancellationToken lifetime)
     {
         var complete = await catalogReady.Task.WaitAsync(lifetime);
@@ -544,6 +566,11 @@ public partial class FilesStudioWindow : Window
 
     private async Task<StudioPreview.Preview> PreviewAsync(StudioAsset asset, int index, int actor, bool thumbnail, CancellationToken token)
     {
+        if (asset.File.HasExtension(".yft") && asset.Kind is Vehicle or HighDetail or Tuning or Other)
+        {
+            var library = await (vehicleIndex ??= BuildVehicleIndex(root, worldLifetime.Token)).WaitAsync(token);
+            return await Task.Run(() => loader.Load(asset, index, actor, thumbnail, token, library), token);
+        }
         if (!asset.IsWorld) return await Task.Run(() => loader.Load(asset, index, actor, thumbnail, token), token);
         var world = await (worldIndex ??= BuildWorldIndex(root, worldLifetime.Token)).WaitAsync(token);
         return await Task.Run(() => new StudioWorldScene(world, loader, thumbnail, token).Build(asset.File, index), token);

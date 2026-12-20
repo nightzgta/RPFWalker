@@ -205,7 +205,8 @@
               <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="16">
                 <Button Style="{StaticResource IconButton}" ToolTip="Развернуть" Click="Expand" Content="&#xE740;"/>
                 <Button x:Name="ResetCamera" Style="{StaticResource IconButton}" ToolTip="Вернуть камеру" Click="Reset" Content="&#xE71E;" Margin="7,0,0,0"/>
-                <Button x:Name="Wire" Style="{StaticResource IconButton}" ToolTip="Каркас" Click="WireClick" Content="&#xE809;" Margin="7,0,0,0"/>
+                <Button x:Name="BonesButton" Style="{StaticResource IconButton}" ToolTip="Скелет (B)" Visibility="Collapsed" Click="BonesClick" Content="&#xE890;" Margin="7,0,0,0"/>
+                <Button x:Name="Wire" Style="{StaticResource IconButton}" ToolTip="Каркас (F)" Click="WireClick" Content="&#xE809;" Margin="7,0,0,0"/>
                 <Button x:Name="Light" Style="{StaticResource IconButton}" ToolTip="Освещение" Click="LightClick" Content="&#xE706;" Margin="7,0,0,0"/>
               </StackPanel>
               <TextBlock x:Name="Tip" HorizontalAlignment="Center" VerticalAlignment="Bottom" FontSize="11" Margin="0,15" Foreground="{DynamicResource Muted}"/>

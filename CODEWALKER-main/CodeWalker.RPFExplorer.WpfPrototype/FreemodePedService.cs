@@ -23,7 +23,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         private static readonly Regex MalePathRegex = new Regex(@"(?:^|[\\/_])mp_m_freemode_01(?:[\\/_]|$)", RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex FemalePathRegex = new Regex(@"(?:^|[\\/_])mp_f_freemode_01(?:[\\/_]|$)", RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex ComponentRegex = new Regex(
-            @"(?:^|_)(?<slot>p_(?:head|eyes|ears|lwrist|rwrist)|head|berd|hair|uppr|lowr|hand|feet|teef|accs|task|decl|jbib)_\d{3}(?:_|$)",
+            @"(?:^|_)(?<slot>p_(?:head|eyes|ears|lwrist|rwrist)|head|berd|hair|uppr|lowr|hand|feet|teef|accs|task|decl|jbib)_\d{3,4}(?:_|$)",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
         private static readonly HashSet<string> DefaultHiddenPedOverlays = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -257,6 +257,27 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                             mappedIndices[k] = (ushort)Math.Clamp((int)userMesh.SkinBoneIndices[k], 0, maxIdx);
                         }
                         clonedUser.SkinBoneIndices = mappedIndices;
+                        clonedUser.IsDynamicSkinned = true;
+                    }
+                }
+                // Some hair drawables have rigid geometry or a palette containing
+                // only the root. Follow SKEL_Head instead of leaving them in bind pose.
+                if (replacedSlot == "hair" && bundleIndexByTag != null &&
+                    bundleIndexByTag.TryGetValue(31086, out var head) && clonedUser.GtaPositions is { Length: > 0 } vertices)
+                {
+                    bool weighted = false;
+                    if (clonedUser.IsDynamicSkinned && clonedUser.SkinBoneIndices is { } ids)
+                        for (int i = 0; i < ids.Length; i++)
+                            if (ids[i] != 0 && clonedUser.SkinBoneWeights[i] > 0) { weighted = true; break; }
+                    if (!weighted)
+                    {
+                        clonedUser.SkinBoneIndices = new ushort[vertices.Length * 4];
+                        clonedUser.SkinBoneWeights = new float[vertices.Length * 4];
+                        for (int i = 0; i < vertices.Length; i++)
+                        {
+                            clonedUser.SkinBoneIndices[i * 4] = (ushort)head;
+                            clonedUser.SkinBoneWeights[i * 4] = 1f;
+                        }
                         clonedUser.IsDynamicSkinned = true;
                     }
                 }

@@ -147,7 +147,8 @@ float4 PSMain(PSInput input) : SV_TARGET {
         float alpha = diffuseMap.Sample(diffuseSampler, input.uv).a;
         return float4(alpha, alpha, alpha, 1.0f);
     }
-    if (materialFlags.x > .5) {
+    float3 strand = 0;
+    if (materialFlags.x > .5 || effects.z > .5) {
         float3 dp1 = ddx(input.worldPosition);
         float3 dp2 = ddy(input.worldPosition);
         float2 duv1 = ddx(input.uv);
@@ -157,7 +158,9 @@ float4 PSMain(PSInput input) : SV_TARGET {
         float3 T = dp2perp * duv1.x + dp1perp * duv2.x;
         float3 B = dp2perp * duv1.y + dp1perp * duv2.y;
         float maxLenSq = max(dot(T, T), dot(B, B));
-        if (maxLenSq > 1e-6) {
+        // Screen derivatives on small UV islands are much smaller than a texel.
+        if (effects.z > .5 && dot(B,B) > 1e-20f) strand = normalize(B);
+        if (materialFlags.x > .5 && maxLenSq > (effects.z > .5 ? 1e-20f : 1e-6f)) {
             float invmax = rsqrt(maxLenSq);
             float2 mapXY = (normalMap.Sample(diffuseSampler, input.uv).xy * 2.0f - 1.0f) * pbrParams.y;
             float lenXY = length(mapXY);
@@ -184,6 +187,8 @@ float4 PSMain(PSInput input) : SV_TARGET {
     float cutoff = pbrParams.w > 0.001f ? pbrParams.w : (materialFlags.w > .5 ? 0.40f : 0.0f);
     if (cutoff > 0.001f) clip(albedo.a - cutoff);
 
+    // Dense strands write depth first, then blend only the translucent fringe.
+    if (effects.z > 1.5f && albedo.a >= .83f) discard;
     float specSample = materialFlags.y > .5 ? specMap.Sample(diffuseSampler, input.uv).r : 0.0f;
     float roughness = materialFlags.y > .5
         ? clamp(lerp(pbrParams.x, 0.34f, specSample * 0.72f), 0.25f, 0.95f)
@@ -201,6 +206,15 @@ float4 PSMain(PSInput input) : SV_TARGET {
     colour += EvalDirectLight(n, viewDir, normalize(rimDirIntensity.xyz), rimColor.rgb, rimDirIntensity.w, albedo.rgb, f0, a2);
     colour += EvalRoomEnv(n, viewDir, albedo.rgb, f0, roughness, pbrParams.z);
 
+    if (effects.z > .5) {
+        float3 h = normalize(viewDir + normalize(keyDirIntensity.xyz));
+        float longitudinal = dot(strand, h);
+        float highlight = pow(saturate(1.0f - longitudinal * longitudinal), 22.0f);
+        float wrap = saturate(.5f + .5f * dot(n, normalize(keyDirIntensity.xyz)));
+        float rim = pow(1.0f - saturate(dot(n,viewDir)), 3.0f);
+        colour += albedo.rgb * (.24f + .28f * wrap + .35f * rim);
+        colour += keyColor.rgb * (.008f + .045f * specSample) * highlight * wrap * dot(strand,strand);
+    }
     if (samplerFlags.z > .5 && effects.x > 0.0f) {
         float mask = samplerFlags.y > .5 ? maskMap.Sample(diffuseSampler, input.uv).r : 1.0f;
         float fresnel = pow(1.0f - saturate(abs(dot(n, viewDir))), 3.0f) * effects.x * mask;
@@ -2533,9 +2547,13 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
                 var skinPipelineBound = false;
                 var anyNonHitbox = sortedDrawOrder.Any(m => !m.IsHitboxMesh);
                 context.RSSetState(wireframe ? wireState : solidState);
-                for (var i = 0; i < sortedDrawOrder.Length; i++)
+                int firstHair = sortedDrawOrder.Length;
+                // Hair is the final group in DrawOrder. Replay just this group for edges.
+                for (int pass = 0; pass <= 1; pass++)
+                for (var i = pass == 0 ? 0 : firstHair; i < sortedDrawOrder.Length; i++)
                 {
                     var mesh = sortedDrawOrder[i];
+                    if (pass == 1 && !mesh.IsHair) continue;
                     // Normal-only and specular-only decals have no diffuse pass.
                     if (scene?.IsWorld == true && !wireframe)
                     {
@@ -2567,7 +2585,8 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
                         camData.ModelTransform = lastModelTransform;
                         context.UpdateSubresource(in camData, cameraBuffer);
                     }
-                    var isHair = mesh.IsHair;
+                    var isHair = mesh.IsHair && !wireframe && materialDisplayMode == 0;
+                    if (isHair && i < firstHair) firstHair = i;
                     var isHead = string.Equals(mesh.ComponentName, "head", StringComparison.OrdinalIgnoreCase);
                     var isSkinBody = mesh.IsPedMesh &&
                         (string.Equals(mesh.ComponentName, "uppr", StringComparison.OrdinalIgnoreCase) ||
@@ -2575,7 +2594,7 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
                     var roughness = mesh.IsVehiclePaint ? .32f : isHair ? 0.65f : (isHead || isSkinBody ? 0.74f : 0.80f);
                     var normalScale = isHair ? 0.70f : (isHead ? 0.50f : (isSkinBody ? 0.75f : 0.85f));
                     var envMult = mesh.IsVehiclePaint ? 1.25f : (isHead || isSkinBody) ? 0.70f : (isHair ? 0.85f : 1.00f);
-                    var alphaCutoff = isHair ? 0.12f : (mesh.IsCutout ? 0.40f : (mesh.IsTransparent ? 0.02f : 0f));
+                    var alphaCutoff = isHair ? (pass == 0 ? .83f : .035f) : (mesh.IsCutout ? 0.40f : (mesh.IsTransparent ? 0.02f : 0f));
 
                     context.PSSetShaderResource(0, !string.IsNullOrWhiteSpace(diffuseOverridePath) ? diffuseView : (mesh.DiffuseView ?? diffuseView));
                     context.PSSetShaderResource(1, mesh.NormalView);
@@ -2588,8 +2607,9 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
                         var cull = mesh.PreferBackfaceCulling && !mesh.IsTransparent && !isHair && !mesh.IsCutout && !mesh.IsDecal && solidBackCullState != null && effectiveTransform.GetDeterminant() > 0f;
                         context.RSSetState(cull ? solidBackCullState : solidState);
                     }
-                    context.OMSetBlendState((mesh.IsTransparent || isHair) ? alphaBlendState : null);
-                    context.OMSetDepthStencilState((mesh.IsTransparent || isHair) ? depthReadState : null, 0);
+                    bool blend = isHair ? pass == 1 : mesh.IsTransparent;
+                    context.OMSetBlendState(blend ? alphaBlendState : null);
+                    context.OMSetDepthStencilState(blend ? depthReadState : null, 0);
                     var isMissingDiffGlass = mesh.IsTransparent && string.IsNullOrWhiteSpace(diffuseOverridePath) && mesh.DiffuseView == null;
                     var isWeaponMesh = (preparedScene?.Scene?.IsWeapon == true && !mesh.IsPedMesh) ||
                                        (!string.IsNullOrEmpty(mesh.ModCategory) && mesh.ModCategory.StartsWith("weapon_att:", StringComparison.OrdinalIgnoreCase));
@@ -2615,7 +2635,7 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
                         HemiGround = new Vector4(groundRgb, sectionHeight),
                         CameraPos = new Vector4(cameraPosition, materialDisplayMode),
                         Flags = new Vector4(mesh.NormalView != null ? 1 : 0, mesh.SpecView != null ? 1 : 0, Math.Clamp(mesh.EmissiveStrength, 0, 4) * .35f, mesh.IsCutout ? 1 : 0),
-                        Effects = new Vector4(mesh.EnvironmentView != null ? .24f : 0, mesh.IsTransparent ? 1 : 0, isHair ? 1f : 0f, dirtMask ? 2 : mesh.IsDecal ? 1 : 0),
+                        Effects = new Vector4(mesh.EnvironmentView != null ? .24f : 0, mesh.IsTransparent ? 1 : 0, isHair ? 1f + pass : 0f, dirtMask ? 2 : mesh.IsDecal ? 1 : 0),
                         Samplers = new Vector4(mesh.DetailView != null ? 1 : 0, mesh.MaskView != null ? 1 : 0, mesh.EnvironmentView != null ? 1 : 0, glassMode),
                         PbrParams = new Vector4(roughness, normalScale, baseEnvIntensity * envMult, alphaCutoff)
                     };
@@ -3000,7 +3020,8 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
             shaderHash == 3509415558u;
 
         private static bool IsHairMesh(string componentName, string shader, uint shaderHash = 0) =>
-            shaderHash == 3429132064u ||
+            // ped_hair_cutout_alpha, ped_hair_spiked, ped_hair, ped_hair_cutout, ped_hair_alpha.
+            shaderHash is 3429132064u or 100720695u or 169565798u or 791066008u or 3097331435u ||
             string.Equals(componentName, "hair", StringComparison.OrdinalIgnoreCase) ||
             (!string.IsNullOrEmpty(shader) && shader.IndexOf("hair", StringComparison.OrdinalIgnoreCase) >= 0);
 

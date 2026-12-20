@@ -123,13 +123,24 @@ internal sealed class StudioWorldScene(StudioWorldIndex index, StudioPreview loa
         if (!thumbnail) ResolveSharedSamplers();
         if (missing.Count > 0) message += "Не удалось загрузить " + string.Join(", ", missing.Take(4)) + (missing.Count > 4 ? "…" : ".");
         if (limited) message += (message.Length > 0 ? "\n" : "") + "Достигнут лимит детализации сцены.";
-        var untextured = scene.Meshes.Count(m => string.IsNullOrEmpty(m.TextureFile)
-            && m.Textures.Any(t => t.SamplerName?.StartsWith("DiffuseSampler", StringComparison.OrdinalIgnoreCase) == true));
-        if (untextured > 0) message += (message.Length > 0 ? "\n" : "") + $"Частей без основной текстуры — {untextured:N0}.";
+        var untextured = scene.Meshes.Where(m => string.IsNullOrEmpty(m.TextureFile)
+            && m.Textures.Any(t => BaseSampler(t.SamplerName))).ToArray();
+        if (untextured.Length > 0)
+        {
+            var names = untextured.SelectMany(m => m.Textures.Where(t => BaseSampler(t.SamplerName))
+                .Select(t => $"{m.ComponentName} → {t.Name}")).Distinct().Take(3);
+            message += (message.Length > 0 ? "\n" : "") + $"Частей без основной текстуры — {untextured.Length:N0}.\n"
+                + string.Join("\n", names);
+        }
         var info = new Info(targets.ToArray(), message, interior, usedPacks.Order(StringComparer.OrdinalIgnoreCase).ToArray());
         var stats = $"Объекты  {rendered:N0} / {total:N0}   ·   Треугольники  {scene.TriangleCount:N0}";
         return new(rendered == 0 ? null : NativeModelRenderer.PrepareScene(scene, token), null, choices, stats, World: info);
     }
+
+    private static bool BaseSampler(string name) =>
+        name?.StartsWith("DiffuseSampler", StringComparison.OrdinalIgnoreCase) == true ||
+        string.Equals(name, "TextureSampler_layer0", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(name, "FoamSampler", StringComparison.OrdinalIgnoreCase);
 
     // Some packs split a shared dictionary across several archives. Only reuse
     // unambiguous sampler names already loaded from the same model archive.
@@ -161,7 +172,7 @@ internal sealed class StudioWorldScene(StudioWorldIndex index, StudioPreview loa
             if (string.IsNullOrEmpty(t.Name) || !string.IsNullOrEmpty(t.FileName)) continue;
             if (!shared.TryGetValue((archives[mesh], t.Name.ToLowerInvariant()), out var file) || file == null) continue;
             t.FileName = file;
-            if (string.IsNullOrEmpty(mesh.TextureFile) && t.SamplerName?.Equals("DiffuseSampler", StringComparison.OrdinalIgnoreCase) == true)
+            if (string.IsNullOrEmpty(mesh.TextureFile) && BaseSampler(t.SamplerName))
                 mesh.TextureFile = file;
         }
     }

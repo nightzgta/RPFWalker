@@ -11,7 +11,7 @@ internal sealed class StudioPreview(ExplorerSettings settings)
     internal sealed record Preview(NativeModelRenderer.PreparedModelScene Scene, BitmapSource Image,
         string[] Choices, string Stats, WeaponPedAnimationController Controller = null,
         YcdPreviewEngine Animation = null, CodeWalker.GameFiles.Skeleton Skeleton = null, StudioPedParts Parts = null,
-        StudioWorldScene.Info World = null);
+        StudioWorldScene.Info World = null, StudioFile[] Dictionaries = null);
 
     internal byte[] Read(StudioFile file, CancellationToken token)
     {
@@ -42,7 +42,8 @@ internal sealed class StudioPreview(ExplorerSettings settings)
     {
         var variant = asset.Variants.FirstOrDefault();
         string identity = variant == null ? "embedded" : $"{variant.Stamp:X}-{variant.LocalName}";
-        return Path.Combine(Cache(asset.File), $"card-v2-{settings.GtaGen9}-{asset.Kind}-{identity}.png");
+        int version = asset.File.HasExtension(".yft") || asset.Kind is StudioKind.Hair or StudioKind.Ped or StudioKind.PedPart ? 3 : 2;
+        return Path.Combine(Cache(asset.File), $"card-v{version}-{settings.GtaGen9}-{asset.Kind}-{identity}.png");
     }
 
     private BitmapSource CachedThumbnail(StudioAsset asset)
@@ -97,10 +98,13 @@ internal sealed class StudioPreview(ExplorerSettings settings)
     }
 
     internal YcdPreviewEngine LoadAnimation(StudioFile file, CancellationToken token)
-        => YcdPreviewEngine.TryLoad(Local(file, token), file.Entry) is { Clips.Count: > 0 } engine
-            ? engine : throw new InvalidDataException("Нет доступных клипов YCD");
+    {
+        var engine = YcdPreviewEngine.TryLoad(Local(file, token), file.Entry);
+        engine?.PreparePedPreview(file.Entry, token);
+        return engine is { Clips.Count: > 0 } ? engine : throw new InvalidDataException("Нет доступных клипов PED в YCD");
+    }
 
-    internal Preview Load(StudioAsset asset, int index, int ped, bool thumbnail, CancellationToken token)
+    internal Preview Load(StudioAsset asset, int index, int ped, bool thumbnail, CancellationToken token, VehicleTextureIndex vehicles = null)
     {
         var file = asset.File;
         if (asset.Kind == StudioKind.Texture)
@@ -138,9 +142,10 @@ internal sealed class StudioPreview(ExplorerSettings settings)
         string preferred = ytd == null ? null : Local(ytd, token);
         string folder = Cache(file);
         // Keep the original GTA basename for shader matching, without copying the model to disk.
+        var dictionaries = vehicles?.Resolve(file, ytd);
         var scene = InProcessModelSceneLoader.LoadOrGetCached(Path.Combine(folder, file.LocalName), folder, out _,
-            token, preferred, () => Resource(file, token));
-        if (scene.Meshes.Count == 0) throw new InvalidDataException("Нет видимой геометрии");
+            token, preferred, () => Resource(file, token), dictionaries);
+        if (scene.Meshes.Count == 0 && scene.Bones.Count == 0) throw new InvalidDataException("Нет видимой геометрии");
         WeaponPedAnimationController animation = null;
         CodeWalker.GameFiles.Skeleton rig = null;
         if (ped > 0)
@@ -168,9 +173,22 @@ internal sealed class StudioPreview(ExplorerSettings settings)
         if (asset.Kind == StudioKind.Vehicle && scene.Meshes.Where(m => !m.IsHitboxMesh).Sum(m => m.Indices?.Length ?? 0) <= 12)
             throw new InvalidDataException("В YFT только заглушка без модели транспорта");
         var prepared = NativeModelRenderer.PrepareScene(scene, token);
+        if (asset.Kind == StudioKind.PedFragment && scene.Bones.Count > 0)
+        {
+            var min = scene.Bones[0].Position;
+            var max = min;
+            foreach (var bone in scene.Bones)
+            {
+                min = System.Numerics.Vector3.Min(min, bone.Position);
+                max = System.Numerics.Vector3.Max(max, bone.Position);
+            }
+            prepared.BoundsCenter = (min + max) * .5f;
+            prepared.BoundsRadius = MathF.Max(.12f, (max - min).Length() * .5f);
+        }
         if (scene.IsVehicleFragment || asset.Kind == StudioKind.Vehicle) NativeModelRenderer.FitVehicle(prepared);
         return new(prepared, null, choices,
-            $"Треугольники  {scene.TriangleCount:N0}  ·  Кости  {scene.Bones.Count:N0}", animation, null, rig, parts);
+            $"Треугольники  {scene.TriangleCount:N0}  ·  Кости  {scene.Bones.Count:N0}", animation, null, rig, parts,
+            Dictionaries: scene.IsVehicleFragment ? dictionaries : null);
     }
 
     internal static float? CameraAngle(StudioKind kind, bool mounted) => kind switch
@@ -183,7 +201,7 @@ internal sealed class StudioPreview(ExplorerSettings settings)
         StudioKind.Weapon or StudioKind.Attachment => 3.32f,
         >= StudioKind.Top and <= StudioKind.PedPart => 3.55f,
         StudioKind.Animation => .38f,
-        StudioKind.Ped => 3.48f,
+        StudioKind.Ped or StudioKind.PedFragment => 3.48f,
         _ => null
     };
 
@@ -199,7 +217,7 @@ internal sealed class StudioPreview(ExplorerSettings settings)
         renderer.SetLightingMode("Studio");
         renderer.SetBackdropMode(vehicle ? "graphite" : "transparent");
         if (vehicle) renderer.SetLightingAdjustments(1.16f, 2.15f, .72f, 320f, 40f, true);
-        else if (kind is StudioKind.PedPart or StudioKind.Glasses)
+        else if (kind is StudioKind.PedPart or StudioKind.Glasses or StudioKind.Hair)
             renderer.SetLightingAdjustments(1.35f, 2.35f, 1.05f, 320f, 40f, true);
     }
 
@@ -210,6 +228,8 @@ internal sealed class StudioPreview(ExplorerSettings settings)
         bool vehicle = preview.Scene.Scene.IsVehicleFragment || asset.Kind == StudioKind.Vehicle;
         ConfigureLighting(renderer, vehicle, asset.Kind);
         renderer.SetPreparedScene(preview.Scene);
+        bool skeleton = asset.Kind == StudioKind.PedFragment && preview.Scene.Scene.Bones.Count > 0;
+        renderer.SetSkeleton(skeleton);
         renderer.SetSectionHeight(preview.World?.Interior == true ? StudioWorldScene.CutHeight(preview.Scene, 60) : null);
         if (preview.Animation != null)
         {
@@ -234,7 +254,7 @@ internal sealed class StudioPreview(ExplorerSettings settings)
         };
         BitmapSource bitmap = null;
         var camera = new ModelRenderCamera(640, 360, zoom, ModelRenderCamera.DefaultFovRadians, vehicle || asset.IsWorld ? "graphite" : "transparent");
-        if (!renderer.CaptureOffscreen(null, camera, null, onBitmap: image => bitmap = image))
+        if (!renderer.CaptureOffscreen(null, camera, null, includeGrid: skeleton, onBitmap: image => bitmap = image))
             throw new InvalidOperationException("Не удалось отрисовать модель");
         return bitmap;
     }

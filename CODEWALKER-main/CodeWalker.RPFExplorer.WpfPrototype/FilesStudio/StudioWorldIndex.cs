@@ -107,9 +107,8 @@ internal sealed class StudioWorldIndex
         if (dictionary == null) yield break;
         yield return dictionary;
         var hash = JenkHash.GenHash(Path.GetFileNameWithoutExtension(dictionary.LocalName).ToLowerInvariant());
-        var visited = new HashSet<uint> { hash };
-        while (parents.TryGetValue(hash, out hash) && visited.Add(hash) && visited.Count <= 8)
-            if (Find(hash, ".ytd", dictionary) is { } parent) yield return parent;
+        foreach (var id in StudioCatalog.TextureParents(hash, parents))
+            if (Find(id, ".ytd", dictionary) is { } parent) yield return parent;
     }
 
     private List<Definition> Definitions(StudioFile[] group, bool gen9, bool rebuild, CancellationToken token)
@@ -236,6 +235,14 @@ internal sealed class StudioWorldIndex
             ?? Find(def.Asset, def.Fragment ? ".ydr" : ".yft", def.File);
     }
 
-    internal StudioFile Texture(Definition def, StudioFile model) =>
-        (def.Texture == 0 ? null : Find(def.Texture, ".ytd", model)) ?? Find(def.Asset, ".ytd", model);
+    internal StudioFile Texture(Definition def, StudioFile model)
+    {
+        // A YTYP can refer to a virtual TXD. Its parent in gtxd.ymt is
+        // meaningful even when the child has no physical YTD on disk.
+        var hash = def.Texture != 0 ? def.Texture : def.Asset;
+        if (Find(hash, ".ytd", model) is { } own) return own;
+        foreach (var id in StudioCatalog.TextureParents(hash, parents))
+            if (Find(id, ".ytd", model) is { } parent) return parent;
+        return hash != def.Asset ? Find(def.Asset, ".ytd", model) : null;
+    }
 }

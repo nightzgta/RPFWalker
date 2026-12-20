@@ -172,6 +172,13 @@ internal static partial class StudioCatalog
                 result.AddRange(ordered.ThenBy(a => a.Kind == StudioKind.Animation && !a.File.LocalName.StartsWith("move_", StringComparison.OrdinalIgnoreCase))
                     .ThenBy(a => a.Title, IgnoreCase).ThenBy(a => a.File.Pack, IgnoreCase));
         }
+        // Preserve the per-category preference within each release. Unknown custom
+        // packs retain their original ordering, with no filesystem date guesses.
+        var ranks = result.Select(a => a.File.Pack).Distinct(IgnoreCase)
+            .ToDictionary(p => p, ReleaseOrder, IgnoreCase);
+        if (ranks.Values.Distinct().Skip(1).Any())
+            result = result.GroupBy(a => ranks[a.File.Pack]).OrderBy(release => release.Key)
+                .SelectMany(release => release).ToList();
         return result;
     }
 

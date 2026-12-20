@@ -81,6 +81,48 @@ internal static partial class StudioCatalog
 
     internal sealed record Source(string Path, long Size, long Modified);
 
+    // Release chronology differs from dlclist.xml (e.g. Business loads before Christmas).
+    // Updated packs and their Gen9 equivalents share their release slot.
+    private static readonly Dictionary<string, int> Releases = (
+        "mpbeach mpchristmas mpvalentines mpbusiness mpbusiness2 mphipster mpindependence mppilot mplts " +
+        "spupgrade mppatchesng patchday1ng patchday2ng mpchristmas2 patchday2bng mpheist patchday3ng patchday4ng " +
+        "mpluxe patchday5ng mpluxe2 patchday6ng mpreplay patchday7ng mplowrider mphalloween patchday8ng " +
+        "mpapartment mpxmas_604490 mpjanuary2016 mpvalentines2 patchday9ng mplowrider2 mpexecutive patchday10ng " +
+        "mpstunt patchday11ng mpbiker patchday12ng mpimportexport patchday13ng mpspecialraces patchday14ng " +
+        "mpgunrunning patchday15ng mpsmuggler patchday16ng mpchristmas2017 patchday17ng mpassault mpairraces " +
+        "patchday18ng mpbattle patchday19ng mpchristmas2018 patchday20ng mpvinewood patchday21ng mpheist3 " +
+        "patchday22ng mpsum patchday23ng mpheist4 patchday24ng mptuner patchday25ng mpsecurity patchday26ng " +
+        "mpg9ec patchdayg9ecng mpsum2 patchday27ng mpchristmas3 patchday28ng")
+        .Split(' ').Select((key, index) => (key, index)).ToDictionary(x => x.key, x => x.index + 1, StringComparer.OrdinalIgnoreCase);
+
+    internal static bool BaseArchive(string pack) => pack.EndsWith(".rpf", StringComparison.OrdinalIgnoreCase)
+        && (pack.StartsWith("x64", StringComparison.OrdinalIgnoreCase) || pack.StartsWith("update", StringComparison.OrdinalIgnoreCase)
+            || pack.Equals("common.rpf", StringComparison.OrdinalIgnoreCase));
+
+    internal static int ReleaseOrder(string pack)
+    {
+        if (BaseArchive(pack) || pack.Equals("basegame", StringComparison.OrdinalIgnoreCase)) return 0;
+        if (Releases.TryGetValue(pack, out int original)) return original;
+        var name = pack.Replace("_g9ec", "", StringComparison.OrdinalIgnoreCase)
+            .Replace("g9ecng", "ng", StringComparison.OrdinalIgnoreCase);
+        if (Releases.TryGetValue(name, out int rank)) return rank;
+        int prefix = name.StartsWith("mp", StringComparison.OrdinalIgnoreCase) ? 2 :
+            name.StartsWith("patch", StringComparison.OrdinalIgnoreCase) ? 5 : 0;
+        if (prefix != 0 && name.Length == prefix + 7 && name[prefix + 4] == '_' &&
+            int.TryParse(name.AsSpan(prefix, 4), out int year) && year >= 2023 &&
+            int.TryParse(name.AsSpan(prefix + 5), out int part) && part >= 0)
+            return year * 100 + part;
+        return int.MaxValue;
+    }
+
+    internal static IEnumerable<uint> TextureParents(uint hash, IReadOnlyDictionary<uint, uint> parents)
+    {
+        if (!parents.ContainsKey(hash)) yield break;
+        var visited = new HashSet<uint> { hash };
+        while (parents.TryGetValue(hash, out hash) && hash != 0 && visited.Add(hash) && visited.Count <= 16)
+            yield return hash;
+    }
+
     internal const string RootFiles = "Файлы в корне";
 
     internal static string PackFor(string root, string source)

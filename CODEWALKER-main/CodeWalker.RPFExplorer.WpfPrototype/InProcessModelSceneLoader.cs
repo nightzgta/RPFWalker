@@ -48,7 +48,8 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             out bool cacheHit,
             CancellationToken cancellationToken = default,
             string preferredYtdPath = null,
-            Func<RpfPreviewResource> readArchiveModel = null)
+            Func<RpfPreviewResource> readArchiveModel = null,
+            StudioFile[] vehicleFiles = null)
         {
             if (string.IsNullOrWhiteSpace(extractedPath)) throw new ArgumentNullException(nameof(extractedPath));
             var fullPath = Path.GetFullPath(extractedPath);
@@ -59,6 +60,8 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             var cacheKey = fullPreferredYtd != null ? $"{fullPath}|ytd:{fullPreferredYtd}" : fullPath;
 
             cancellationToken.ThrowIfCancellationRequested();
+            if (vehicleFiles != null)
+                foreach (var file in vehicleFiles) cacheKey += $"|vehicle:{file.FullPath}:{file.Stamp:X}";
             var dependencyStamp = ComputeDependencyStampTicks(fullPath, fullPreferredYtd);
 
             lock (cacheLock)
@@ -79,7 +82,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             }
 
             cacheHit = false;
-            var built = BuildScene(fullPath, sceneDirectory, cancellationToken, fullPreferredYtd, readArchiveModel);
+            var built = BuildScene(fullPath, sceneDirectory, cancellationToken, fullPreferredYtd, readArchiveModel, vehicleFiles);
 
             lock (cacheLock)
             {
@@ -173,7 +176,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             }
         }
 
-        private static NativeModelScene BuildScene(string fullPath, string sceneDirectory, CancellationToken cancellationToken, string preferredYtdPath, Func<RpfPreviewResource> readArchiveModel)
+        private static NativeModelScene BuildScene(string fullPath, string sceneDirectory, CancellationToken cancellationToken, string preferredYtdPath, Func<RpfPreviewResource> readArchiveModel, StudioFile[] vehicleFiles)
         {
             cancellationToken.ThrowIfCancellationRequested();
             EnsureKnownVehicleShadersInJenkIndex();
@@ -192,7 +195,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             var session = adapter.Open(entry, resource.Data);
             var parseMs = resourceWatch.Elapsed.TotalMilliseconds;
             resourceWatch.Restart();
-            var result = BuildSceneFromSession(fullPath, sceneDirectory, cancellationToken, preferredYtdPath, adapter, session);
+            var result = BuildSceneFromSession(fullPath, sceneDirectory, cancellationToken, preferredYtdPath, adapter, session, vehicleFiles: vehicleFiles);
             AppLog.Write(FormattableString.Invariant(
                 $"[MODEL_VIEWER] {name} resourceReadMs={readMs:F1} resourceUnpackMs={unpackMs:F1} resourceParseMs={parseMs:F1} sceneBuildMs={resourceWatch.Elapsed.TotalMilliseconds:F1}"));
             return result;
@@ -222,7 +225,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         private static NativeModelScene BuildSceneFromSession(string fullPath, string sceneDirectory, CancellationToken cancellationToken,
             string preferredYtdPath, ModelViewerSceneAdapter adapter, ModelViewerSession session,
             IReadOnlyList<Texture> worldTextures = null, Func<Texture, NativeTexturePixels> decode = null,
-            HashSet<uint> drawables = null)
+            HashSet<uint> drawables = null, StudioFile[] vehicleFiles = null)
         {
             var name = Path.GetFileName(fullPath);
             var propCorrection = session.UsePreviewOrientationCorrection || ModelTextureMatcher.NeedsPropOrientationCorrection(name)
@@ -429,6 +432,18 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             var hasVehicleShader = session.Materials.Any(m =>
                 ((m?.ShaderFileName ?? m?.ShaderName) ?? string.Empty).IndexOf("vehicle_", StringComparison.OrdinalIgnoreCase) >= 0);
             scene.IsVehicleFragment = isFragmentDocument && (hasVehicleBone || hasVehicleShader);
+            if (scene.IsVehicleFragment && vehicleFiles != null)
+            {
+                foreach (var file in vehicleFiles)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    foreach (var texture in VehicleTextureLibrary.Read(file, cancellationToken))
+                    {
+                        var key = ModelTextureMatcher.NormalizeTextureKey(texture.Name);
+                        if (!string.IsNullOrEmpty(key)) siblingTexturesByKey.TryAdd(key, (texture, file.LocalName));
+                    }
+                }
+            }
 
             var fragChildByDrawable = new Dictionary<DrawableBase, FragPhysTypeChild>(ReferenceEqualityComparer.Instance);
             var damagedChildDrawables = new HashSet<DrawableBase>(ReferenceEqualityComparer.Instance);
@@ -645,9 +660,10 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 var primary = exportedTextures.FirstOrDefault(x => IsAllowedVehiclePrimary(x) && IsDiffuseSampler(x.Item.SamplerName));
                 if (worldTextures != null && string.IsNullOrEmpty(primary.Key))
                 {
-                    // Terrain materials store the base colour in layer 0.
+                    // Terrain and water foam have their own base-colour samplers.
                     primary = exportedTextures.FirstOrDefault(x => !string.IsNullOrEmpty(x.Key) &&
-                        string.Equals(x.Item.SamplerName, "TextureSampler_layer0", StringComparison.OrdinalIgnoreCase));
+                        (string.Equals(x.Item.SamplerName, "TextureSampler_layer0", StringComparison.OrdinalIgnoreCase) ||
+                         string.Equals(x.Item.SamplerName, "FoamSampler", StringComparison.OrdinalIgnoreCase)));
                 }
                 if (string.IsNullOrEmpty(primary.Key))
                 {
@@ -831,7 +847,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 AppendFragmentHitboxMeshes(scene, fragment, propCorrection);
             }
 
-            var skeleton = visibleMeshes.Select(x => x.OwnerDrawable?.Skeleton).FirstOrDefault(x => x?.Bones?.Items != null);
+            var skeleton = visibleMeshes.Select(x => x.OwnerDrawable?.Skeleton).FirstOrDefault(x => x?.Bones?.Items != null) ?? primarySkeleton;
             var bones = skeleton?.Bones?.Items;
             if (bones != null)
             {

@@ -15,6 +15,36 @@ static void Check(bool ok, string description)
     if (!ok) throw new Exception(description);
 }
 
+string[] timeline = ["x64v.rpf", "mpbeach", "mpChristmas", "mpvalentines", "mpbusiness", "mpbusiness2",
+    "mphipster", "mpindependence", "mppilot", "mplts", "mpchristmas2", "mpheist", "mpluxe", "mpluxe2",
+    "mpreplay", "mplowrider", "mphalloween", "mpapartment", "mpxmas_604490", "mpsecurity", "mp2023_02", "mp2024_01", "custom"];
+Check(timeline.Reverse().OrderBy(StudioCatalog.ReleaseOrder).SequenceEqual(timeline), "release order");
+Check(StudioCatalog.ReleaseOrder("mp2025_02_g9ec") == StudioCatalog.ReleaseOrder("mp2025_02"), "Gen9 order");
+
+var vehicleIndex = new VehicleTextureIndex();
+var exterior = Entry("exterior.ytd");
+var cabin = Entry("cabin.ytd", root + @"\beta\dlc.rpf");
+var shared = Entry("vehshare.ytd", @"D:\Game\x64e.rpf");
+vehicleIndex.Add(Entry("vehicles.meta"), true, """
+    <CVehicleModelInfo__InitDataList>
+        <InitDatas><Item><modelName>test</modelName><txdName>exterior</txdName></Item></InitDatas>
+        <txdRelationships>
+            <Item><child>exterior</child><parent>cabin</parent></Item>
+            <Item><child>cabin</child><parent>exterior</parent></Item>
+        </txdRelationships>
+    </CVehicleModelInfo__InitDataList>
+    """);
+vehicleIndex.Add(cabin, true);
+vehicleIndex.Add(exterior, true);
+vehicleIndex.Add(shared, false);
+vehicleIndex.Add(Entry("cabin.ytd", @"D:\Game\x64e.rpf"), false);
+Check(vehicleIndex.Resolve(Entry("test_hi.yft")).SequenceEqual([exterior, cabin, shared]), "HD alias, cross-pack parent, cycle and shared fallback");
+Check(vehicleIndex.Resolve(Entry("test.yft"), exterior).SequenceEqual([cabin, shared]), "preferred dictionary only once");
+
+var txdParents = new Dictionary<uint, uint> { [10] = 20, [20] = 30, [30] = 20 };
+Check(StudioCatalog.TextureParents(10, txdParents).SequenceEqual(new uint[] { 20, 30 }), "virtual TXD parents and parent cycle");
+Check(!StudioCatalog.TextureParents(99, txdParents).Any(), "unknown TXD");
+
 var placement = new StudioPlacement(new(2, 2, 4), Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 2), new(10, 20, 30));
 Check(Vector3.Distance(placement.Point(new(1, 0, 1)), new(10, 34, -22)) < .0001f, "GTA scale, world rotation, translation, Y up");
 Check(Vector3.Distance(placement.Normal(new(1, 0, 1)), Vector3.Normalize(new(0, 1, -2))) < .0001f, "inverse transpose for normal");

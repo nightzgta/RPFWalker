@@ -234,7 +234,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                             nativeReadMs += readWatch.Elapsed.TotalMilliseconds;
                             if (resource != null) SetModelSize(resource.PackedSize);
                             return resource;
-                        } : null);
+                        } : null, vehicleFiles: VehicleTextureLibrary.ForViewer(sourceArchivePath, sourcePath, extractedPath, token));
                 }
                 try
                 {
