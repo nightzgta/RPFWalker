@@ -212,7 +212,9 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             string preferredYtdPath, ModelViewerSceneAdapter adapter, ModelViewerSession session)
         {
             var name = Path.GetFileName(fullPath);
-            var propCorrection = session.UsePreviewOrientationCorrection || ModelTextureMatcher.NeedsPropOrientationCorrection(name);
+            var propCorrection = session.UsePreviewOrientationCorrection || ModelTextureMatcher.NeedsPropOrientationCorrection(name)
+                || (session.Ydd != null && name.EndsWith("_p.ydd", StringComparison.OrdinalIgnoreCase) &&
+                    session.Ydd.Dict?.Keys.Any(StudioPedParts.IsProp) == true);
 
             Texture diffuseTexture = null;
 
@@ -425,6 +427,11 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 }
             }
 
+            var drawableHashes = new Dictionary<DrawableBase, uint>();
+            if (session.Ydd?.Dict != null)
+                foreach (var (hash, drawable) in session.Ydd.Dict)
+                    if (drawable != null) drawableHashes[drawable] = hash;
+
             var visibleMeshes = session.Meshes
                 .Where(m => m?.OwnerDrawable == null || !damagedChildDrawables.Contains(m.OwnerDrawable))
                 .ToList();
@@ -448,6 +455,8 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 var nativeMesh = new NativeMesh
                 {
                     Name = item.DisplayName ?? "Mesh",
+                    DrawableName = (item.OwnerDrawable as Drawable)?.Name,
+                    DrawableHash = item.OwnerDrawable == null ? 0 : drawableHashes.GetValueOrDefault(item.OwnerDrawable),
                     Material = item.MaterialName ?? "Material",
                     Shader = material?.ShaderName ?? item.MaterialName ?? "Shader",
                     ShaderFileName = material?.ShaderFileName ?? string.Empty,
@@ -503,7 +512,8 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                             resolvedTex = prefExact.Texture;
                             resolvedSource = prefExact.SourceName;
                         }
-                        else if (preferredPrimaryDiffuse != null &&
+                        // Vehicle dictionaries contain unrelated surfaces. Leave missing samplers to shared textures and material fallbacks.
+                        else if (!scene.IsVehicleFragment && preferredPrimaryDiffuse != null &&
                             (IsDiffuseSampler(textureItem.SamplerName) ||
                              IsColourTextureName(textureItem.DisplayName) ||
                              string.Equals(textureItem.DisplayName, "Base_color", StringComparison.OrdinalIgnoreCase)))

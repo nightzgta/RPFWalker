@@ -42,6 +42,37 @@ Check(catalog.Count(a => a.Kind == PedPart) == 2, "NPC parts");
 Check(catalog.Single(a => a.Kind == Other).File.Name == "mystery.yft", "unknown fragment");
 Check(catalog.Count(a => a.Kind == Tuning) == 1 && catalog.Count(a => a.Kind == Animation) == 1, "mods and YCD");
 Check(catalog.Count(a => a.Kind == Texture) == 6, "YTDs remain browseable");
-Check(catalog.Where(a => a.UseVehicleViewer).Select(a => a.File.Name).Order()
-    .SequenceEqual(new[] { "mystery.yft", "sedan.yft" }), "native vehicle viewer for cars and unclassified YFTs only");
-Console.WriteLine("Studio catalog checks passed.");
+Check(StudioCatalog.PackFor(@"D:\Game", @"D:\Game\x64e.rpf") == "x64e.rpf", "base game archive");
+Check(StudioCatalog.PackFor(@"D:\Game", dlc) == "alpha", "pack from GTA root");
+Check(!StudioCatalog.ValidEntry(@"dlc.rpf\..\outside.ydr") && !StudioCatalog.ValidEntry(@"C:\outside.ydr"), "entry scope");
+
+string index = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".bin");
+var source = new StudioCatalog.Source(dlc, 120, 304);
+try
+{
+    var archive = StudioCatalog.Build(files.Where(f => f.Source == dlc).ToList(), default);
+    StudioIndex.Write(index, source, false, archive, default);
+    var restored = StudioIndex.Read(index, source, false, 1, default);
+    Check(restored.Count == archive.Count, "index count");
+    for (int i = 0; i < restored.Count; i++)
+    {
+        var a = restored[i];
+        var b = archive[i];
+        Check(a.File.FullPath == b.File.FullPath && a.File.Pack == b.File.Pack && a.Kind == b.Kind &&
+              a.Title == b.Title && a.Gender == b.Gender && a.File.Size == b.File.Size &&
+              a.Variants.Select(v => v.FullPath).SequenceEqual(b.Variants.Select(v => v.FullPath)), "index round trip");
+    }
+    Check(StudioIndex.Read(index, source with { Modified = 305 }, false, 1, default) == null, "changed date");
+    Check(StudioIndex.Read(index, source with { Size = 121 }, false, 1, default) == null, "changed size");
+    Check(StudioIndex.Read(index, source, true, 1, default) == null, "different generation");
+    using (var stream = File.OpenWrite(index)) stream.SetLength(stream.Length - 1);
+    Check(StudioIndex.Read(index, source, false, 1, default) == null, "truncated index");
+    try
+    {
+        StudioIndex.Write(index, source, false, archive, new CancellationToken(true));
+        throw new Exception("write was not cancelled");
+    }
+    catch (OperationCanceledException) { }
+}
+finally { File.Delete(index); }
+Console.WriteLine("Studio catalog and index checks passed.");

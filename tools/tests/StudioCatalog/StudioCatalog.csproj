@@ -6,5 +6,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../../CODEWALKER-main/CodeWalker.RPFExplorer.WpfPrototype/FilesStudio/StudioCatalog.cs" Link="StudioCatalog.cs" />
+    <Compile Include="../../../CODEWALKER-main/CodeWalker.RPFExplorer.WpfPrototype/FilesStudio/StudioIndex.cs" Link="StudioIndex.cs" />
   </ItemGroup>
 </Project>

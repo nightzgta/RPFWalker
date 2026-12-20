@@ -33,19 +33,6 @@ public partial class StudioCard : UserControl
         Label.Text = asset.Kind switch { StudioKind.Texture => "Текстура", StudioKind.Animation => "Клип", _ => "Расцветка" };
         Open.ToolTip = asset.File.FullPath;
         Open.Click += (_, _) => open(asset);
-        if (asset.UseVehicleViewer)
-        {
-            Variants.Visibility = Visibility.Collapsed;
-            VehicleActions.Visibility = Visibility.Visible;
-            if (asset.Kind != StudioKind.Vehicle) OpenVehicle.Content = "Model Viewer  ↗";
-            OpenVehicle.Click += (_, _) => open(asset);
-            CopyVehiclePaths.Click += (_, _) =>
-            {
-                string paths = asset.File.FullPath + (asset.Texture == null ? "" : Environment.NewLine + asset.Texture.FullPath);
-                try { Clipboard.SetText(paths); }
-                catch (Exception error) { CopyVehiclePaths.ToolTip = error.Message; }
-            };
-        }
         Star.Click += (_, _) => favorite(asset);
         Favorite(saved);
         ShowChoices(asset.Variants.Select(v => Path.GetFileNameWithoutExtension(v.LocalName)).ToArray());
@@ -94,7 +81,7 @@ public partial class StudioCard : UserControl
         Busy.Visibility = Visibility.Collapsed;
         Picture.Source = bitmap;
         ShowChoices(choices);
-        Hint.Text = error == null ? "" : "Нет превью";
+        Hint.Text = error == null ? "" : error.StartsWith("В YFT только") ? "Нет геометрии транспорта" : "Нет превью";
         Open.ToolTip = error == null ? Asset.File.FullPath : error + "\n" + Asset.File.FullPath;
     }
 

@@ -51,7 +51,7 @@ public partial class FilesStudioWindow : Window
     private readonly ExplorerSettings settings;
     private readonly Func<StudioFile,Task> openViewer;
     private readonly StudioPreview loader;
-    private readonly NativeModelRenderer thumbnails;
+    private NativeModelRenderer thumbnails;
     private readonly SemaphoreSlim pending = new(1);
     private readonly Dictionary<(StudioAsset, int), (BitmapSource Image, string[] Choices)> cache = new();
     private readonly Dictionary<int, StudioCard> visible = new();
@@ -60,6 +60,8 @@ public partial class FilesStudioWindow : Window
     private readonly string savedPath = Path.Combine(ExplorerSettings.SettingsFolderPath, "files-studio.json");
     private sealed record Preferences(string Root, string[] Favorites);
     private CancellationTokenSource scan;
+    private List<StudioCatalog.Source> manifest;
+    private bool indexedGen9;
     private StudioKind category;
     private string root, pack, gender, extension;
     private string warnings;
@@ -67,6 +69,7 @@ public partial class FilesStudioWindow : Window
     private int density = 1;
     private List<StudioAsset> entries = [], filtered = [];
     private Dictionary<string,int> counts = new();
+    private readonly int[] categoryCounts = new int[Navigation.Length];
 
     internal FilesStudioWindow(string initial, ExplorerSettings settings, Func<StudioFile,Task> openViewer)
     {
@@ -74,9 +77,7 @@ public partial class FilesStudioWindow : Window
         this.settings = settings;
         this.openViewer = openViewer;
         loader = new(settings);
-        thumbnails = new(ThumbnailStage, renderOnDemand: true);
-        thumbnails.SetGrid(false);
-        thumbnails.SetLightingMode("Studio");
+
         Width = Math.Min(Width, SystemParameters.WorkArea.Width * .96);
         Height = Math.Min(Height, SystemParameters.WorkArea.Height * .95);
         if (Width < 1130) PackWidth.Width = new GridLength(182);
@@ -88,9 +89,9 @@ public partial class FilesStudioWindow : Window
             if (saved?.Favorites != null) favorites.UnionWith(saved.Favorites);
         }
         catch (Exception ex) { AppLog.Write("[Studio] " + ex.Message); }
-        root = new[] { initial, saved?.Root, DefaultDlc, settings.GtaPath }.FirstOrDefault(IsSource);
+        root = new[] { initial, saved?.Root, settings.GtaPath, DefaultDlc }.FirstOrDefault(IsSource);
         debounce.Tick += (_, _) => { debounce.Stop(); Apply(); };
-        Loaded += (_, _) => { if (root != null) LoadRoot(root); else Apply(); };
+        SourceInitialized += (_, _) => { if (root != null) LoadRoot(root); else Apply(); };
         Closed += (_, _) =>
         {
             closed = true;
@@ -99,7 +100,7 @@ public partial class FilesStudioWindow : Window
             scan?.Dispose();
             ClearCards();
             StopDetail();
-            thumbnails.Dispose();
+            thumbnails?.Dispose();
         };
     }
 
@@ -117,7 +118,7 @@ public partial class FilesStudioWindow : Window
         catch (Exception ex) { Status.Text = "Не удалось сохранить избранное · " + ex.Message; }
     }
 
-    private async void LoadRoot(string path)
+    private async void LoadRoot(string path, bool rebuild = false)
     {
         if (closed || !IsSource(path)) { Status.Text = "Выберите папку или RPF"; return; }
         bool refresh = string.Equals(path, root, StringComparison.OrdinalIgnoreCase);
@@ -131,7 +132,29 @@ public partial class FilesStudioWindow : Window
         LocationIcon.Source = ExplorerIconCache.Get(Directory.Exists(root) ? "folder" : "rpf");
         SourceName.ToolTip = root;
         scanning = true;
+        bool gen9 = settings.GtaGen9;
+        var previous = manifest;
+        if (refresh && !rebuild && previous != null && gen9 == indexedGen9)
+        {
+            try
+            {
+                bool unchanged = await Task.Run(() => StudioCatalog.Sources(current, token).SequenceEqual(previous), token);
+                token.ThrowIfCancellationRequested();
+                if (unchanged)
+                {
+                    scanning = false;
+                    Status.Text = $"Индекс актуален  ·  {filtered.Count:N0} из {entries.Count:N0} файлов   ·   {root}";
+                    return;
+                }
+            }
+            catch (OperationCanceledException) { return; }
+            catch (Exception ex) { AppLog.Write("[Studio] " + ex.Message); }
+        }
+        if (token.IsCancellationRequested) return;
+        manifest = null;
+        var sources = new List<StudioCatalog.Source>();
         entries = [];
+        ClearCards();
         if (!refresh)
         {
             pack = null;
@@ -141,12 +164,25 @@ public partial class FilesStudioWindow : Window
         Apply();
         Status.Text = "Поиск файлов…";
         var errors = new List<string>();
-        var progress = new Progress<string>(message => { if (!token.IsCancellationRequested && scanning) Status.Text = message; });
+        var progress = new Progress<StudioCatalog.Batch>(batch =>
+        {
+            if (token.IsCancellationRequested || !scanning) return;
+            entries.AddRange(batch.Added);
+            Status.Text = $"Индексация  ·  {entries.Count:N0} файлов  ·  {batch.Completed} источников  ·  из кэша {batch.Cached}";
+            Apply(maintainScroll: true, added: batch.Added);
+        });
         try
         {
-            var result = await Task.Run(() => StudioCatalog.Scan(current, settings.GtaPath, settings.GtaGen9, progress, errors, token), token);
+            var result = await Task.Run(() => StudioCatalog.Scan(current, settings.GtaPath, gen9, progress, sources, errors, token, rebuild), token);
             token.ThrowIfCancellationRequested();
-            entries = result;
+            if (errors.Count == 0) { manifest = sources; indexedGen9 = gen9; }
+            // Keep the user's place if they already started browsing the partial list.
+            if (Scroller.VerticalOffset > 0 && Sort.SelectedIndex == 0)
+            {
+                var seen = entries.ToHashSet();
+                entries.AddRange(result.Where(a => !seen.Contains(a)));
+            }
+            else entries = result;
             if (pack != null && !entries.Any(a => a.File.Pack.Equals(pack, StringComparison.OrdinalIgnoreCase))) pack = null;
             Save();
         }
@@ -156,7 +192,7 @@ public partial class FilesStudioWindow : Window
         scanning = false;
         warnings = errors.Count == 0 ? null : $"Пропущено источников — {errors.Count}  ·  {errors[0]}";
         Status.ToolTip = errors.Count == 0 ? root : string.Join("\n", errors.Take(12));
-        Apply();
+        Apply(maintainScroll: true);
     }
 
     private static MenuItem Item(string title, Action run, bool selected = false)
@@ -189,7 +225,7 @@ public partial class FilesStudioWindow : Window
         => WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
     private void CloseWindow(object sender, RoutedEventArgs e) => Close();
 
-    private void Refresh(object sender, RoutedEventArgs e) => LoadRoot(root);
+    private void Refresh(object sender, RoutedEventArgs e) => LoadRoot(root, Keyboard.Modifiers.HasFlag(ModifierKeys.Shift));
     private void SourceDropped(object sender, DragEventArgs e)
     {
         if (detail == null && e.Data.GetData(DataFormats.FileDrop) is string[] files && files.Length > 0) LoadRoot(files[0]);
@@ -243,7 +279,7 @@ public partial class FilesStudioWindow : Window
     private void ResizeCards(object sender, RoutedEventArgs e) { density = (density + 1) % 3; LayoutCards(); }
     private void TogglePacks(object sender, RoutedEventArgs e) => PackWidth.Width = new(PackWidth.ActualWidth > 0 ? 0 : 219);
 
-    private bool Saved(StudioAsset asset) => favorites.Contains(asset.File.FullPath);
+    private bool Saved(StudioAsset asset) => favorites.Count > 0 && favorites.Contains(asset.File.FullPath);
     private void Favorite(StudioAsset asset)
     {
         if (!favorites.Add(asset.File.FullPath)) favorites.Remove(asset.File.FullPath);
@@ -252,14 +288,20 @@ public partial class FilesStudioWindow : Window
         Apply(maintainScroll: true);
     }
 
-    private void Apply(bool maintainScroll = false)
+    private void Apply(bool maintainScroll = false, List<StudioAsset> added = null)
     {
         if (closed) return;
         var terms = Query.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        counts = new(StringComparer.OrdinalIgnoreCase);
-        var left = new int[Navigation.Length];
-        var matches = new List<StudioAsset>();
-        foreach (var a in entries)
+        // Keep the existing results and counters during streaming. A changed filter
+        // or an explicit sort must be evaluated against the whole catalog.
+        bool append = added != null && Sort.SelectedIndex == 0 && !debounce.IsEnabled;
+        if (!append)
+        {
+            counts = new(StringComparer.OrdinalIgnoreCase);
+            Array.Clear(categoryCounts);
+        }
+        var matches = append ? filtered : new List<StudioAsset>(category == All && pack == null && terms.Length == 0 ? entries.Count : 0);
+        foreach (var a in append ? added : entries)
         {
             if (gender != null && gender != a.Gender || extension != null && !a.File.Name.EndsWith(extension, StringComparison.OrdinalIgnoreCase)
                 || withTextures && a.Variants.Length == 0) continue;
@@ -269,13 +311,13 @@ public partial class FilesStudioWindow : Window
                     && !a.Title.Contains(term, StringComparison.OrdinalIgnoreCase) && !a.File.FullPath.Contains(term, StringComparison.OrdinalIgnoreCase)
                     && !Navigation[(int)a.Kind].Title.Contains(term, StringComparison.OrdinalIgnoreCase)) { match = false; break; }
             if (!match) continue;
-            bool favorite = favorites.Count > 0 && Saved(a);
+            bool favorite = Saved(a);
             bool categoryMatch = category == All || a.Kind == category || (category == Favorites && favorite);
             if (categoryMatch) counts[a.File.Pack] = counts.GetValueOrDefault(a.File.Pack) + 1;
             if (pack != null && !pack.Equals(a.File.Pack, StringComparison.OrdinalIgnoreCase)) continue;
-            left[(int)All]++;
-            left[(int)a.Kind]++;
-            if (favorite) left[(int)Favorites]++;
+            categoryCounts[(int)All]++;
+            categoryCounts[(int)a.Kind]++;
+            if (favorite) categoryCounts[(int)Favorites]++;
             if (categoryMatch) matches.Add(a);
         }
 
@@ -297,7 +339,7 @@ public partial class FilesStudioWindow : Window
             if (item.Group != null)
                 Categories.Children.Add(new TextBlock { Text = item.Group, Style = (Style)FindResource("FluentSectionLabel"),
                     Margin = new(9,12,0,5) });
-            Categories.Children.Add(Row(item.Title, item.Icon, left[(int)item.Id], category == item.Id, () => { category = item.Id; Apply(); }));
+            Categories.Children.Add(Row(item.Title, item.Icon, categoryCounts[(int)item.Id], category == item.Id, () => { category = item.Id; Apply(); }));
         }
         ShowPacks();
         Empty.Visibility = filtered.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -305,7 +347,7 @@ public partial class FilesStudioWindow : Window
             entries.Count == 0 ? "Нет поддерживаемых файлов" : "Нет совпадений. Проверьте категорию, пак и фильтры.";
         if (!scanning) Status.Text = warnings ?? $"{pack ?? "Все источники"}   ·   {filtered.Count:N0} из {entries.Count:N0} файлов   ·   {root}";
         if (!maintainScroll) Scroller.ScrollToTop();
-        ClearCards(clearCache: scanning);
+        if (!append) foreach (var card in visible.Values) card.Favorite(Saved(card.Asset));
         LayoutCards();
     }
 
@@ -362,12 +404,19 @@ public partial class FilesStudioWindow : Window
         AllPacks.Children.Clear();
         PackRows.Children.Clear();
         PackCount.Text = counts.Count.ToString("N0");
-        AllPacks.Children.Add(Row("Все паки", "\uE8B7", counts.Values.Sum(), pack == null, () => { pack = null; Apply(); }));
+        AllPacks.Children.Add(Row("Все источники", "\uE8B7", counts.Values.Sum(), pack == null, () => { pack = null; Apply(); }));
         if (pack != null) AllPacks.Children.Add(Row(pack, "\uE711", counts.GetValueOrDefault(pack), true, () => { pack = null; Apply(); }));
-        foreach (var (name, count) in counts.OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase))
+        static int Section(string name) => !name.EndsWith(".rpf", StringComparison.OrdinalIgnoreCase) ? 2 :
+            name.StartsWith("x64", StringComparison.OrdinalIgnoreCase) || name.StartsWith("update", StringComparison.OrdinalIgnoreCase) ? 0 : 1;
+        string search = PackSearch.Text.Trim();
+        var groups = counts.Where(p => !p.Key.Equals(pack, StringComparison.OrdinalIgnoreCase) &&
+            p.Key.Contains(search, StringComparison.OrdinalIgnoreCase)).GroupBy(p => Section(p.Key)).OrderBy(g => g.Key);
+        foreach (var group in groups)
         {
-            if (name.Equals(pack, StringComparison.OrdinalIgnoreCase) || !name.Contains(PackSearch.Text.Trim(), StringComparison.OrdinalIgnoreCase)) continue;
-            PackRows.Children.Add(Row(name, "\uE8B7", count, false, () => { pack = name; Apply(); }));
+            string label = group.Key switch { 0 => "БАЗОВАЯ ИГРА", 1 => "АРХИВЫ RPF", _ => "DLC-ПАКИ И ПАПКИ" };
+            PackRows.Children.Add(new TextBlock { Text = label, Style = (Style)FindResource("FluentSectionLabel"), Margin = new(8,12,0,5) });
+            foreach (var (name, count) in group.OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase))
+                PackRows.Children.Add(Row(name, group.Key == 2 ? "\uE8B7" : "\uE7B8", count, false, () => { pack = name; Apply(); }));
         }
     }
 
@@ -381,12 +430,12 @@ public partial class FilesStudioWindow : Window
 
     private void ScrollChanged(object sender, ScrollChangedEventArgs e) { if (IsLoaded) LayoutCards(); }
 
-    private void ClearCards(bool clearCache = true)
+    private void ClearCards()
     {
         foreach (var card in visible.Values) card.Cancel();
         visible.Clear();
         Cards.Children.Clear();
-        if (clearCache) cache.Clear();
+        cache.Clear();
     }
 
     // Only keep the visible rows and one row of lookahead alive.
@@ -399,7 +448,7 @@ public partial class FilesStudioWindow : Window
         Cards.Height = Math.Ceiling((double)filtered.Count / columns) * height;
         int first = Math.Max(0, (int)(Scroller.VerticalOffset / height) * columns);
         int last = Math.Min(filtered.Count, ((int)Math.Ceiling((Scroller.VerticalOffset + Scroller.ViewportHeight) / height) + 1) * columns);
-        foreach (var i in visible.Keys.Where(i => i < first || i >= last).ToArray())
+        foreach (var i in visible.Keys.Where(i => i < first || i >= last || visible[i].Asset != filtered[i]).ToArray())
         {
             visible[i].Cancel();
             Cards.Children.Remove(visible[i]);
@@ -438,10 +487,21 @@ public partial class FilesStudioWindow : Window
                 token.ThrowIfCancellationRequested();
                 var preview = await Task.Run(() => loader.Load(asset, index, 0, true, token), token);
                 token.ThrowIfCancellationRequested();
+                if (preview.Scene != null && thumbnails == null)
+                {
+                    var surface = new Rendering.DrawingSurface { Width = 4, Height = 4 };
+                    thumbnails = new(surface, renderOnDemand: true);
+                    thumbnails.SetGrid(false);
+                    ThumbnailStage.Content = surface;
+                    await Dispatcher.Yield(DispatcherPriority.Background);
+                    token.ThrowIfCancellationRequested();
+                }
                 var image = StudioPreview.RenderThumbnail(thumbnails, asset, index, preview);
-                if (cache.Count >= 96) cache.Remove(cache.Keys.First());
+                if (cache.Count >= 48) cache.Remove(cache.Keys.First());
                 cache[key] = (image, preview.Choices);
                 card.Complete(image, preview.Choices);
+                if (index == 0 && preview.Scene != null && asset.Kind != Animation)
+                    await Task.Run(() => loader.RememberThumbnail(asset, image), token);
             }
             finally { pending.Release(); }
         }

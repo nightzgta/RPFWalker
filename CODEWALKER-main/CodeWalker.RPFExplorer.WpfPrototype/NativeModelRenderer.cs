@@ -798,6 +798,12 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
                 min[axis] = values[edge];
                 max[axis] = values[values.Length - 1 - edge];
             }
+            if (scene.Scene.IsVehicleFragment)
+            {
+                var center = (min + max) * .5f;
+                scene.ContactShadowVerts = BuildContactShadowQuad(min.Y, (max.X - min.X) * .93f, (max.Z - min.Z) * .82f,
+                    .92f, center.X, center.Z);
+            }
             float body = Vector3.Distance(min, max) * .5f;
             if (body > .15f && body < radius * .75f)
             {
@@ -1991,16 +1997,14 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
             return new[] { v0, v1, v2, v0, v2, v3 };
         }
 
-        private static ColoredVertex[] BuildContactShadowQuad(float minY)
+        private static ColoredVertex[] BuildContactShadowQuad(float minY, float hx = .65f, float hz = .45f,
+            float alpha = .46f, float x = 0, float z = 0)
         {
             var y = minY - 0.001f;
-            const float hx = 0.65f;
-            const float hz = 0.45f;
-            const float alpha = 0.46f;
-            var v0 = new ColoredVertex(new Vector3(-hx, y, -hz), new Vector4(0f, 0f, 0f, alpha));
-            var v1 = new ColoredVertex(new Vector3(hx, y, -hz), new Vector4(1f, 0f, 0f, alpha));
-            var v2 = new ColoredVertex(new Vector3(hx, y, hz), new Vector4(1f, 1f, 0f, alpha));
-            var v3 = new ColoredVertex(new Vector3(-hx, y, hz), new Vector4(0f, 1f, 0f, alpha));
+            var v0 = new ColoredVertex(new Vector3(x - hx, y, z - hz), new Vector4(0f, 0f, 0f, alpha));
+            var v1 = new ColoredVertex(new Vector3(x + hx, y, z - hz), new Vector4(1f, 0f, 0f, alpha));
+            var v2 = new ColoredVertex(new Vector3(x + hx, y, z + hz), new Vector4(1f, 1f, 0f, alpha));
+            var v3 = new ColoredVertex(new Vector3(x - hx, y, z + hz), new Vector4(0f, 1f, 0f, alpha));
             return new[] { v0, v1, v2, v0, v2, v3 };
         }
 
@@ -2469,6 +2473,7 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
                     UpdateAnimationMeshes(context);
                     FlushPendingDynamicVertices(context);
                 }
+                if (!isTransparentPass && scene?.IsVehicleFragment == true) DrawContactShadow(context);
                 if (includeGridAndGuides && !isTransparentPass) DrawGridLines(context, cameraPosition, cameraTarget, clearColor.R > 0.5f);
 
                 if (gpuMeshes.Count > 0)
@@ -2538,9 +2543,9 @@ float4 PSParticle(PSParticleIn input) : SV_TARGET {
                     var isSkinBody = mesh.IsPedMesh &&
                         (string.Equals(mesh.ComponentName, "uppr", StringComparison.OrdinalIgnoreCase) ||
                          string.Equals(mesh.ComponentName, "lowr", StringComparison.OrdinalIgnoreCase));
-                    var roughness = isHair ? 0.65f : (isHead || isSkinBody ? 0.74f : 0.80f);
+                    var roughness = mesh.IsVehiclePaint ? .32f : isHair ? 0.65f : (isHead || isSkinBody ? 0.74f : 0.80f);
                     var normalScale = isHair ? 0.70f : (isHead ? 0.50f : (isSkinBody ? 0.75f : 0.85f));
-                    var envMult = (isHead || isSkinBody) ? 0.70f : (isHair ? 0.85f : 1.00f);
+                    var envMult = mesh.IsVehiclePaint ? 1.25f : (isHead || isSkinBody) ? 0.70f : (isHair ? 0.85f : 1.00f);
                     var alphaCutoff = isHair ? 0.12f : (mesh.IsCutout ? 0.40f : (mesh.IsTransparent ? 0.02f : 0f));
 
                     context.PSSetShaderResource(0, !string.IsNullOrWhiteSpace(diffuseOverridePath) ? diffuseView : (mesh.DiffuseView ?? diffuseView));

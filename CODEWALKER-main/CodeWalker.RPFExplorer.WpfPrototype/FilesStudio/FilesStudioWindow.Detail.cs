@@ -29,15 +29,8 @@ public partial class FilesStudioWindow
     private YcdPreviewEngine custom;
     private WeaponPedAnimationController.StanceClip[] builtIn;
 
-    private async void ShowDetail(StudioAsset asset)
+    private void ShowDetail(StudioAsset asset)
     {
-        if (asset.UseVehicleViewer)
-        {
-            try { await openViewer(asset.File); }
-            catch (Exception error) { Status.Text = "Не удалось открыть модель · " + error.Message; }
-            return;
-        }
-
         detail = asset;
         Catalog.Effect = new BlurEffect { Radius = 10 };
         Catalog.IsEnabled = false;
@@ -66,6 +59,7 @@ public partial class FilesStudioWindow
         syncing = false;
         if (!image)
         {
+            NativeModelRenderer.BeginShaderWarmup();
             var surface = new DrawingSurface();
             renderer = new(surface, renderOnDemand: true);
             renderer.SetGrid(false);
@@ -97,6 +91,7 @@ public partial class FilesStudioWindow
         request?.Dispose();
         request = null;
         StopPlayback();
+        ClearParts();
         renderer?.Dispose();
         renderer = null;
         Viewport.Content = null;
@@ -132,6 +127,7 @@ public partial class FilesStudioWindow
         var selectedSet = ActionSet.SelectedItem as string;
         int selectedClip = ClipPicker.SelectedIndex;
         StopPlayback();
+        ClearParts();
         Actions.Visibility = Visibility.Collapsed;
         Paths.Text = asset.File.FullPath + (asset.Texture == null ? "" : "\n\n" + asset.Texture.FullPath);
         Note.Text = Stats.Text = "";
@@ -155,12 +151,17 @@ public partial class FilesStudioWindow
             Variant.ToolTip = Variant.SelectedItem;
             syncing = false;
             if (result.Image != null) { TextureImage.Source = result.Image; return; }
+            ConfigureParts(result);
             renderer.SetPreparedScene(result.Scene, preserveCamera);
             Viewport.Opacity = 1;
             if (!preserveCamera)
             {
                 float? yaw = StudioPreview.CameraAngle(asset.Kind, actor > 0);
-                if (yaw != null) renderer.SetFramingOverride(result.Scene.BoundsCenter, result.Scene.BoundsRadius, yaw, .16f);
+                if (yaw != null)
+                {
+                    float scale = result.Scene.Scene.IsVehicleFragment ? .81f : 1f;
+                    renderer.SetFramingOverride(result.Scene.BoundsCenter, result.Scene.BoundsRadius * scale, yaw, .18f);
+                }
             }
             if (result.Animation != null)
             {
@@ -333,8 +334,10 @@ public partial class FilesStudioWindow
 
     private void Tick(object sender, EventArgs e)
     {
+        if (!IsVisible || WindowState == WindowState.Minimized) return;
         renderer?.TickContinuousAnimations();
-        if (sample == null || !playing || !IsVisible || WindowState == WindowState.Minimized) return;
+        TickVehicle();
+        if (sample == null || !playing) return;
         seconds = (seconds + Math.Min(.1, clock.Elapsed.TotalSeconds) * (Speed.SelectedIndex + 1) / 2) % Timeline.Maximum;
         clock.Restart();
         DrawFrame();

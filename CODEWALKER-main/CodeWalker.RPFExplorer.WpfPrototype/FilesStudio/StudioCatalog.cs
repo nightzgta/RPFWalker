@@ -13,10 +13,16 @@ internal enum StudioKind
     Accessory, Under, Vest, Hair, Torso, Head, Decal, PedPart, Tuning, Attachment, Texture, Other
 }
 
-internal sealed record StudioFile(string Source, string Entry, string Pack, long Size, long Stamp)
+internal sealed class StudioFile(string source, string entry, string pack, long size, long stamp)
 {
-    internal string FullPath { get; } = DisplayPath(Source, Entry);
-    internal string Name { get; } = Path.GetFileName(Entry.Length == 0 ? Source : Entry);
+    public string Source { get; } = source;
+    public string Entry { get; } = entry;
+    public string Pack { get; } = pack;
+    public long Size { get; } = size;
+    public long Stamp { get; } = stamp;
+    private string fullPath, name;
+    internal string FullPath => fullPath ??= DisplayPath(Source, Entry);
+    internal string Name => name ??= Path.GetFileName(Entry.Length == 0 ? Source : Entry);
     // Keep the native entry unmodified for extraction, but don't repeat the physical archive in the UI.
     private static string DisplayPath(string source, string entry)
     {
@@ -38,10 +44,6 @@ internal sealed class StudioAsset
     public string Gender { get; init; }
     public string Title { get; init; }
     public StudioFile[] Variants { get; init; } = [];
-    // A standalone add-on can be a vehicle even without an accompanying _hi model.
-    // The full viewer checks the fragment skeleton and shaders after loading.
-    public bool UseVehicleViewer => Kind == StudioKind.Vehicle ||
-        (Kind == StudioKind.Other && File.Name.EndsWith(".yft", StringComparison.OrdinalIgnoreCase));
     public int Selection { get; set; }
     public StudioFile Texture => Variants.ElementAtOrDefault(Selection);
 }
@@ -56,6 +58,13 @@ internal static partial class StudioCatalog
     private static readonly Regex ObjectName = new(@"(^|_)(prop|props|object|obj|propset)_|^v_(res|ret|ind|serv|med|ilev|club|corp|kitch|tre|fx)_", RegexOptions.Compiled);
     private static readonly Regex Diffuse = new(@"^(.+)_diff_(\d{3,4})(?:_|$)", RegexOptions.Compiled);
     private static readonly StringComparer IgnoreCase = StringComparer.OrdinalIgnoreCase;
+
+    internal static bool ValidEntry(string entry) => entry.Length != 0 && !entry.StartsWith('\\') &&
+        !entry.Contains('/') && !entry.Contains(':') && !entry.Contains('\0') &&
+        !entry.StartsWith(@".\") && !entry.StartsWith(@"..\") && !entry.Contains(@"\.\") && !entry.Contains(@"\..\") &&
+        entry != "." && entry != ".." && !entry.EndsWith(@"\.") && !entry.EndsWith(@"\..");
+
+    internal sealed record Source(string Path, long Size, long Modified);
 
     internal static string PackFor(string root, string source)
     {
@@ -73,13 +82,16 @@ internal static partial class StudioCatalog
 
     internal static List<StudioAsset> Build(List<StudioFile> files, CancellationToken token)
     {
-        var paths = files.Select(f => f.FullPath).ToHashSet(IgnoreCase);
+        var paths = files.Where(f => f.Name.EndsWith(".yft", StringComparison.OrdinalIgnoreCase) ||
+            f.Name.EndsWith(".ydd", StringComparison.OrdinalIgnoreCase) || f.Name.EndsWith(".ydr", StringComparison.OrdinalIgnoreCase))
+            .Select(f => f.FullPath).ToHashSet(IgnoreCase);
         var textures = new Dictionary<string, StudioFile>(IgnoreCase);
         var colors = new Dictionary<string, List<StudioFile>>(IgnoreCase);
         foreach (var file in files)
         {
             if (!file.Name.EndsWith(".ytd", StringComparison.OrdinalIgnoreCase)) continue;
             textures[file.FullPath] = file;
+            if (!file.LocalName.Contains("_diff_", StringComparison.OrdinalIgnoreCase)) continue;
             var diff = Diffuse.Match(Path.GetFileNameWithoutExtension(file.LocalName).ToLowerInvariant());
             if (!diff.Success) continue;
             string key = file.Scope + diff.Groups[1].Value + "_" + diff.Groups[2].Value;
@@ -93,13 +105,14 @@ internal static partial class StudioCatalog
             token.ThrowIfCancellationRequested();
             string ext = Path.GetExtension(file.Name).ToLowerInvariant();
             string stem = Path.GetFileNameWithoutExtension(file.LocalName).ToLowerInvariant();
-            string scope = file.Scope;
+            string scope = ext is ".ytd" or ".ycd" ? "" : file.Scope;
             string folder = scope.ToLowerInvariant();
             bool hi = stem.EndsWith("_hi", StringComparison.Ordinal);
             string core = hi ? stem[..^3] : stem;
             bool pair = ext == ".yft" && paths.Contains(scope + core + (hi ? "" : "_hi") + ext);
             var component = ext == ".ydd" ? Component.Match(stem) : Match.Empty;
-            var sex = Gender.Match(folder);
+            var sex = scope.Length > 0 ? Gender.Match(folder) :
+                Gender.Match((file.Entry.Length == 0 ? file.Source : file.Entry).ToLowerInvariant());
             string gender = sex.Success ? (sex.Groups[1].Value == "m" ? "М" : "Ж") : "";
             string label = null;
             StudioKind kind;
