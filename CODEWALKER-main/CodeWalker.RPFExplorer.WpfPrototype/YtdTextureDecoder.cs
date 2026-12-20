@@ -433,7 +433,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             return bitmap;
         }
 
-        private static byte[] ResizeBgraBilinear(byte[] src, int srcW, int srcH, int dstW, int dstH)
+        internal static byte[] ResizeBgraBilinear(byte[] src, int srcW, int srcH, int dstW, int dstH)
         {
             var dst = new byte[dstW * dstH * 4];
             if (RpfNativeBridge.TryResizeBgra(src, srcW, srcH, dst, dstW, dstH))

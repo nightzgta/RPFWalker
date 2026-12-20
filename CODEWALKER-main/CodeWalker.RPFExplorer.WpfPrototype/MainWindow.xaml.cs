@@ -387,7 +387,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             var arguments = Environment.GetCommandLineArgs();
             if (arguments.Length > 1 && arguments[1] == "--files-studio")
             {
-                ShowFilesStudio(arguments.ElementAtOrDefault(2));
+                ShowFilesStudio(arguments.ElementAtOrDefault(2), arguments.Skip(3));
                 StartupBackgroundRestoreTask = RestoreStartupAfterViewerAsync(savedRoots, startupToken);
                 return;
             }
@@ -5402,9 +5402,13 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         private FilesStudioWindow filesStudio;
 
         private void FilesStudio_Click(object sender, RoutedEventArgs e)
-            => ShowFilesStudio(currentArchivePath ?? currentNode?.SourcePath);
+            => ShowFilesStudio(currentNode?.IsPhysicalDirectory == true ? currentNode.SourcePath : currentArchivePath ?? currentNode?.SourcePath);
 
-        private void ShowFilesStudio(string root)
+        internal IEnumerable<string> StudioSources() => treeRoots.Select(item => item.Node)
+            .Where(node => node != null)
+            .Select(node => rootArchivePaths.GetValueOrDefault(node) ?? node.SourcePath);
+
+        private void ShowFilesStudio(string root, IEnumerable<string> additional = null)
         {
             if (filesStudio == null)
             {
@@ -5426,8 +5430,10 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                     else await PreviewArchiveEntryAsync(file.Source, file.Entry, file.Name, true, modelOwner: filesStudio);
                 }) { Owner = this };
                 filesStudio.Closed += (_, _) => filesStudio = null;
+                if (additional != null) filesStudio.RememberSources(additional);
                 filesStudio.Show();
             }
+            else filesStudio.SwitchSource(root);
             if (filesStudio.WindowState == WindowState.Minimized) filesStudio.WindowState = WindowState.Normal;
             filesStudio.Activate();
         }

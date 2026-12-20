@@ -56,7 +56,7 @@ internal static partial class StudioCatalog
     }
 
     internal static List<StudioAsset> Scan(string root, string gta, bool gen9, IProgress<Batch> progress, List<Source> manifest,
-        List<string> errors, CancellationToken token, bool rebuild = false)
+        List<string> errors, CancellationToken token, bool rebuild = false, IEnumerable<Source> selection = null)
     {
         var all = new List<StudioAsset>();
         var timer = Stopwatch.StartNew();
@@ -73,7 +73,7 @@ internal static partial class StudioCatalog
                 all.AddRange(assets);
                 if (container != null) all.Add(container);
                 if (all.Count == published || published > 0 && timer.ElapsedMilliseconds < 350) return;
-                progress.Report(new(all.Slice(published, all.Count - published), completed, cached));
+                progress?.Report(new(all.Slice(published, all.Count - published), completed, cached));
                 published = all.Count;
                 timer.Restart();
             }
@@ -85,7 +85,7 @@ internal static partial class StudioCatalog
         {
             var loose = new List<StudioFile>();
             string directory = null;
-            foreach (var source in Sources(root, token, Warn))
+            foreach (var source in selection ?? Sources(root, token, Warn))
             {
                 manifest.Add(source);
                 if (source.Path.EndsWith(".rpf", StringComparison.OrdinalIgnoreCase))

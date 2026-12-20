@@ -175,6 +175,11 @@ public partial class FilesStudioWindow
                 Note.Text = world.Message;
                 if (result.Scene == null) { Loading.Text = "Нет геометрии"; return; }
                 WorldPanel.Visibility = Visibility.Visible;
+                var others = world.Packs.Where(p => !p.Equals(asset.File.Pack, StringComparison.OrdinalIgnoreCase)).ToArray();
+                Dependencies.Visibility = others.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+                Dependencies.Text = "Связанные паки  ·  " + string.Join(", ", others.Take(3)) +
+                    (others.Length > 3 ? $"  +{others.Length - 3}" : "");
+                Dependencies.ToolTip = string.Join("\n", others);
                 WorldCut.Value = world.Interior ? 60 : 100;
                 ApplyCut();
                 syncing = true;
@@ -445,16 +450,13 @@ public partial class FilesStudioWindow
         if (preview?.World is not { } world || preview.Scene == null) return;
         var scene = preview.Scene;
         var target = world.Targets.ElementAtOrDefault(WorldTarget.SelectedIndex - 1);
-        bool wide = detail.Kind == StudioKind.Map || world.Interior;
         var p = target?.Origin ?? new System.Numerics.Vector3(scene.BoundsCenter.X, -scene.BoundsCenter.Z, scene.BoundsCenter.Y);
         WorldPosition.Text = (detail.Kind == StudioKind.Map ? "GTA" : "Локально") +
             (target == null ? "  ·  центр" : "") + $"\nX {p.X:0.00}   Y {p.Y:0.00}   Z {p.Z:0.00}";
         var files = target?.Paths ?? (world.Targets.Length == 1 ? world.Targets[0].Paths : null);
         Paths.Text = files == null ? detail.File.FullPath : string.Join("\n\n",
             files.Split("\n\n").Prepend(detail.File.FullPath).Distinct());
-        renderer.SetFramingOverride(target?.Center ?? scene.BoundsCenter, target?.Radius ?? scene.BoundsRadius * (wide ? .84f : 1f),
-            top ? MathF.PI : wide ? .62f : 3.76f, top ? 1.5f : wide && target == null ? (world.Interior ? 1f : .74f) : .27f);
-        if (top) renderer.AlignToViewAxis(3, false);
+        StudioWorldScene.Frame(renderer, preview, target, detail.Kind == StudioKind.Map, WorldCut.Value, top);
     }
 
     private void ImageZoom(object sender, MouseWheelEventArgs e)

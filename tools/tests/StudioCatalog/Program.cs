@@ -101,4 +101,37 @@ try
     catch (OperationCanceledException) { }
 }
 finally { File.Delete(index); }
-Console.WriteLine("Studio catalog and index checks passed.");
+var sandbox = Directory.CreateTempSubdirectory("studio-sources-");
+try
+{
+    string CreatePack(string server, string pack)
+    {
+        var dir = sandbox.CreateSubdirectory(Path.Combine(server, pack));
+        var file = Path.Combine(dir.FullName, "dlc.rpf");
+        File.WriteAllBytes(file, []);
+        return file;
+    }
+    var selected = CreatePack("server", "maps");
+    var peer = CreatePack("server", "props");
+    var unrelated = CreatePack("server-other", "props");
+    CreatePack("server", ".rpf-tool-temp");
+    var collection = Path.Combine(sandbox.FullName, "server");
+    Check(StudioPackSources.Contains(collection, selected), "member of collection");
+    Check(!StudioPackSources.Contains(collection, unrelated), "similar sibling name");
+    foreach (var path in new[] { selected, Path.GetDirectoryName(selected) })
+        Check(StudioPackSources.Siblings(path, [], default).Single().Path == peer, "single pack can use sibling library");
+    Check(StudioPackSources.Siblings(collection, [], default).Count == 0, "server isolation");
+    var owner = Entry("stream.ytyp", selected);
+    var near = Entry("object.ydr", selected);
+    var external = Entry("object.ydr", peer);
+    Check(StudioPackSources.Rank(near, owner, true) < StudioPackSources.Rank(external, owner, true), "prefer same pack");
+    Check(StudioPackSources.Rank(external, owner, true) < StudioPackSources.Rank(near, owner, false), "prefer server override");
+    try
+    {
+        StudioPackSources.Siblings(selected, [], new CancellationToken(true));
+        throw new Exception("peer discovery was not cancelled");
+    }
+    catch (OperationCanceledException) { }
+}
+finally { sandbox.Delete(recursive: true); }
+Console.WriteLine("Studio catalog, source and index checks passed.");

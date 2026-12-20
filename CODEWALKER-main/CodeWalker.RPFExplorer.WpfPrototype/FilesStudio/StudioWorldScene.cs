@@ -12,19 +12,21 @@ namespace CodeWalker.RpfExplorer.WpfPrototype;
 internal sealed class StudioWorldScene(StudioWorldIndex index, StudioPreview loader, bool thumbnail, CancellationToken token)
 {
     internal sealed record Target(string Name, Vector3 Origin, Vector3 Center, float Radius, string Paths);
-    internal sealed record Info(Target[] Targets, string Message, bool Interior);
+    internal sealed record Info(Target[] Targets, string Message, bool Interior, string[] Packs);
     private sealed record Instance(Definition Type, StudioFile Model, StudioFile Texture, YmapEntityDef Entity);
 
     private readonly NativeModelScene scene = new() { IsWorld = true };
+    private readonly Dictionary<NativeMesh, string> archives = new();
     private readonly List<Target> targets = [];
     private readonly List<Instance> instances = [];
     private readonly HashSet<string> missing = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<NativeTexturePixels, string> textureKeys = new();
     private readonly System.Runtime.CompilerServices.ConditionalWeakTable<Texture, NativeTexturePixels> decoded = new();
     private int total, rendered, textureBytes;
+    private readonly HashSet<string> usedPacks = new(StringComparer.OrdinalIgnoreCase);
     private bool limited, interior;
 
-    internal StudioPreview.Preview Build(StudioFile file, int selected)
+    internal StudioPreview.Preview Build(StudioFile file, int selected, bool sourceOrder = false)
     {
         string[] choices;
         string message = "";
@@ -59,8 +61,10 @@ internal sealed class StudioWorldScene(StudioWorldIndex index, StudioPreview loa
         {
             var types = index.ReadTypes(file, token)
                 .Select(a => (Archetype: a, Def: Definition.From(file, a)))
-                .OrderByDescending(t => t.Def.Interior)
-                .ThenByDescending(t => index.Model(t.Def) != null).ToArray();
+                .ToArray();
+            if (!sourceOrder)
+                types = types.OrderByDescending(t => t.Def.Interior)
+                    .ThenByDescending(t => index.Model(t.Def) != null).ToArray();
             if (types.Length == 0) throw new InvalidDataException("В YTYP нет архетипов.");
             choices = types.Select(t => (t.Def.Interior ? "MLO  ·  " : "") + Name(t.Def)).ToArray();
             var chosen = types[selected];
@@ -113,21 +117,68 @@ internal sealed class StudioWorldScene(StudioWorldIndex index, StudioPreview loa
                 catch (Exception ex) when (ex is not OperationCanceledException) { Failed(model, ex); }
             }
         }
+        if (!thumbnail) ResolveSharedSamplers();
         if (missing.Count > 0) message += "Не удалось загрузить " + string.Join(", ", missing.Take(4)) + (missing.Count > 4 ? "…" : ".");
         if (limited) message += (message.Length > 0 ? "\n" : "") + "Достигнут лимит детализации сцены.";
         var untextured = scene.Meshes.Count(m => string.IsNullOrEmpty(m.TextureFile)
             && m.Textures.Any(t => t.SamplerName?.StartsWith("DiffuseSampler", StringComparison.OrdinalIgnoreCase) == true));
         if (untextured > 0) message += (message.Length > 0 ? "\n" : "") + $"Частей без основной текстуры — {untextured:N0}.";
-        var info = new Info(targets.ToArray(), message, interior);
+        var info = new Info(targets.ToArray(), message, interior, usedPacks.Order(StringComparer.OrdinalIgnoreCase).ToArray());
         var stats = $"Объекты  {rendered:N0} / {total:N0}   ·   Треугольники  {scene.TriangleCount:N0}";
         return new(rendered == 0 ? null : NativeModelRenderer.PrepareScene(scene, token), null, choices, stats, World: info);
+    }
+
+    // Some packs split a shared dictionary across several archives. Only reuse
+    // unambiguous sampler names already loaded from the same model archive.
+    private void ResolveSharedSamplers()
+    {
+        bool SamePixels(string a, string b)
+        {
+            if (a == null) return false;
+            if (a == b) return true;
+            var first = scene.EmbeddedTextures[a];
+            var other = scene.EmbeddedTextures[b];
+            return first.Width == other.Width && first.Height == other.Height &&
+                first.Pixels.AsSpan().SequenceEqual(other.Pixels);
+        }
+        var unresolved = scene.Meshes.Where(m => string.IsNullOrEmpty(m.TextureFile)).ToArray();
+        if (unresolved.Length == 0) return;
+        var shared = new Dictionary<(string, string), string>();
+        foreach (var mesh in scene.Meshes)
+        foreach (var t in mesh.Textures)
+        {
+            if (string.IsNullOrEmpty(t.Name) || string.IsNullOrEmpty(t.FileName)) continue;
+            var key = (archives[mesh], t.Name.ToLowerInvariant());
+            if (shared.TryGetValue(key, out var value) && !SamePixels(value, t.FileName)) shared[key] = null;
+            else shared[key] = t.FileName;
+        }
+        foreach (var mesh in unresolved)
+        foreach (var t in mesh.Textures)
+        {
+            if (string.IsNullOrEmpty(t.Name) || !string.IsNullOrEmpty(t.FileName)) continue;
+            if (!shared.TryGetValue((archives[mesh], t.Name.ToLowerInvariant()), out var file) || file == null) continue;
+            t.FileName = file;
+            if (string.IsNullOrEmpty(mesh.TextureFile) && t.SamplerName?.Equals("DiffuseSampler", StringComparison.OrdinalIgnoreCase) == true)
+                mesh.TextureFile = file;
+        }
+    }
+
+    internal static void Frame(NativeModelRenderer renderer, StudioPreview.Preview preview, Target target, bool map, double cut, bool top)
+    {
+        var scene = preview.Scene;
+        var world = preview.World;
+        bool wide = map || world.Interior;
+        renderer.SetSectionHeight(CutHeight(scene, cut));
+        renderer.SetFramingOverride(target?.Center ?? scene.BoundsCenter, target?.Radius ?? scene.BoundsRadius * (wide ? .84f : 1f),
+            top ? MathF.PI : wide ? .62f : 3.76f, top ? 1.5f : wide && target == null ? (world.Interior ? 1f : .74f) : .27f);
+        if (top) renderer.AlignToViewAxis(3, false);
     }
 
     internal static float? CutHeight(NativeModelRenderer.PreparedModelScene scene, double percent) =>
         percent >= 100 ? null : float.Lerp(scene.BoundsMin.Y, scene.BoundsMax.Y, (float)percent / 100);
 
-    private bool AtCapacity() => scene.VertexCount >= (thumbnail ? 450_000 : 2_000_000)
-        || scene.Meshes.Count >= (thumbnail ? 1200 : 4500);
+    private bool AtCapacity() => scene.VertexCount >= (thumbnail ? 650_000 : 6_000_000)
+        || scene.Meshes.Count >= (thumbnail ? 1200 : 8000);
 
     private void Failed(StudioFile file, Exception ex)
     {
@@ -181,11 +232,26 @@ internal sealed class StudioWorldScene(StudioWorldIndex index, StudioPreview loa
     private NativeTexturePixels Decode(Texture texture)
     {
         if (decoded.TryGetValue(texture, out var cached)) return cached;
-        if (textureBytes >= (thumbnail ? 24 : 192) * 1024 * 1024) { limited = true; return null; }
-        int size = thumbnail ? 128 : total == 1 ? 2048 : total < 40 ? 1024 : 512;
+        // Preserve texture coverage for large interiors, including modded
+        // dictionaries that ship only mip 0. Reduce resolution before dropping maps.
+        int budget = (thumbnail ? 32 : 224) * 1024 * 1024;
+        if (textureBytes >= budget) { limited = true; return null; }
+        int size = thumbnail ? (total > 200 ? 96 : 128) :
+            total == 1 ? 2048 : total < 40 ? 1024 : total < 200 ? 512 : 256;
+        if (textureBytes > budget * .75) size = Math.Min(96, size);
+        else if (textureBytes > budget / 2) size = Math.Min(192, size);
         var mip = YtdTextureDecoder.SelectThumbnailMip(texture, size);
         var pixels = YtdTextureDecoder.DecodeMipPixelsWithFallback(texture, mip, out _, out int w, out int h);
         if (pixels == null) return null;
+        if (Math.Max(w, h) > size)
+        {
+            float ratio = size / (float)Math.Max(w, h);
+            int width = Math.Max(1, (int)Math.Round(w * ratio));
+            int height = Math.Max(1, (int)Math.Round(h * ratio));
+            pixels = YtdTextureDecoder.ResizeBgraBilinear(pixels, w, h, width, height);
+            w = width;
+            h = height;
+        }
         textureBytes += pixels.Length;
         var result = new NativeTexturePixels(w, h, pixels);
         decoded.Add(texture, result);
@@ -238,14 +304,17 @@ internal sealed class StudioWorldScene(StudioWorldIndex index, StudioPreview loa
             foreach (var t in m.Textures)
                 mesh.Textures.Add(new() { Name = t.Name, SamplerName = t.SamplerName, SamplerHash = t.SamplerHash,
                     FileName = TextureKey(source, t.FileName) });
+            if (!thumbnail) archives.Add(mesh, item.Model.Source);
             scene.Meshes.Add(mesh);
             scene.VertexCount += positions.Length;
             scene.TriangleCount += mesh.Indices.Length / 3;
         }
         rendered++;
         if (thumbnail) return;
-        var paths = string.Join("\n\n", new[] { item.Type.File, item.Model }.Concat(index.Dictionaries(item.Texture))
-            .Select(f => f.FullPath).Distinct());
+        var dependencies = new[] { item.Type.File, item.Model }.Concat(index.Dictionaries(item.Texture)).Distinct().ToArray();
+        foreach (var dependency in dependencies)
+            if (index.IsLocal(dependency)) usedPacks.Add(dependency.Pack);
+        var paths = string.Join("\n\n", dependencies.Select(f => f.FullPath));
         targets.Add(new(Name(item.Type), origin, (min + max) * .5f, (max - min).Length() * .5f, paths));
     }
 }

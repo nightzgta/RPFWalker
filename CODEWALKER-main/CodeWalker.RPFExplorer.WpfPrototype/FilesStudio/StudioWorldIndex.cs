@@ -4,7 +4,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
-using System.Threading.Tasks;
 
 namespace CodeWalker.RpfExplorer.WpfPrototype;
 
@@ -27,20 +26,31 @@ internal sealed class StudioWorldIndex
     private readonly Dictionary<uint, List<Definition>> overrides = new();
     private readonly StudioPreview loader;
     private readonly Dictionary<uint, uint> parents = new();
+    private readonly HashSet<string> localSources = new(StringComparer.OrdinalIgnoreCase);
+    internal bool IsLocal(StudioFile file) => localSources.Contains(file.Source);
 
     internal StudioWorldIndex(StudioPreview loader, List<StudioAsset> entries, string root, ExplorerSettings settings, bool rebuild, CancellationToken token)
     {
         this.loader = loader;
         var catalogs = new List<List<StudioAsset>> { entries };
         string gta = settings.GtaPath;
-        if (Directory.Exists(gta) && !Path.TrimEndingDirectorySeparator(Path.GetFullPath(gta))
-            .Equals(Path.TrimEndingDirectorySeparator(root), StringComparison.OrdinalIgnoreCase))
+        var errors = new List<string>();
+        bool hasGame = Directory.Exists(gta);
+        bool inGame = hasGame && StudioPackSources.Contains(gta, root);
+        if (!inGame)
         {
-            // A standalone DLC/stream folder can reference base-game resources.
-            var errors = new List<string>();
-            catalogs.Add(StudioCatalog.Scan(gta, gta, settings.GtaGen9, new Progress<StudioCatalog.Batch>(), [], errors, token));
-            if (errors.Count > 0) AppLog.Write("[Studio World] " + errors[0]);
+            // A standalone dlc.rpf may use a prop library in another pack.
+            // Only search sibling DLCs, never other source-picker entries.
+            var peers = StudioPackSources.Siblings(root, errors, token);
+            if (peers.Count > 0)
+                catalogs.Add(StudioCatalog.Scan(root, gta, settings.GtaGen9, null, [], errors, token, rebuild, peers));
+            foreach (var catalog in catalogs)
+                foreach (var item in catalog) localSources.Add(item.File.Source);
         }
+        if (hasGame && !Path.TrimEndingDirectorySeparator(Path.GetFullPath(gta))
+            .Equals(Path.TrimEndingDirectorySeparator(root), StringComparison.OrdinalIgnoreCase))
+            catalogs.Add(StudioCatalog.Scan(gta, gta, settings.GtaGen9, null, [], errors, token));
+        if (errors.Count > 0) AppLog.Write("[Studio World] " + errors[0]);
 
         var libraries = new List<StudioFile>();
         var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -206,20 +216,18 @@ internal sealed class StudioWorldIndex
         return library.AllArchetypes ?? [];
     }
 
-    private static int Rank(StudioFile file, StudioFile owner)
-    {
-        if (file.Scope.Equals(owner.Scope, StringComparison.OrdinalIgnoreCase)) return 0;
-        if (file.Source.Equals(owner.Source, StringComparison.OrdinalIgnoreCase)) return 1;
-        if (file.Pack.Equals(owner.Pack, StringComparison.OrdinalIgnoreCase)) return 2;
-        if (file.Pack.Equals("update.rpf", StringComparison.OrdinalIgnoreCase)) return 3;
-        return file.Pack.StartsWith("x64", StringComparison.OrdinalIgnoreCase) ? 4 : 5;
-    }
+    private StudioFile Best(IEnumerable<StudioFile> candidates, StudioFile owner) =>
+        candidates.OrderBy(f => StudioPackSources.Rank(f, owner, IsLocal(f)))
+            .ThenBy(f => f.FullPath, StringComparer.OrdinalIgnoreCase).First();
 
     internal Definition Resolve(uint hash, StudioFile owner) =>
-        overrides.TryGetValue(hash, out var list) ? list.MinBy(a => Rank(a.File, owner)) : types.GetValueOrDefault(hash);
+        overrides.TryGetValue(hash, out var list)
+            ? list.OrderBy(a => StudioPackSources.Rank(a.File, owner, IsLocal(a.File)))
+                .ThenBy(a => a.File.FullPath, StringComparer.OrdinalIgnoreCase).First()
+            : types.GetValueOrDefault(hash);
 
     private StudioFile Find(uint hash, string extension, StudioFile owner) =>
-        duplicates.TryGetValue((hash, extension), out var list) ? list.MinBy(f => Rank(f, owner)) : files.GetValueOrDefault((hash, extension));
+        duplicates.TryGetValue((hash, extension), out var list) ? Best(list, owner) : files.GetValueOrDefault((hash, extension));
 
     internal StudioFile Model(Definition def)
     {

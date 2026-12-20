@@ -140,6 +140,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             Closed += (_, __) =>
             {
                 ycdSelectionCancellation?.Cancel();
+                StopWorld();
                 streamCts.Cancel();
                 streamCts.Dispose();
                 previewTimer.Stop();
@@ -168,6 +169,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 Directory.CreateDirectory(cache);
                 xmlPath = Path.Combine(cache, Path.GetFileName(sourcePath) + ".xml");
                 ItemsList.ItemsSource = visibleRows;
+                if (extension is ".ymap" or ".ytyp") InitializeWorld();
                 if (startInXml)
                 {
                     await EnsureXmlLoadedAsync(rebuildTreeAndRows: true);
@@ -276,12 +278,19 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 StatusText.Text = allRows.Count.ToString("N0") + " объектов · " + ViewerName(extension) +
                     (ptfxEngine != null ? $" · текстур PTFX: {ptfxEngine.LoadedTextureCount}" : string.Empty);
 
-                if (visibleRows.Count > 0) ItemsList.SelectedIndex = 0;
+                if (visibleRows.Count > 0)
+                    ItemsList.SelectedIndex = extension == ".ytyp" ? Math.Max(0, allRows.FindIndex(r =>
+                        r.Element?.Attribute("type")?.Value == "CMloArchetypeDef")) : 0;
                 DrawVisualization(preserveCamera: false);
             }
             catch (Exception ex)
             {
                 StatusText.Text = "Ошибка декодирования: " + ex.Message;
+                if (worldRoot != null && !startInXml && !streamCts.IsCancellationRequested)
+                {
+                    ConfigureControls(initialLoad: true);
+                    DrawVisualization(false);
+                }
             }
         }
 
@@ -1065,12 +1074,14 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
 
         private void FocusSelected_Click(object sender, RoutedEventArgs e)
         {
+            if (ShowingWorld) { FocusWorldRow(); return; }
             if (!Is3DModeActive() || !(ItemsList.SelectedItem is StructuredRow row)) return;
             renderer?.FocusPoint(row.RendererCenter, extension == ".ymap" ? 28f : null);
         }
 
         private void ResetCamera_Click(object sender, RoutedEventArgs e)
         {
+            if (ShowingWorld) { WorldObject.SelectedIndex = 0; FrameWorld(); return; }
             if (!Is3DModeActive()) return;
             renderer?.Focus();
         }
@@ -1078,12 +1089,14 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         private void ItemVisibility_Click(object sender, RoutedEventArgs e)
         {
             if (suppressViewportRedraw) return;
+            if (ShowingWorld) WorldModels.IsChecked = false;
             UpdateItemsCountBadge();
             DrawVisualization(preserveCamera: true);
         }
 
         private void ShowAllItems_Click(object sender, RoutedEventArgs e)
         {
+            if (ShowingWorld) WorldModels.IsChecked = false;
             var current = (ItemsList.ItemsSource as IEnumerable<StructuredRow> ?? allRows).ToList();
             foreach (var r in current) r.IsVisible = true;
             UpdateItemsCountBadge();
@@ -1092,6 +1105,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
 
         private void HideAllItems_Click(object sender, RoutedEventArgs e)
         {
+            if (ShowingWorld) WorldModels.IsChecked = false;
             var current = (ItemsList.ItemsSource as IEnumerable<StructuredRow> ?? allRows).ToList();
             foreach (var r in current) r.IsVisible = false;
             UpdateItemsCountBadge();
@@ -1108,6 +1122,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
 
         private void DrawVisualization(bool preserveCamera = true)
         {
+            if (worldRoot != null && UpdateWorldMode()) return;
             var rows = (ItemsList.ItemsSource as IEnumerable<StructuredRow> ?? allRows).ToList();
             if (Is3DModeActive())
             {
@@ -1941,6 +1956,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
 
         private void RefreshStructuredView(StructuredRow previous)
         {
+            if (ShowingWorld) WorldModels.IsChecked = false;
             var selectedIndex = Math.Max(0, allRows.IndexOf(previous));
             XmlEditor.Text = document?.ToString() ?? XmlEditor.Text;
             parsedXmlText = XmlEditor.Text;

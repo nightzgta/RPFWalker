@@ -75,12 +75,15 @@
           <Button Click="ChooseSource" Style="{StaticResource GoldButton}" FontSize="10.5" Content="＋ Открыть" Padding="11,0" ToolTip="Выбрать папку или RPF"/>
           <Button Style="{StaticResource IconButton}" DockPanel.Dock="Right" Margin="6,0,0,0" Content="&#xE72C;" Click="Refresh" ToolTip="Обновить (F5) · Перестроить индекс (Shift+F5)"/>
           <TextBox DockPanel.Dock="Right" Width="300" x:Name="Query" Style="{StaticResource Search}" Tag="Поиск моделей, файлов и папок…" TextChanged="SearchChanged"/>
-          <Border Background="{DynamicResource CanvasDeep}" BorderBrush="{DynamicResource Border}" BorderThickness="1" CornerRadius="5" Margin="8,0" Padding="9,0">
+          <Button x:Name="SourcePicker" Click="PickSource" Style="{StaticResource OutlineButton}" HorizontalContentAlignment="Stretch"
+                  Margin="8,0" Padding="9,0" ToolTip="Переключить источник">
             <DockPanel VerticalAlignment="Center">
+              <TextBlock DockPanel.Dock="Right" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="10" Text="&#xE70D;" Margin="7,0,0,0" VerticalAlignment="Center"/>
               <Image x:Name="LocationIcon" Width="16" Height="16" Margin="0,0,7,0"/>
-              <TextBlock x:Name="SourceName" Text="Выберите источник" FontSize="11" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+              <TextBlock x:Name="SourceTitle" Text="Выберите источник" FontWeight="SemiBold" FontSize="11.5" TextTrimming="CharacterEllipsis" MaxWidth="210" VerticalAlignment="Center"/>
+              <TextBlock x:Name="SourceName" Margin="12,0,0,0" Foreground="{DynamicResource Muted}" FontSize="11" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
             </DockPanel>
-          </Border>
+          </Button>
         </DockPanel>
       </Border>
       <Border Grid.Row="1" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Border}" BorderThickness="0,0,1,0">
@@ -126,7 +129,37 @@
           </DockPanel>
           <TextBox DockPanel.Dock="Top" x:Name="PackSearch" Tag="Найти архив или пак" Style="{StaticResource Search}" Height="28" Margin="2,0,2,10" TextChanged="PackSearchChanged"/>
           <StackPanel x:Name="AllPacks" DockPanel.Dock="Top"/>
-          <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="PackRows"/></ScrollViewer>
+          <ItemsControl x:Name="PackRows" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling">
+            <ItemsControl.Template>
+              <ControlTemplate TargetType="ItemsControl">
+                <ScrollViewer CanContentScroll="True" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                  <ItemsPresenter/>
+                </ScrollViewer>
+              </ControlTemplate>
+            </ItemsControl.Template>
+            <ItemsControl.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Grid>
+                  <TextBlock x:Name="Section" Text="{Binding Name}" Style="{StaticResource FluentSectionLabel}" Margin="8,12,0,5" Visibility="Collapsed"/>
+                  <Button x:Name="Pack" Click="SelectPack" ToolTip="{Binding Name}" HorizontalContentAlignment="Stretch"
+                          Height="{DynamicResource ExplorerRowHeight}" Padding="7,0" BorderThickness="1" Background="Transparent" BorderBrush="Transparent">
+                    <DockPanel>
+                      <TextBlock DockPanel.Dock="Right" Text="{Binding Count, StringFormat=N0}" VerticalAlignment="Center" FontSize="10" Margin="5,0,0,0" Foreground="{DynamicResource Muted}"/>
+                      <Image Source="{Binding Icon}" Width="16" Height="16" Margin="0,0,6,0"/>
+                      <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextSecondary}" FontSize="{DynamicResource ExplorerRowFontSize}"/>
+                    </DockPanel>
+                  </Button>
+                </Grid>
+                <DataTemplate.Triggers>
+                  <DataTrigger Binding="{Binding IsHeader}" Value="True">
+                    <Setter TargetName="Pack" Property="Visibility" Value="Collapsed"/>
+                    <Setter TargetName="Section" Property="Visibility" Value="Visible"/>
+                  </DataTrigger>
+                </DataTemplate.Triggers>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
         </DockPanel>
       </Border>
       <Border Grid.Row="2" Grid.ColumnSpan="3" Style="{StaticResource FluentStatusBar}" Padding="12,0">
@@ -143,7 +176,7 @@
                 <TextBlock x:Name="ReportSummary" Margin="0,10,0,8" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSecondary}"/>
                 <TextBlock x:Name="ReportIssues" MaxHeight="58" TextWrapping="Wrap" Visibility="Collapsed" Foreground="{DynamicResource Danger}" FontSize="11" Margin="0,0,0,8" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
                 <TextBox x:Name="ExtensionQuery" Tag="Найти расширение" Height="28" Style="{StaticResource Search}" TextChanged="ExtensionQueryChanged"/>
-                <TextBlock Text="Все источники   ·   Выберите формат для фильтра" FontSize="11" Foreground="{DynamicResource Muted}" Margin="0,10,0,5"/>
+                <TextBlock Text="Текущий источник   ·   Выберите формат для фильтра" FontSize="11" Foreground="{DynamicResource Muted}" Margin="0,10,0,5"/>
                 <ScrollViewer MaxHeight="250" VerticalScrollBarVisibility="Auto">
                   <StackPanel x:Name="FormatRows"/>
                 </ScrollViewer>
@@ -203,6 +236,7 @@
                   <TextBlock x:Name="VariantLabel" Style="{StaticResource Caption}"/>
                   <ComboBox x:Name="Variant" SelectionChanged="VariantChanged" Padding="8,4,26,4" Height="28"/>
                   <StackPanel x:Name="WorldPanel" Visibility="Collapsed">
+                    <TextBlock x:Name="Dependencies" Margin="0,10,0,0" TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource TextSecondary}"/>
                     <TextBlock Text="Фокус камеры" Style="{StaticResource Caption}"/>
                     <ComboBox x:Name="WorldTarget" SelectionChanged="WorldTargetChanged" Padding="8,4,26,4" Height="28" IsTextSearchEnabled="True"/>
                     <TextBlock x:Name="WorldPosition" FontFamily="Consolas" TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="0,9,0,0"/>

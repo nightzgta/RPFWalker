@@ -8,5 +8,6 @@
     <Compile Include="../../../CODEWALKER-main/CodeWalker.RPFExplorer.WpfPrototype/FilesStudio/StudioCatalog.cs" Link="StudioCatalog.cs" />
     <Compile Include="../../../CODEWALKER-main/CodeWalker.RPFExplorer.WpfPrototype/FilesStudio/StudioIndex.cs" Link="StudioIndex.cs" />
     <Compile Include="../../../CODEWALKER-main/CodeWalker.RPFExplorer.WpfPrototype/FilesStudio/StudioPlacement.cs" Link="StudioPlacement.cs" />
+    <Compile Include="../../../CODEWALKER-main/CodeWalker.RPFExplorer.WpfPrototype/FilesStudio/StudioPackSources.cs" Link="StudioPackSources.cs" />
   </ItemGroup>
 </Project>

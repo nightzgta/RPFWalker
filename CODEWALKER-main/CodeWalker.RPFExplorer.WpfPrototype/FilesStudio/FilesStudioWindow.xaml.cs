@@ -1,4 +1,4 @@
-using Microsoft.Win32;
+using static CodeWalker.RpfExplorer.WpfPrototype.StudioSourceMenu;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -83,8 +83,9 @@ public partial class FilesStudioWindow : Window
     private readonly Dictionary<int, StudioCard> visible = new();
     private readonly DispatcherTimer debounce = new() { Interval = TimeSpan.FromMilliseconds(180) };
     private readonly HashSet<string> favorites = new(StringComparer.OrdinalIgnoreCase);
-    private readonly string savedPath = Path.Combine(ExplorerSettings.SettingsFolderPath, "files-studio.json");
-    private sealed record Preferences(string Root, string[] Favorites);
+    private static readonly string savedPath = Path.Combine(ExplorerSettings.SettingsFolderPath, "files-studio.json");
+    private sealed record Preferences(string Root, string[] Favorites, string[] Sources = null);
+    private readonly List<string> recentSources = [];
     private CancellationTokenSource scan;
     private List<StudioCatalog.Source> manifest;
     private bool indexedGen9;
@@ -112,6 +113,8 @@ public partial class FilesStudioWindow : Window
         try
         {
             if (File.Exists(savedPath)) saved = JsonSerializer.Deserialize<Preferences>(File.ReadAllText(savedPath));
+            if (saved?.Sources != null) RememberSources(saved.Sources);
+            if (saved?.Root != null) RememberSources([saved.Root]);
             if (saved?.Favorites != null) favorites.UnionWith(saved.Favorites);
         }
         catch (Exception ex) { AppLog.Write("[Studio] " + ex.Message); }
@@ -132,16 +135,14 @@ public partial class FilesStudioWindow : Window
         };
     }
 
-    private string DefaultDlc => Path.Combine(settings.GtaPath ?? "", "update", "x64", "dlcpacks");
-    private static bool IsSource(string path) => Directory.Exists(path) ||
-        (File.Exists(path) && path.EndsWith(".rpf", StringComparison.OrdinalIgnoreCase));
+    private string DefaultDlc => Dlc(settings);
 
     private void Save()
     {
         try
         {
             Directory.CreateDirectory(ExplorerSettings.SettingsFolderPath);
-            File.WriteAllText(savedPath, JsonSerializer.Serialize(new Preferences(root, favorites.ToArray())));
+            File.WriteAllText(savedPath, JsonSerializer.Serialize(new Preferences(root, favorites.ToArray(), recentSources.ToArray())));
         }
         catch (Exception ex) { Status.Text = "Не удалось сохранить избранное · " + ex.Message; }
     }
@@ -149,12 +150,17 @@ public partial class FilesStudioWindow : Window
     private async void LoadRoot(string path, bool rebuild = false)
     {
         if (closed || !IsSource(path)) { Status.Text = "Выберите папку или RPF"; return; }
-        bool refresh = string.Equals(path, root, StringComparison.OrdinalIgnoreCase);
+        path = NormalizeSource(path);
+        bool refresh = SamePath(path, root);
         scan?.Cancel();
         scan?.Dispose();
         scan = new();
         var token = scan.Token;
-        root = Path.GetFullPath(path);
+        root = path;
+        RememberSources([root]);
+        Save();
+        SourceTitle.Text = Label(root, settings);
+        SourcePicker.ToolTip = "Переключить источник  ·  " + root;
         string current = root;
         SourceName.Text = root;
         LocationIcon.Source = ExplorerIconCache.Get(Directory.Exists(root) ? "folder" : "rpf");
@@ -162,7 +168,7 @@ public partial class FilesStudioWindow : Window
         scanning = true;
         bool gen9 = settings.GtaGen9;
         var previous = manifest;
-        if (refresh && !rebuild && previous != null && gen9 == indexedGen9)
+        if (refresh && !rebuild && worldIndex == null && previous != null && gen9 == indexedGen9)
         {
             try
             {
@@ -191,8 +197,12 @@ public partial class FilesStudioWindow : Window
         ClearCards();
         if (!refresh)
         {
-            pack = extension = null;
+            pack = extension = gender = null;
+            withTextures = false;
+            Query.Clear();
+            debounce.Stop();
             PackSearch.Clear();
+            IndexReport.IsOpen = false;
         }
         warnings = null;
         ResetReport();
@@ -220,7 +230,6 @@ public partial class FilesStudioWindow : Window
             }
             else entries = result;
             if (pack != null && !entries.Any(a => a.File.Pack.Equals(pack, StringComparison.OrdinalIgnoreCase))) pack = null;
-            Save();
         }
         catch (OperationCanceledException) { return; }
         catch (Exception ex) { errors.Add(ex.Message); }
@@ -236,28 +245,10 @@ public partial class FilesStudioWindow : Window
         Apply(maintainScroll: true);
     }
 
-    private static MenuItem Item(string title, Action run, bool selected = false)
-    {
-        var item = new MenuItem { Header = title, IsChecked = selected };
-        item.Click += (_, _) => run();
-        return item;
-    }
-
     private void ChooseSource(object sender, RoutedEventArgs e)
     {
-        var menu = new ContextMenu { PlacementTarget = (Button)sender, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
-        menu.Items.Add(Item("Открыть папку…", () =>
-        {
-            var picker = new OpenFolderDialog { Title = "Папка с DLC, архивами или моделями" };
-            if (picker.ShowDialog(this) == true) LoadRoot(picker.FolderName);
-        }));
-        menu.Items.Add(Item("Открыть архив RPF…", () =>
-        {
-            var picker = new OpenFileDialog { Filter = "Архивы GTA V|*.rpf" };
-            if (picker.ShowDialog(this) == true) LoadRoot(picker.FileName);
-        }));
-        if (Directory.Exists(DefaultDlc)) menu.Items.Add(Item("Все DLC-паки", () => LoadRoot(DefaultDlc)));
-        if (Directory.Exists(settings.GtaPath)) menu.Items.Add(Item("Вся GTA V", () => LoadRoot(settings.GtaPath)));
+        var menu = CreateSourceMenu();
+        menu.PlacementTarget = (Button)sender;
         menu.IsOpen = true;
     }
 
@@ -269,7 +260,7 @@ public partial class FilesStudioWindow : Window
     private void Refresh(object sender, RoutedEventArgs e) => LoadRoot(root, Keyboard.Modifiers.HasFlag(ModifierKeys.Shift));
     private void SourceDropped(object sender, DragEventArgs e)
     {
-        if (detail == null && e.Data.GetData(DataFormats.FileDrop) is string[] files && files.Length > 0) LoadRoot(files[0]);
+        if (detail == null && e.Data.GetData(DataFormats.FileDrop) is string[] files) OpenSources(files);
     }
 
     private void KeyPressed(object sender, KeyEventArgs e)
@@ -392,7 +383,7 @@ public partial class FilesStudioWindow : Window
         Empty.Visibility = filtered.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         EmptyText.Text = scanning ? "Индексируем файлы…" : root == null ? "Перетащите папку или архив RPF" :
             entries.Count == 0 ? "Нет файлов" : "Нет совпадений. Проверьте категорию, пак и фильтры.";
-        if (!scanning) Status.Text = warnings ?? $"{pack ?? "Все источники"}   ·   {filtered.Count:N0} из {entries.Count:N0} файлов   ·   {root}";
+        if (!scanning) Status.Text = warnings ?? $"{pack ?? "Все паки и архивы"}   ·   {filtered.Count:N0} из {entries.Count:N0} файлов   ·   {root}";
         if (!maintainScroll) Scroller.ScrollToTop();
         if (!append) foreach (var card in visible.Values) card.Favorite(Saved(card.Asset));
         LayoutCards();
@@ -446,12 +437,26 @@ public partial class FilesStudioWindow : Window
         return glyph;
     }
 
+    private sealed record PackRow(string Name, int Count = 0, ImageSource Icon = null)
+    {
+        public bool IsHeader => Icon == null;
+    }
+
+    private void SelectPack(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: PackRow row })
+        {
+            pack = row.Name;
+            Apply();
+        }
+    }
+
     private void ShowPacks()
     {
         AllPacks.Children.Clear();
-        PackRows.Children.Clear();
+        var rows = new List<PackRow>();
         PackCount.Text = counts.Count.ToString("N0");
-        AllPacks.Children.Add(Row("Все источники", "\uE8B7", counts.Values.Sum(), pack == null, () => { pack = null; Apply(); }));
+        AllPacks.Children.Add(Row("Все паки и архивы", "\uE8B7", counts.Values.Sum(), pack == null, () => { pack = null; Apply(); }));
         if (pack != null) AllPacks.Children.Add(Row(pack, "\uE711", counts.GetValueOrDefault(pack), true, () => { pack = null; Apply(); }));
         static int Section(string name) => !name.EndsWith(".rpf", StringComparison.OrdinalIgnoreCase) ? 2 :
             name.StartsWith("x64", StringComparison.OrdinalIgnoreCase) || name.StartsWith("update", StringComparison.OrdinalIgnoreCase) ||
@@ -462,10 +467,12 @@ public partial class FilesStudioWindow : Window
         foreach (var group in groups)
         {
             string label = group.Key switch { 0 => "БАЗОВАЯ ИГРА", 1 => "АРХИВЫ RPF", _ => "DLC-ПАКИ И ПАПКИ" };
-            PackRows.Children.Add(new TextBlock { Text = label, Style = (Style)FindResource("FluentSectionLabel"), Margin = new(8,12,0,5) });
+            rows.Add(new(label));
+            var icon = ExplorerIconCache.Get(group.Key == 2 ? "folder" : "rpf");
             foreach (var (name, count) in group.OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase))
-                PackRows.Children.Add(Row(name, group.Key == 2 ? "\uE8B7" : "\uE7B8", count, false, () => { pack = name; Apply(); }));
+                rows.Add(new(name, count, icon));
         }
+        PackRows.ItemsSource = rows;
     }
 
     private void CatalogResized(object sender, SizeChangedEventArgs e)
