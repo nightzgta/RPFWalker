@@ -38,6 +38,10 @@ internal sealed class StudioAsset
     public string Gender { get; init; }
     public string Title { get; init; }
     public StudioFile[] Variants { get; init; } = [];
+    // A standalone add-on can be a vehicle even without an accompanying _hi model.
+    // The full viewer checks the fragment skeleton and shaders after loading.
+    public bool UseVehicleViewer => Kind == StudioKind.Vehicle ||
+        (Kind == StudioKind.Other && File.Name.EndsWith(".yft", StringComparison.OrdinalIgnoreCase));
     public int Selection { get; set; }
     public StudioFile Texture => Variants.ElementAtOrDefault(Selection);
 }

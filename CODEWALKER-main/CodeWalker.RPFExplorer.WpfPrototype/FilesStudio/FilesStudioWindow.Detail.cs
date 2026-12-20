@@ -29,8 +29,15 @@ public partial class FilesStudioWindow
     private YcdPreviewEngine custom;
     private WeaponPedAnimationController.StanceClip[] builtIn;
 
-    private void ShowDetail(StudioAsset asset)
+    private async void ShowDetail(StudioAsset asset)
     {
+        if (asset.UseVehicleViewer)
+        {
+            try { await openViewer(asset.File); }
+            catch (Exception error) { Status.Text = "Не удалось открыть модель · " + error.Message; }
+            return;
+        }
+
         detail = asset;
         Catalog.Effect = new BlurEffect { Radius = 10 };
         Catalog.IsEnabled = false;
@@ -150,7 +157,6 @@ public partial class FilesStudioWindow
             if (result.Image != null) { TextureImage.Source = result.Image; return; }
             renderer.SetPreparedScene(result.Scene, preserveCamera);
             Viewport.Opacity = 1;
-            if (asset.Kind == StudioKind.Vehicle) renderer.SetVehiclePaintColor(196, 53, 47);
             if (!preserveCamera)
             {
                 float? yaw = StudioPreview.CameraAngle(asset.Kind, actor > 0);

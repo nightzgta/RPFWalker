@@ -42,4 +42,6 @@ Check(catalog.Count(a => a.Kind == PedPart) == 2, "NPC parts");
 Check(catalog.Single(a => a.Kind == Other).File.Name == "mystery.yft", "unknown fragment");
 Check(catalog.Count(a => a.Kind == Tuning) == 1 && catalog.Count(a => a.Kind == Animation) == 1, "mods and YCD");
 Check(catalog.Count(a => a.Kind == Texture) == 6, "YTDs remain browseable");
+Check(catalog.Where(a => a.UseVehicleViewer).Select(a => a.File.Name).Order()
+    .SequenceEqual(new[] { "mystery.yft", "sedan.yft" }), "native vehicle viewer for cars and unclassified YFTs only");
 Console.WriteLine("Studio catalog checks passed.");

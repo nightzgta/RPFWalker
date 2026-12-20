@@ -1,7 +1,6 @@
 using System;
 using System.IO;
 using System.Linq;
-using System.Numerics;
 using System.Threading;
 using System.Windows.Media.Imaging;
 
@@ -110,37 +109,10 @@ internal sealed class StudioPreview(ExplorerSettings settings)
             }
         }
         var prepared = NativeModelRenderer.PrepareScene(scene, token);
-        if (asset.Kind == StudioKind.Vehicle) FitVehicle(prepared);
+        if (asset.Kind == StudioKind.Vehicle) NativeModelRenderer.FitVehicle(prepared);
         return new(prepared, null,
             asset.Variants.Select(v => Path.GetFileNameWithoutExtension(v.LocalName)).ToArray(),
             $"Треугольники  {scene.TriangleCount:N0}  ·  Кости  {scene.Bones.Count:N0}", animation, null, rig);
-    }
-
-    // Some vehicle fragments have distant helper vertices and low-detail components.
-    // Frame the visible body, leaving the original vertices and transforms intact.
-    private static void FitVehicle(NativeModelRenderer.PreparedModelScene scene)
-    {
-        var points = scene.Scene.Meshes.Where(m => !m.IsHitboxMesh && m.Positions != null &&
-            string.Equals(m.LodName, "High", StringComparison.OrdinalIgnoreCase)).SelectMany(m => m.Positions).ToArray();
-        if (points.Length < 100) return;
-        var radius = scene.BoundsRadius;
-        var values = new float[points.Length];
-        int edge = points.Length / 500;
-        var min = Vector3.Zero;
-        var max = Vector3.Zero;
-        for (int axis = 0; axis < 3; axis++)
-        {
-            for (int i = 0; i < points.Length; i++) values[i] = points[i][axis];
-            Array.Sort(values);
-            min[axis] = values[edge];
-            max[axis] = values[values.Length - 1 - edge];
-        }
-        float body = Vector3.Distance(min, max) * .5f;
-        if (body > .15f && body < radius * .75f)
-        {
-            scene.BoundsCenter = (min + max) * .5f;
-            scene.BoundsRadius = body * 1.05f;
-        }
     }
 
     internal static float? CameraAngle(StudioKind kind, bool mounted) => kind switch

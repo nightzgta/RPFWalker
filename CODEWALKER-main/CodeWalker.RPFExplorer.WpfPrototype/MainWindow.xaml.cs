@@ -937,7 +937,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             return true;
         }
 
-        private void OpenPhysicalFile(string path)
+        private void OpenPhysicalFile(string path, Window modelOwner = null)
         {
             AddRecent(path);
             var name = Path.GetFileName(path);
@@ -986,7 +986,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 if (!RequireEditMode()) return Task.CompletedTask;
                 File.Copy(savedPath, path, true);
                 return Task.CompletedTask;
-            }) { Owner = this }.Show();
+            }) { Owner = modelOwner ?? this }.Show();
             else if (extension == ".awc") new AudioViewerWindow(path, name, savedPath =>
             {
                 if (!RequireEditMode()) return Task.CompletedTask;
@@ -3557,7 +3557,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             return PreviewArchiveEntryAsync(currentArchivePath, row.Path, row.Name, true);
         }
 
-        private async Task PreviewArchiveEntryAsync(string archivePath, string entryPath, string fileName, bool resolveYddCompanion, Action<Window> opened = null)
+        private async Task PreviewArchiveEntryAsync(string archivePath, string entryPath, string fileName, bool resolveYddCompanion, Action<Window> opened = null, Window modelOwner = null)
         {
             void ShowViewer(Window window)
             {
@@ -3601,7 +3601,8 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                     async savedPath =>
                     {
                         if (!RequireEditMode()) return;
-                        await RunMutationAsync("Сохранение " + fileName, token => backend.ReplaceAsync(archivePath, entryPath, savedPath, token));
+                        await RunMutationAsync("Сохранение " + fileName, token => backend.ReplaceAsync(archivePath, entryPath, savedPath, token),
+                            targetArchiveOverride: archivePath);
                     },
                     archivePath,
                     async (reportStatus, token) =>
@@ -3617,7 +3618,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                         return modelPath;
                     })
                 {
-                    Owner = this,
+                    Owner = modelOwner ?? this,
                     ReadArchiveModel = token =>
                     {
                         var context = RpfCliContext.FromSettings(settings);
@@ -5409,8 +5410,10 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             {
                 filesStudio = new FilesStudioWindow(root, settings, async file =>
                 {
-                    if (file.Entry.Length == 0) OpenPhysicalFile(file.Source);
-                    else await PreviewArchiveEntryAsync(file.Source, file.Entry, file.Name, true);
+                    if (operationRunning && operationIsWrite && IsModelExtension(file.Name))
+                        throw new InvalidOperationException("Дождитесь завершения записи архива.");
+                    if (file.Entry.Length == 0) OpenPhysicalFile(file.Source, modelOwner: filesStudio);
+                    else await PreviewArchiveEntryAsync(file.Source, file.Entry, file.Name, true, modelOwner: filesStudio);
                 }) { Owner = this };
                 filesStudio.Closed += (_, _) => filesStudio = null;
                 filesStudio.Show();

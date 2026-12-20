@@ -365,6 +365,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         {
             token.ThrowIfCancellationRequested();
             var preparedScene = NativeModelRenderer.PrepareScene(scene, token);
+            if (scene.IsVehicleFragment) NativeModelRenderer.FitVehicle(preparedScene);
             return BuildParsedPackageMetadataOnly(scene, preparedScene);
         }
 
