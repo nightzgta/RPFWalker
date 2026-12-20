@@ -1,0 +1,65 @@
+pattern	label	aliases	example	archive
+prop_roadcone*	Дорожные конусы	конус|конусы|road cone|traffic cone	prop_roadcone02a.ydr	x64f.rpf
+prop_bench_*	Скамейки	скамейка|лавка|лавочка|bench	prop_bench_01b.ydr	x64f.rpf
+prop_chair_*	Стулья	стул|chair	prop_chair_01a.ydr	x64f.rpf
+prop_off_chair*	Офисное кресло	кресло|office chair	prop_off_chair_01.ydr	x64c.rpf
+prop_table*	Столы	стол|table	prop_tablesmall_01.ydr	x64c.rpf
+v_res_fh_sofa*	Диван	sofa|couch	v_res_fh_sofa.ydr	x64c.rpf
+v_res_d_sofa*	Диван	sofa|couch	v_res_d_sofa.ydr	x64c.rpf
+prop_atm_*	Банкоматы	банкомат|atm	prop_atm_02.ydr	x64h.rpf
+prop_vend_*	Торговые автоматы	автомат с газировкой|vending	prop_vend_coffe_01.ydr	x64i.rpf
+prop_till_*	Кассовый аппарат	касса|cash register	prop_till_01_dam.ydr	x64h.rpf
+prop_traffic_0*	Светофоры	светофор|traffic lights	prop_traffic_01a.yft	x64h.rpf
+prop_streetlight_*	Уличные фонари	фонарь|уличный фонарь|streetlight	prop_streetlight_01.yft	x64h.rpf
+prop_sign_road_*	Дорожные знаки	знак|road sign	prop_sign_road_04g_l1.ydr	x64f.rpf
+prop_barrier_*	Ограждения	барьер|barrier	prop_barrier_wat_01a.ydr	x64f.rpf
+prop_bollard_*	Столбики	столбик|bollard	prop_bollard_01a.ydr	x64h.rpf
+prop_fnc*	Заборы	забор|fence	prop_fnccorgm_05a.ydr	x64i.rpf
+prop_facgate_*	Ворота	gate	prop_facgate_01.ydr	x64i.rpf
+prop_door_*	Двери	дверь|door	prop_door_01.ydr	x64c.rpf
+prop_busstop_*	Остановки	остановка|bus stop	prop_busstop_02.yft	x64h.rpf
+prop_parknmeter_*	Паркоматы	паркомат|parking meter	prop_parknmeter_01.yft	x64h.rpf
+prop_fire_hydrant_*	Пожарные гидранты	гидрант|hydrant	prop_fire_hydrant_2_l1.ydr	x64h.rpf
+prop_bin_*	Урны	урна|корзина|bin	prop_bin_04a.ydr	x64i.rpf
+prop_dumpster_*	Мусорные контейнеры	мусорка|dumpster	prop_dumpster_3a.ydr	x64i.rpf
+prop_rub_*	Мусор	хлам|rubbish|trash	prop_rub_binbag_sd_01.ydr	x64c.rpf
+prop_cctv_*	Видеонаблюдение	камера|cctv	prop_cctv_02_sm.ydr	x64h.rpf
+prop_laptop_*	Ноутбуки	ноутбук|ноут|laptop	prop_laptop_02_closed.ydr	x64h.rpf
+prop_monitor_*	Мониторы	монитор|monitor	prop_monitor_01c.ydr	x64h.rpf
+prop_tv_*	Телевизоры	телевизор|телек|tv	prop_tv_01.yft	x64h.rpf
+prop_speaker_*	Колонки	колонка|speaker	prop_speaker_01.ydr	x64h.rpf
+prop_amb_phone*	Телефон в руке	телефон|смартфон|phone	prop_amb_phone.ydr	x64c.rpf
+prop_phone_*	Телефоны	телефон|phone	prop_phone_cs_frank.ydr	x64c.rpf
+prop_off_phone_*	Офисный телефон	телефон|office phone	prop_off_phone_01.ydr	x64c.rpf
+prop_crate_*	Ящики	ящик|crate	prop_crate_float_1.ydr	x64c.rpf
+prop_box_*	Коробки	коробка|box	prop_box_ammo01a.ydr	x64f.rpf
+prop_pallet_*	Поддоны	палета|паллет|pallet	prop_pallet_01a.yft	x64f.rpf
+prop_barrel_*	Бочки	бочка|barrel	prop_barrel_float_1.ydr	x64c.rpf
+prop_container_*	Контейнеры	контейнер|container	prop_container_hole.ydr	x64c.rpf
+prop_generator_*	Генератор	generator	prop_generator_02a.ydr	x64f.rpf
+prop_tool_*	Инструменты	инструмент|tools	prop_tool_adjspanner.ydr	x64f.rpf
+prop_aircon_*	Кондиционер	air conditioner	prop_aircon_m_09.ydr	x64c.rpf
+prop_scaf*	Строительные леса	scaffolding	prop_scaffold_pole.ydr	x64c.rpf
+prop_dock_*	Причал	док|dock	prop_dock_bouy_1.ydr	x64i.rpf
+prop_tree_*	Деревья	дерево|tree	prop_tree_birch_05.ydr	x64i.rpf
+prop_palm_*	Пальмы	пальма|palm	prop_palm_fan_02_a.ydr	x64i.rpf
+prop_bush_*	Кусты	куст|bush	prop_bush_dead_02.ydr	x64c.rpf
+prop_plant_*	Растения	растение|цветы|plant	prop_plant_01a.ydr	x64c.rpf
+prop_veg_*	Растительность	трава|grass	prop_veg_grass_01_a.ydr	x64c.rpf
+prop_rock_*	Камни	камень|скала|rock	prop_rock_1_a.ydr	x64i.rpf
+prop_beach_*	Пляж	пляжные предметы|beach	prop_beach_bars_01.ydr	x64i.rpf
+prop_skate_*	Скейт-парк	рампа|skate	prop_skate_flatramp.ydr	x64i.rpf
+prop_bikerack_*	Велопарковка	bike rack	prop_bikerack_2.ydr	x64h.rpf
+prop_flag_*	Флаги	флаг|flag	prop_flag_canada.yft	x64c.rpf
+prop_suitcase_*	Чемоданы	чемодан|suitcase	prop_suitcase_01.ydr	x64i.rpf
+prop_food_*	Еда	food	prop_food_bin_01.ydr	x64c.rpf
+prop_cs_burger_*	Бургер	burger	prop_cs_burger_01.ydr	x64c.rpf
+prop_beer_*	Пиво	beer	prop_beer_box_01.ydr	x64c.rpf
+prop_coffee_*	Кофе	кофемашина|coffee	prop_coffee_cup_trailer.ydr	x64c.rpf
+prop_bottle_*	Бутылки	бутылка|bottle	prop_bottle_cap_01.ydr	x64c.rpf
+v_med_*	Медицинское оборудование	больница|medical	v_med_apecrate.ydr	x64h.rpf
+v_corp_*	Офисная мебель	офис|office	v_corp_banktrolley.ydr	x64c.rpf
+v_ret_*	Предметы магазина	магазин|retail	v_ret_baglrg.ydr	x64c.rpf
+v_ind_*	Промышленные предметы	завод|industrial	v_ind_bin_01.ydr	x64c.rpf
+v_res_*	Мебель дома	мебель|дом|furniture	v_res_bowl_dec.ydr	x64c.rpf
+v_ilev_*	Интерьерные объекты	интерьер|interior	v_ilev_247_offdorr.ydr	x64c.rpf

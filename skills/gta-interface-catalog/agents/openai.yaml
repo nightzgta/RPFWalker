@@ -1,0 +1,4 @@
+interface:
+  display_name: "GTA V · HUD и локализация"
+  short_description: "Миникарта, интерфейс Scaleform, значки и строки GXT2"
+  default_prompt: "Используй $gta-interface-catalog. Проверь, каких тайлов миникарты не хватает."

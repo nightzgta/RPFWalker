@@ -1,0 +1,4 @@
+interface:
+  display_name: "GTA V · Погода и освещение"
+  short_description: "Поиск timecycle, погоды, облаков, воды и света"
+  default_prompt: "Используй $gta-environment-catalog. Найди все кандидаты для дождливой погоды и освещения."

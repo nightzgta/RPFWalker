@@ -1,0 +1,4 @@
+interface:
+  display_name: "GTA V · Карты и MLO"
+  short_description: "Размещение объектов, интерьеры, LOD и коллизии"
+  default_prompt: "Используй $gta-maps-catalog. Выясни, почему объект в MLO виден, но сквозь него можно пройти."

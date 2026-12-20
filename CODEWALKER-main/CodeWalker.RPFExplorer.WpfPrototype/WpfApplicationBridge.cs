@@ -98,7 +98,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             return tcs.Task;
         }
 
-        private Task<T> EnqueueUiTaskAsync<T>(Func<Task<T>> uiAsyncAction, CancellationToken ct)
+        internal Task<T> EnqueueUiTaskAsync<T>(Func<Task<T>> uiAsyncAction, CancellationToken ct)
         {
             var tcs = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
             if (disposed || mainWindow.Dispatcher.HasShutdownStarted)

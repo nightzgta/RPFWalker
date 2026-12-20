@@ -1,0 +1,21 @@
+pattern	label	aliases	example	archive
+*.ymap	Размещение объектов	карта|размещение|placement	plg_01.ymap	x64c.rpf
+*.ytyp	Определения архетипов	архетип|archetype	v_clouds.ytyp	x64b.rpf
+*.ybn	Коллизии	коллизия|коллизии|collision	prologue01_1.ybn	x64c.rpf
+*interior*.ytyp	Интерьеры по имени	интерьер|mlo	dt1_02_interior_dt1_02_carpark.ytyp	x64i.rpf
+dt1_01*	Центр Лос-Сантоса	даунтаун|downtown	dt1_01.ymap	x64i.rpf
+dt1_02_interior_dt1_02_carpark.ytyp	Интерьер паркинга	парковка|carpark	dt1_02_interior_dt1_02_carpark.ytyp	x64i.rpf
+prologue01*	Пролог	северный янктон|north yankton	prologue01.ymap	x64c.rpf
+v_construction.ytyp	Строительные объекты	стройка|дорожные конусы	v_construction.ytyp	x64f.rpf
+v_seating_tables.ytyp	Уличная мебель	скамейка|bench	v_seating_tables.ytyp	x64f.rpf
+v_signs.ytyp	Уличные знаки	знаки|signs	v_signs.ytyp	x64f.rpf
+v_lev_doors.ytyp	Архетипы дверей	дверь|doors	v_lev_doors.ytyp	x64c.rpf
+v_ext_veg.ytyp	Растительность	vegetation	v_ext_veg.ytyp	x64c.rpf
+v_int_*.ytyp	Базовые интерьеры	интерьер|mlo	v_int_1.ytyp	x64h.rpf
+*lodlights*.ymap	Дальний свет	lod lights	distlodlights_large000.ymap	x64e.rpf
+*distantlights*.ymap	Отдалённые огни	distant lights	prologue_distantlights.ymap	x64e.rpf
+_manifest.ymf	Манифест карты	manifest	_manifest.ymf	x64c.rpf
+*.ynd	Дорожные узлы	дороги|traffic nodes	nodes1007.ynd	x64e.rpf
+*.ynv	Навигационная сетка	навигация|navmesh	armytanker.ynv	x64f.rpf
+*.yvr	Записи транспорта	vehicle recording	agencyprep001.yvr	x64d.rpf
+*.ywr	Записи движения	waypoint recording	accommarching01.ywr	x64f.rpf

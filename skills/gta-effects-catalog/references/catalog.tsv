@@ -1,0 +1,16 @@
+pattern	label	aliases	example	archive
+core.ypt	Базовые эффекты	частицы|огонь|дым|кровь|core	core.ypt	x64d.rpf
+core_snow.ypt	Снег	snow	core_snow.ypt	x64d.rpf
+bloodfx.dat	Эффекты крови	кровь|blood	bloodfx.dat	common.rpf
+scr_indep_wheelsmoke.ypt	Дым от шин	дым|дрифт|wheel smoke	scr_indep_wheelsmoke.ypt	x64w.rpf
+scr_indep_fireworks.ypt	Фейерверк	салют|fireworks	scr_indep_fireworks.ypt	x64w.rpf
+proj_indep_firework*.ypt	Снаряды фейерверка	фейерверк	proj_indep_firework.ypt	x64w.rpf
+proj_xmas_firework.ypt	Праздничные фейерверки	салют	proj_xmas_firework.ypt	update/x64/dlcpacks/mpchristmas2/dlc.rpf
+scr_carwash.ypt	Автомойка	вода|carwash	scr_carwash.ypt	x64d.rpf
+scr_barbershop.ypt	Парикмахерская	barbershop	scr_barbershop.ypt	x64d.rpf
+scr_*.ypt	Сценарные частицы	script fx	scr_agencyheist.ypt	x64d.rpf
+cut_*.ypt	Эффекты катсцен	cutscene	cut_agencyheist.ypt	x64d.rpf
+wpn_*.ypt	Эффекты оружия	оружие|weapon fx	wpn_indep_firework.ypt	x64w.rpf
+*.ypt	Словари частиц	ptfx|частицы	core.ypt	x64d.rpf
+fxdecal.ytd	Декали	decal	fxdecal.ytd	x64a.rpf
+vfxvehicleinfo.meta	Эффекты транспорта	vehicle fx	vfxvehicleinfo.meta	x64w.rpf

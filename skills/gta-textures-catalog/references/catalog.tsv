@@ -1,0 +1,15 @@
+pattern	label	aliases	example	archive
+*.ytd	Словари текстур	текстуры|texture dictionary|dds	analogueoverlay.ytd	x64a.rpf
+*+hi.ytd	Варианты высокого разрешения	высокое разрешение|hi	plg_01+hi.ytd	x64c.rpf
+*+hidr.ytd	Текстуры объектов высокого разрешения	hidr	plg_01_dutchbarn+hidr.ytd	x64c.rpf
+*+hifr.ytd	Текстуры фрагментов высокого разрешения	hifr	v_corp_bk_lamp1+hifr.ytd	x64c.rpf
+*_diff_*.ytd	Диффузные карты одежды	диффуз|diffuse	accs_diff_000_a_uni.ytd	x64e.rpf
+vehshare*.ytd	Общие текстуры автомобилей	номера|vehicle textures	vehshare.ytd	x64e.rpf
+graphics.ytd	Элементы графики	graphics	graphics.ytd	x64a.rpf
+fxdecal.ytd	Декали эффектов	декали|decals	fxdecal.ytd	x64a.rpf
+fxweather.ytd	Текстуры погоды	погода|weather	fxweather.ytd	x64a.rpf
+peddamagedecals.ytd	Следы повреждений PED	повреждения	peddamagedecals.ytd	x64a.rpf
+minimap_*.ytd	Тайлы миникарты	радар|миникарта	minimap_0_0.ytd	x64b.rpf
+blips.ytd	Иконки карты	блипы|blips	blips.ytd	x64a.rpf
+vehicle_*.fxc	Шейдеры транспорта	шейдер машины|vehicle shader	vehicle_apply_damage.fxc	common.rpf
+*.fxc	Скомпилированные шейдеры	шейдер|shader	adaptivedof.fxc	common.rpf

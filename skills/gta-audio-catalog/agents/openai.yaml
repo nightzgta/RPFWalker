@@ -1,0 +1,4 @@
+interface:
+  display_name: "GTA V · Звук и аудиобанки"
+  short_description: "Связи AWC, REL, звуки транспорта и интерфейса"
+  default_prompt: "Используй $gta-audio-catalog. Найди банк звуков меню и проверь его содержимое."

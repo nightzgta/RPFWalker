@@ -110,7 +110,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             finally { RunButton.IsEnabled = true; CancelButton.IsEnabled = false; cancellation.Dispose(); cancellation = null; }
         }
 
-        private static async Task RunConverterAsync(string input, string output, string operation, int width, int height, float p1, float p2, string format, CancellationToken token)
+        internal static async Task RunConverterAsync(string input, string output, string operation, int width, int height, float p1, float p2, string format, CancellationToken token)
         {
             if (await Task.Run(() => InProcessYtdEditor.TryProcessTextureLab(input, output, operation, width, height, format), token))
             {

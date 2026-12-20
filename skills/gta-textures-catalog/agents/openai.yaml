@@ -1,0 +1,4 @@
+interface:
+  display_name: "GTA V · Текстуры и материалы"
+  short_description: "Правка YTD через PhotoCraft MCP, DDS, альфа и шейдеры"
+  default_prompt: "Используй $gta-textures-catalog. Найди причину белой текстуры у выбранной модели."

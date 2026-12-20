@@ -1,0 +1,4 @@
+interface:
+  display_name: "GTA V · Сборка DLC и FiveM"
+  short_description: "Аудит пакетов, связей META и манифеста FiveM"
+  default_prompt: "Используй $gta-packs-catalog. Проверь структуру моего автомобильного пакета для FiveM."

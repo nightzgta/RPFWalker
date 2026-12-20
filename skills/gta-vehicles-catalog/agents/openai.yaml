@@ -1,0 +1,4 @@
+interface:
+  display_name: "GTA V · Транспорт и тюнинг"
+  short_description: "Поиск транспорта, раскрасок, модкитов и handling"
+  default_prompt: "Используй $gta-vehicles-catalog. Проверь комплект Sultan и его настройки handling."

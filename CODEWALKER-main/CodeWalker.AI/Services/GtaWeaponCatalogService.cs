@@ -59,7 +59,7 @@ namespace CodeWalker.AI.Services
             W("WEAPON_RAYPISTOL", "w_pi_raygun", "Up-n-Atomizer", "Атомизатор", "pistol", "dlcpacks/mpchristmas2018/dlc.rpf", "атомизатор", "бластер", "raygun"),
             W("WEAPON_CERAMICPISTOL", "w_pi_ceramic_pistol", "Ceramic Pistol", "Керамический пистолет", "pistol", "dlcpacks/mpheist3/dlc.rpf", "керамический"),
             W("WEAPON_NAVYREVOLVER", "w_pi_wep2_gun", "Navy Revolver", "Флотский револьвер", "pistol", "dlcpacks/mpheist3/dlc.rpf", "флотский револьвер", "navy"),
-            W("WEAPON_GADGETPISTOL", "w_pi_singleshoth4", "Perico Pistol", "Пистолет Перико", "pistol", "dlcpacks/mpheist4/dlc.rpf", "перико", "кайо", "cayo"),
+            W("WEAPON_GADGETPISTOL", "w_pi_singleshoth4", "Perico Pistol", "Пистолет Перико", "pistol", "update/update.rpf/dlc_patch/mpheist4/x64/models/cdimages/weapons.rpf", "перико", "кайо", "cayo"),
             W("WEAPON_PISTOLXM3", "w_pi_pistol_xm3", "WM 29 Pistol", "Пистолет WM 29", "pistol", "dlcpacks/mpchristmas3/dlc.rpf", "wm29", "p7"),
 
             // ===== SMGs =====
@@ -71,7 +71,7 @@ namespace CodeWalker.AI.Services
             W("WEAPON_MACHINEPISTOL", "w_sb_compactsmg", "Machine Pistol", "Пистолет-пулемёт (TEC-9)", "smg", "dlcpacks/mplowrider/dlc.rpf", "тек9", "tec9", "tec-9"),
             W("WEAPON_MINISMG", "w_sb_minismg", "Mini SMG", "Мини-ПП (Скорпион)", "smg", "dlcpacks/mpbiker/dlc.rpf", "скорпион", "skorpion", "мини пп"),
             W("WEAPON_RAYCARBINE", "w_ar_srifle", "Unholy Hellbringer", "Лазерный автомат", "smg", "dlcpacks/mpchristmas2018/dlc.rpf", "хеллбрингер", "лазер"),
-            W("WEAPON_TECPISTOL", "w_pi_pistol_2023_1", "Tactical SMG", "Тактический ПП", "smg", "dlcpacks/mp2023_01/dlc.rpf", "тактический пп", "tactical smg"),
+            W("WEAPON_TECPISTOL", "w_pi_pistolsmg_m31", "Tactical SMG", "Тактический ПП", "smg", "dlcpacks/mp2023_01/dlc.rpf", "тактический пп", "tactical smg"),
 
             // ===== SHOTGUNS =====
             W("WEAPON_PUMPSHOTGUN", "w_sg_pumpshotgun", "Pump Shotgun", "Помповый дробовик", "shotgun", "x64e.rpf\\models\\cdimages\\weapons.rpf (update\\update.rpf may override)", "помпа", "дробовик", "ремингтон", "mossberg"),
@@ -83,7 +83,7 @@ namespace CodeWalker.AI.Services
             W("WEAPON_HEAVYSHOTGUN", "w_sg_heavyshotgun", "Heavy Shotgun", "Тяжёлый дробовик (Сайга)", "shotgun", "dlcpacks/mplts/dlc.rpf", "сайга", "saiga", "тяжелый дробовик"),
             W("WEAPON_DBSHOTGUN", "w_sg_doublebarrel", "Double Barrel Shotgun", "Двустволка", "shotgun", "dlcpacks/mplowrider2/dlc.rpf", "двустволка", "двухстволка"),
             W("WEAPON_AUTOSHOTGUN", "w_sg_sweeper", "Sweeper Shotgun", "Автоматический дробовик", "shotgun", "dlcpacks/mpbiker/dlc.rpf", "свипер", "барабанный дробовик"),
-            W("WEAPON_COMBATSHOTGUN", "w_sg_pumpshotgunh4", "Combat Shotgun", "Боевой дробовик (SPAS-12)", "shotgun", "dlcpacks/mpheist4/dlc.rpf", "спас", "spas12", "spas-12"),
+            W("WEAPON_COMBATSHOTGUN", "w_sg_pumpshotgunh4", "Combat Shotgun", "Боевой дробовик (SPAS-12)", "shotgun", "update/update.rpf/dlc_patch/mpheist4/x64/models/cdimages/weapons.rpf", "спас", "spas12", "spas-12"),
 
             // ===== ASSAULT RIFLES =====
             W("WEAPON_ASSAULTRIFLE", "w_ar_assaultrifle", "Assault Rifle", "Штурмовая винтовка (АК-47)", "assault_rifle", "x64e.rpf\\models\\cdimages\\weapons.rpf (update\\update.rpf may override)", "калаш", "ак", "ак47", "ак-47", "ak", "ak47", "ak-47"),
@@ -96,10 +96,10 @@ namespace CodeWalker.AI.Services
             W("WEAPON_BULLPUPRIFLE", "w_ar_bullpuprifle", "Bullpup Rifle", "Винтовка Булл-пап", "assault_rifle", "dlcpacks/mpbusiness2/dlc.rpf", "буллпап", "qbz", "famas"),
             W("WEAPON_BULLPUPRIFLE_MK2", "w_ar_bullpupriflemk2", "Bullpup Rifle Mk II", "Винтовка Булл-пап Mk II", "assault_rifle", "dlcpacks/mpchristmas2017/dlc.rpf", "буллпап мк2"),
             W("WEAPON_COMPACTRIFLE", "w_ar_assaultrifle_smg", "Compact Rifle", "Компактная винтовка (АКСУ)", "assault_rifle", "dlcpacks/mplowrider2/dlc.rpf", "аксу", "ксюха", "draco", "компактный калаш"),
-            W("WEAPON_MILITARYRIFLE", "w_ar_bullpuprifleh4", "Military Rifle", "Военная винтовка (AUG)", "assault_rifle", "dlcpacks/mpheist4/dlc.rpf", "ауг", "aug", "военная винтовка"),
-            W("WEAPON_HEAVYRIFLE", "w_ar_heavyrifleh", "Heavy Rifle", "Тяжёлая винтовка (SCAR)", "assault_rifle", "dlcpacks/mpsecurity/dlc.rpf", "скар", "scar", "тяжелая винтовка"),
+            W("WEAPON_MILITARYRIFLE", "w_ar_bullpuprifleh4", "Military Rifle", "Военная винтовка (AUG)", "assault_rifle", "update/update.rpf/dlc_patch/mpheist4/x64/models/cdimages/weapons.rpf", "ауг", "aug", "военная винтовка"),
+            W("WEAPON_HEAVYRIFLE", "w_ar_heavyrifleh", "Heavy Rifle", "Тяжёлая винтовка (SCAR)", "assault_rifle", "update/update.rpf/dlc_patch/mpsecurity/x64/models/cdimages/weapons.rpf", "скар", "scar", "тяжелая винтовка"),
             W("WEAPON_TACTICALRIFLE", "w_ar_carbinerifle_reh", "Service Carbine", "Табельный карабин (M16)", "assault_rifle", "dlcpacks/mpsum2/dlc.rpf", "м16", "m16", "табельный карабин"),
-            W("WEAPON_BATTLERIFLE", "w_ar_battlerifle_m32", "Battle Rifle", "Боевая винтовка (FN FAL)", "assault_rifle", "dlcpacks/mp2023_02/dlc.rpf", "фал", "fal", "боевая винтовка"),
+            W("WEAPON_BATTLERIFLE", "w_sl_battlerifle_m32", "Battle Rifle", "Боевая винтовка (FN FAL)", "assault_rifle", "dlcpacks/mp2023_02/dlc.rpf", "фал", "fal", "боевая винтовка"),
 
             // ===== LIGHT MACHINE GUNS =====
             W("WEAPON_MG", "w_mg_mg", "MG", "Пулемёт (ПКМ)", "lmg", "x64e.rpf\\models\\cdimages\\weapons.rpf (update\\update.rpf may override)", "пулемет", "пкм", "pkm", "mg"),
@@ -120,12 +120,12 @@ namespace CodeWalker.AI.Services
             W("WEAPON_GRENADELAUNCHER", "w_lr_grenadelauncher", "Grenade Launcher", "Гранатомёт", "heavy", "x64e.rpf\\models\\cdimages\\weapons.rpf (update\\update.rpf may override)", "гранатомет", "подствольник"),
             W("WEAPON_MINIGUN", "w_mg_minigun", "Minigun", "Миниган", "heavy", "x64e.rpf\\models\\cdimages\\weapons.rpf (update\\update.rpf may override)", "миниган", "гатлинг"),
             W("WEAPON_FIREWORK", "w_lr_firework", "Firework Launcher", "Фейерверк-пушка", "heavy", "dlcpacks/mpindependence/dlc.rpf", "фейерверк", "салют"),
-            W("WEAPON_RAILGUN", "w_ar_railgun", "Railgun", "Рельсотрон", "heavy", "x64e.rpf\\models\\cdimages\\weapons.rpf / dlcpacks/mpchristmas3", "рельса", "рельсотрон"),
+            W("WEAPON_RAILGUN", "w_ar_railgun", "Railgun", "Рельсотрон", "heavy", "x64w.rpf/dlcpacks/spupgrade/dlc.rpf/x64/models/cdimages/weapons.rpf", "рельса", "рельсотрон"),
             W("WEAPON_RAILGUNXM3", "w_ar_railgun_xm3", "Railgun (Online XM3)", "Рельсотрон XM3", "heavy", "dlcpacks/mpchristmas3/dlc.rpf", "рельса онлайн", "рельсотрон мк2"),
             W("WEAPON_HOMINGLAUNCHER", "w_lr_homing", "Homing Launcher", "ПЗРК (Стингер)", "heavy", "dlcpacks/mpchristmas2/dlc.rpf", "стингер", "пзрк", "хоминг"),
             W("WEAPON_COMPACTLAUNCHER", "w_lr_compactgl", "Compact Grenade Launcher", "Компактный гранатомёт", "heavy", "dlcpacks/mpbiker/dlc.rpf", "компактный гранатомет", "m79"),
             W("WEAPON_RAYMINIGUN", "w_mg_sminigun", "Widowmaker", "Лазерный миниган (Вдоводел)", "heavy", "dlcpacks/mpchristmas2018/dlc.rpf", "вдоводел", "лазерный миниган"),
-            W("WEAPON_EMPLAUNCHER", "w_lr_compactml_h", "Compact EMP Launcher", "ЭМИ-гранатомёт", "heavy", "dlcpacks/mpsecurity/dlc.rpf", "эми", "emp"),
+            W("WEAPON_EMPLAUNCHER", "w_lr_compactml", "Compact EMP Launcher", "ЭМИ-гранатомёт", "heavy", "update/update.rpf/dlc_patch/mpsecurity/x64/models/cdimages/weapons.rpf", "эми", "emp"),
 
             // ===== THROWABLES =====
             W("WEAPON_GRENADE", "w_ex_grenadefrag", "Grenade", "Граната", "throwable", "x64e.rpf\\models\\cdimages\\weapons.rpf (update\\update.rpf may override)", "граната", "хаешка"),
@@ -145,16 +145,16 @@ namespace CodeWalker.AI.Services
             W("WEAPON_GOLFCLUB", "w_me_gclub", "Golf Club", "Клюшка для гольфа", "melee", "x64e.rpf\\models\\cdimages\\weapons.rpf (update\\update.rpf may override)", "клюшка"),
             W("WEAPON_BOTTLE", "w_me_bottle", "Broken Bottle", "Розочка (бутылка)", "melee", "dlcpacks/mpbeach/dlc.rpf", "бутылка", "розочка"),
             W("WEAPON_DAGGER", "w_me_dagger", "Antique Cavalry Dagger", "Кинжал", "melee", "dlcpacks/mphipster/dlc.rpf", "кинжал"),
-            W("WEAPON_HATCHET", "w_me_hatchet", "Hatchet", "Топорик", "melee", "x64e.rpf\\models\\cdimages\\weapons.rpf (update\\update.rpf may override)", "топор", "топорик"),
+            W("WEAPON_HATCHET", "w_me_hatchet", "Hatchet", "Топорик", "melee", "x64w.rpf/dlcpacks/spupgrade/dlc.rpf/x64/models/cdimages/weapons.rpf", "топор", "топорик"),
             W("WEAPON_KNUCKLE", "w_me_knuckle", "Brass Knuckles", "Кастет", "melee", "dlcpacks/mpluxe2/dlc.rpf", "кастет"),
             W("WEAPON_MACHETE", "w_me_machette_lr", "Machete", "Мачете", "melee", "dlcpacks/mplowrider/dlc.rpf", "мачете"),
             W("WEAPON_FLASHLIGHT", "w_me_flashlight", "Flashlight", "Фонарик", "melee", "dlcpacks/mphalloween/dlc.rpf", "фонарик"),
             W("WEAPON_SWITCHBLADE", "w_me_switchblade", "Switchblade", "Выкидной нож", "melee", "dlcpacks/mpapartment/dlc.rpf", "выкидуха", "выкидной"),
             W("WEAPON_BATTLEAXE", "w_me_battleaxe", "Battle Axe", "Боевой топор", "melee", "dlcpacks/mpbiker/dlc.rpf", "боевой топор"),
             W("WEAPON_WRENCH", "w_me_wrench", "Pipe Wrench", "Газовый ключ", "melee", "dlcpacks/mpbiker/dlc.rpf", "ключ", "разводной"),
-            W("WEAPON_STONE_HATCHET", "w_me_stonehatchet", "Stone Hatchet", "Каменный топор", "melee", "dlcpacks/mpbattle/dlc.rpf", "каменный топор"),
+            W("WEAPON_STONE_HATCHET", "w_me_stonehatchet", "Stone Hatchet", "Каменный топор", "melee", "update/update.rpf/dlc_patch/mpbattle/x64/models/cdimages/weapons.rpf", "каменный топор"),
             W("WEAPON_CANDYCANE", "w_me_candy_xm3", "Candy Cane", "Леденец", "melee", "dlcpacks/mpchristmas3/dlc.rpf", "леденец"),
-            W("WEAPON_STUNROD", "w_me_stunrod_m32", "The Shocker", "Электродубинка", "melee", "dlcpacks/mp2024_01/dlc.rpf", "электродубинка")
+            W("WEAPON_STUNROD", "w_me_rod_m41", "The Shocker", "Электродубинка", "melee", "dlcpacks/mp2024_01/dlc.rpf", "электродубинка")
         };
 
         public static IReadOnlyList<string> Categories { get; } = new[]

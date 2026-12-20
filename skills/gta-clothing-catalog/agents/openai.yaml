@@ -1,0 +1,4 @@
+interface:
+  display_name: "GTA V · Одежда и аксессуары"
+  short_description: "Подбор слотов одежды, YDD и расцветок YTD"
+  default_prompt: "Используй $gta-clothing-catalog. Найди мужское худи 12 и его расцветки в моём DLC."

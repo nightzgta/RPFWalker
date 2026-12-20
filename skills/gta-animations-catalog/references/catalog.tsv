@@ -1,0 +1,20 @@
+pattern	label	aliases	example	archive
+move_m@multiplayer.ycd	Мужская походка MP	походка|ходьба|male walk	move_m@multiplayer.ycd	x64c.rpf
+move_f@multiplayer.ycd	Женская походка MP	походка|ходьба|female walk	move_f@multiplayer.ycd	x64c.rpf
+move_p_m_zero.ycd	Походка Майкла	майкл|michael	move_p_m_zero.ycd	x64c.rpf
+move_m@drunk@*	Пьяная походка	пьяный|drunk	move_m@drunk@a.ycd	x64c.rpf
+move_f@drunk@*	Пьяная походка	пьяная|drunk	move_f@drunk@a.ycd	x64c.rpf
+move_strafe*	Боковое движение	стрейф|strafe	move_strafe@ballistic.ycd	x64c.rpf
+move_*.ycd	Наборы движения	локомоция|movement	move_action@generic@2h_melee_weapon@idles@high_energy@a.ycd	x64c.rpf
+*dance*.ycd	Танцы	танец|dance	anim@amb@nightclub@dancers@black_madonna_entourage@.ycd	update/x64/dlcpacks/mpbattle/dlc.rpf
+*salute*.ycd	Воинское приветствие	салют|salute	mp_player_int_uppersalute.ycd	x64c.rpf
+anim@mp_player_intcelebrationmale@wave.ycd	Махнуть рукой	привет|wave	anim@mp_player_intcelebrationmale@wave.ycd	x64w.rpf
+*idle*.ycd	Ожидание	стойка|idle	amb@code_human_cower@female@idle_a.ycd	x64c.rpf
+*phone*.ycd	Телефон	звонок|phone	amb@world_human_partying@female@partying_cellphone@base.ycd	x64c.rpf
+*smok*.ycd	Курение	сигарета|smoking	amb@code_human_in_car_mp_actions@first_person@smoke@std@ds@base.ycd	x64c.rpf
+*coffee*.ycd	Кофе	пить кофе|coffee	amb@code_human_in_bus_passenger_idles@male@coffee@base.ycd	x64c.rpf
+amb@world_human_*	Фоновые действия	сценарий|ambient	amb@world_human_aa_coffee@base.ycd	x64c.rpf
+mp_common.ycd	Общие действия MP	передача|mp common	mp_common.ycd	x64c.rpf
+*facial*.ycd	Мимика	лицо|facial	facials@blend_out@0239_armenian_3_mini_8_3@siemonyetarian@.ycd	x64c.rpf
+*.yed	Выражения	expression	a_c_birds.yed	x64c.rpf
+*.cut	Катсцена	cutscene	ah_1_ext_t6.cut	x64c.rpf

@@ -1,0 +1,49 @@
+pattern	label	aliases	example	archive
+adder	Truffade Adder	аддер|бугатти	adder.yft	x64e.rpf
+sultan	Karin Sultan	султан	sultan.yft	x64e.rpf
+sultanrs	Karin Sultan RS	султан рс	sultanrs.yft	update/x64/dlcpacks/mpjanuary2016/dlc.rpf
+elegy2	Annis Elegy RH8	элеги|элегия|rh8	elegy2.yft	x64e.rpf
+elegy	Annis Elegy Retro Custom	элеги ретро	elegy.yft	update/x64/dlcpacks/mpimportexport/dlc.rpf
+jester3	Dinka Jester Classic	джестер классик|супра	jester3.yft	update/x64/dlcpacks/mpassault/dlc.rpf
+banshee	Bravado Banshee	банши	banshee.yft	x64e.rpf
+buffalo	Bravado Buffalo	баффало	buffalo.yft	x64e.rpf
+zentorno	Pegassi Zentorno	зенторно	zentorno.yft	x64w.rpf
+t20	Progen T20	т20	t20.yft	update/x64/dlcpacks/mpluxe2/dlc.rpf
+blista	Dinka Blista	блиста	blista.yft	x64e.rpf
+infernus	Pegassi Infernus	инфернус	infernus.yft	x64e.rpf
+turismor	Grotti Turismo R	туризмо	turismor.yft	x64w.rpf
+comet2	Pfister Comet	комета	comet2.yft	x64e.rpf
+futo	Karin Futo	футо	futo.yft	x64e.rpf
+dominator	Vapid Dominator	доминатор	dominator.yft	x64e.rpf
+kuruma2	Бронированная Курума	armored kuruma	kuruma2.yft	update/x64/dlcpacks/mpheist/dlc.rpf
+deluxo	Imponte Deluxo	делюксо	deluxo.yft	update/x64/dlcpacks/mpchristmas2017/dlc.rpf
+police	Police Cruiser	полиция|полицейская машина	police.yft	x64e.rpf
+police3	Police Interceptor	полиция|перехватчик	police3.yft	x64e.rpf
+sheriff	Sheriff Cruiser	шериф	sheriff.yft	x64e.rpf
+ambulance	Скорая помощь	скорая|ems	ambulance.yft	x64e.rpf
+firetruk	Пожарная машина	пожарка|fire truck	firetruk.yft	x64e.rpf
+taxi	Такси	таксишка	taxi.yft	x64e.rpf
+bus	Автобус	городской автобус	bus.yft	x64e.rpf
+phantom	Тягач Phantom	фура|грузовик|truck	phantom.yft	x64e.rpf
+insurgent	Insurgent	инсургент	insurgent.yft	update/x64/dlcpacks/mpheist/dlc.rpf
+rhino	Танк Rhino	танк|tank	rhino.yft	x64e.rpf
+bati	Pegassi Bati 801	бати|байк|мотоцикл	bati.yft	x64e.rpf
+akuma	Dinka Akuma	акума|мотоцикл	akuma.yft	x64e.rpf
+faggio	Faggio	скутер|мопед	faggio.yft	update/x64/dlcpacks/mpbiker/dlc.rpf
+oppressor	Oppressor	оппрессор	oppressor.yft	update/x64/dlcpacks/mpgunrunning/dlc.rpf
+bmx	Велосипед BMX	велосипед|велик	bmx.yft	x64e.rpf
+buzzard	Buzzard	вертолёт|баззард	buzzard.yft	x64e.rpf
+frogger	Frogger	вертолёт	frogger.yft	x64e.rpf
+luxor	Luxor	самолёт|джет	luxor.yft	x64e.rpf
+lazer	P-996 Lazer	истребитель|лазер	lazer.yft	x64e.rpf
+blimp	Дирижабль	airship	blimp.yft	x64e.rpf
+dinghy	Надувная лодка	лодка|boat	dinghy.yft	x64e.rpf
+seashark	Гидроцикл	jetski	seashark.yft	x64e.rpf
+freight	Грузовой поезд	поезд|train	freight.yft	x64e.rpf
+vehicles.meta	Описание транспорта	параметры машины|modelName	vehicles.meta	common.rpf
+handling.meta	Физика транспорта	управляемость|хандлинг|handling	handling.meta	common.rpf
+carvariations.meta	Варианты транспорта	ливреи|livery|цвета	carvariations.meta	x64w.rpf
+carcols.meta	Модкиты и свет	тюнинг|modkit|сирены	carcols.meta	x64w.rpf
+carcols.ymt	Базовые модкиты	тюнинг	carcols.ymt	x64a.rpf
+carvariations.ymt	Базовые варианты	ливреи	carvariations.ymt	x64a.rpf
+vehshare*	Общие текстуры автомобилей	номерные знаки|plates	vehshare.ytd	x64e.rpf

@@ -1,0 +1,4 @@
+interface:
+  display_name: "GTA V · Анимации и походки"
+  short_description: "Поиск словарей YCD, клипов и привязанного реквизита"
+  default_prompt: "Используй $gta-animations-catalog. Подбери женскую походку MP и найди клип в словаре."

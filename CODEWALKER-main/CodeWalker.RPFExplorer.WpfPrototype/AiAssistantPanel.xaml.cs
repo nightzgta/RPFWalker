@@ -268,6 +268,18 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             SettingsStatusText.Text = "JSON для RPF Walker скопирован.";
         }
 
+        private void CopyPhotoCraftConfig_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                bool toml = sender is Button { Tag: "toml" };
+                Clipboard.SetText(toml ? EmbeddedMcpCliHost.BuildPhotoCraftToml() : EmbeddedMcpCliHost.BuildConfig(includePhotoCraft: true));
+                SettingsStatusText.Text = (toml ? "TOML" : "JSON") + " для RPF Walker и PhotoCraft скопирован. Папка обмена: " +
+                    Path.Combine(ExplorerSettings.SettingsFolderPath, "PhotoCraft");
+            }
+            catch (Exception ex) { SettingsStatusText.Text = ex.Message; }
+        }
+
         private void BrowseBlender_Click(object sender, RoutedEventArgs e)
         {
             var dlg = new OpenFileDialog

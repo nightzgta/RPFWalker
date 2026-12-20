@@ -1,0 +1,18 @@
+pattern	label	aliases	example	archive
+head_*	Голова	лицо|head|face|component 0	head_000_r.ydd	x64v.rpf
+berd_*	Маски	маска|балаклава|mask|component 1	berd_000_u.ydd	x64v.rpf
+hair_*	Волосы	причёска|прически|косы|hair|component 2	hair_000_u.ydd	x64v.rpf
+uppr_*	Торс и руки	торс|руки|перчатки|gloves|arms|torso|component 3	uppr_000_r.ydd	x64v.rpf
+lowr_*	Низ	брюки|штаны|джинсы|шорты|юбка|pants|trousers|shorts|component 4	lowr_000_r.ydd	x64v.rpf
+hand_*	Сумки и парашюты	сумка|рюкзак|рюкзаки|парашют|bags|backpack|parachute|component 5	hand_000_u.ydd	x64v.rpf
+feet_*	Обувь	кроссовки|кроссы|ботинки|кеды|туфли|shoes|sneakers|boots|component 6	feet_000_u.ydd	x64v.rpf
+teef_*	Аксессуары	цепь|цепочка|цепи|галстук|шарф|chains|necklace|accessories|component 7	teef_000_u.ydd	x64v.rpf
+accs_*	Нижняя одежда	майка|нижняя футболка|поддевка|undershirt|component 8	accs_000_u.ydd	x64v.rpf
+task_*	Бронежилеты	броня|броник|жилет|armour|armor|vest|component 9	task_000_u.ydd	x64v.rpf
+decl_*	Нашивки	декали|логотип|нашивка|decals|badge|component 10	decl_000_u.ydd	x64v.rpf
+jbib_*	Верхняя одежда	верх|худи|толстовка|куртка|куртки|кофта|футболка|футболки|tops|hoodie|jacket|shirt|component 11	jbib_000_u.ydd	x64v.rpf
+p_head_*	Головные уборы	кепка|кепки|шапка|шлем|бейсболка|helmet|hat|cap|prop 0	p_head_000.ydd	x64v.rpf
+p_eyes_*	Очки	оправа|солнцезащитные очки|glasses|sunglasses|prop 1	p_eyes_000.ydd	x64v.rpf
+p_ears_*	Украшения ушей	серьги|сережки|наушник|earrings|ears|prop 2	p_ears_000.ydd	update/x64/dlcpacks/mpheist/dlc.rpf
+p_lwrist_*	Часы	левое запястье|watch|watches|prop 6	p_lwrist_000.ydd	x64v.rpf
+p_rwrist_*	Браслеты	браслет|правое запястье|bracelet|prop 7	p_rwrist_000.ydd	update/x64/dlcpacks/mp2023_01/dlc.rpf

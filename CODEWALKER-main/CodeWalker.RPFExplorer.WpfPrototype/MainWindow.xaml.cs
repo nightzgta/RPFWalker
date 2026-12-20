@@ -863,7 +863,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             return false;
         }
 
-        private async Task<bool> OpenCompositeArchivePathAsync(string physicalArchivePath, string internalSubPath)
+        private async Task<bool> OpenCompositeArchivePathAsync(string physicalArchivePath, string internalSubPath, bool previewFile = true)
         {
             if (string.IsNullOrWhiteSpace(physicalArchivePath) || !File.Exists(physicalArchivePath)) return false;
             if (GlobalSearchToggle != null && GlobalSearchToggle.IsChecked == true)
@@ -884,7 +884,12 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                 SelectTreeNodeVisual(existingRoot);
             }
 
-            if (string.IsNullOrWhiteSpace(internalSubPath)) return true;
+            if (!string.Equals(currentArchivePath, physicalArchivePath, StringComparison.OrdinalIgnoreCase)) return false;
+            if (string.IsNullOrWhiteSpace(internalSubPath))
+            {
+                if (!previewFile && rootNode != null) await NavigateToNodeAsync(rootNode, true);
+                return true;
+            }
 
             var targetNode = await ResolvePathAsync(internalSubPath);
             if (targetNode != null)
@@ -919,7 +924,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             FileList.SelectedItem = matched;
             FileList.ScrollIntoView(matched);
             FileList.Focus();
-            if (!matched.IsContainer)
+            if (previewFile && !matched.IsContainer)
             {
                 await PreviewArchiveEntryAsync(physicalArchivePath, matched.Path, matched.Name, true);
             }
@@ -992,7 +997,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
         }
 
         private void OpenStructuredViewer(string path, string name, Func<string, Task> save = null,
-            string archive = null, string entry = null)
+            string archive = null, string entry = null, Action<Window> opened = null)
         {
             Window viewer = Path.GetExtension(name).ToLowerInvariant() switch
             {
@@ -1002,6 +1007,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             };
             viewer.Owner = this;
             viewer.Show();
+            opened?.Invoke(viewer);
         }
 
         private Task OpenPhysicalFolderAsync(string folderPath)
@@ -3545,8 +3551,14 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             return PreviewArchiveEntryAsync(currentArchivePath, row.Path, row.Name, true);
         }
 
-        private async Task PreviewArchiveEntryAsync(string archivePath, string entryPath, string fileName, bool resolveYddCompanion)
+        private async Task PreviewArchiveEntryAsync(string archivePath, string entryPath, string fileName, bool resolveYddCompanion, Action<Window> opened = null)
         {
+            void ShowViewer(Window window)
+            {
+                window.Show();
+                opened?.Invoke(window);
+            }
+
             if (string.IsNullOrEmpty(archivePath) || string.IsNullOrEmpty(entryPath) || string.IsNullOrEmpty(fileName)) return;
             var cacheStamp = File.GetLastWriteTimeUtc(archivePath).Ticks + "|" + archivePath + "|" + entryPath;
             var cacheKey = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(cacheStamp))).Substring(0, 20);
@@ -3622,7 +3634,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                         ? token => ExtractCompanionModelTexturesAsync(archivePath, entryPath, fileName, previewRoot, expectedPath, token, sameFolderYtdsSnapshot)
                         : null
                 };
-                modelViewer.Show();
+                ShowViewer(modelViewer);
                 StatusText.Text = "Открыт просмотр: " + fileName;
                 return;
             }
@@ -3650,7 +3662,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                     return await File.ReadAllBytesAsync(path, token).ConfigureAwait(false);
                 }, readPreviewResource: context?.IsGen9 == true ? null :
                     token => RpfNativeBridge.TryReadPreviewResource(archivePath, entryPath, context?.GtaPath, token)) { Owner = this };
-                textureViewer.Show();
+                ShowViewer(textureViewer);
                 StatusText.Text = "Открыт просмотр: " + fileName;
                 return;
             }
@@ -3666,43 +3678,43 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                     : await backend.ExtractForPreviewAsync(archivePath, entryPath, previewRoot, operationCancellation.Token);
                 if (IsImageExtension(fileName))
                 {
-                    new ImageViewerWindow(extractedPath, fileName) { Owner = this }.Show();
+                    ShowViewer(new ImageViewerWindow(extractedPath, fileName) { Owner = this });
                 }
                 else if (fileName.EndsWith(".rel", StringComparison.OrdinalIgnoreCase))
                 {
-                    new RelViewerWindow(extractedPath, fileName, async savedPath =>
+                    ShowViewer(new RelViewerWindow(extractedPath, fileName, async savedPath =>
                     {
                         if (!RequireEditMode()) return;
                         await RunMutationAsync("Сохранение " + fileName, token => backend.ReplaceAsync(archivePath, entryPath, savedPath, token));
-                    }) { Owner = this }.Show();
+                    }) { Owner = this });
                 }
                 else if (fileName.EndsWith(".fxc", StringComparison.OrdinalIgnoreCase))
                 {
-                    new FxcViewerWindow(extractedPath, fileName, async savedPath =>
+                    ShowViewer(new FxcViewerWindow(extractedPath, fileName, async savedPath =>
                     {
                         if (!RequireEditMode()) return;
                         await RunMutationAsync("Сохранение " + fileName, token => backend.ReplaceAsync(archivePath, entryPath, savedPath, token));
-                    }) { Owner = this }.Show();
+                    }) { Owner = this });
                 }
                 else if (fileName.EndsWith(".ywr", StringComparison.OrdinalIgnoreCase) || fileName.EndsWith(".yvr", StringComparison.OrdinalIgnoreCase))
                 {
-                    new RecordingViewerWindow(extractedPath, fileName, async savedPath =>
+                    ShowViewer(new RecordingViewerWindow(extractedPath, fileName, async savedPath =>
                     {
                         if (!RequireEditMode()) return;
                         await RunMutationAsync("Сохранение " + fileName, token => backend.ReplaceAsync(archivePath, entryPath, savedPath, token));
-                    }) { Owner = this }.Show();
+                    }) { Owner = this });
                 }
                 else if (IsDistantLightsFile(fileName))
                 {
-                    new DistantLightsViewerWindow(extractedPath, fileName) { Owner = this }.Show();
+                    ShowViewer(new DistantLightsViewerWindow(extractedPath, fileName) { Owner = this });
                 }
                 else if (fileName.EndsWith(".ymf", StringComparison.OrdinalIgnoreCase))
                 {
-                    new PreviewWindow(extractedPath, fileName, editMode ? async savedPath =>
+                    ShowViewer(new PreviewWindow(extractedPath, fileName, editMode ? async savedPath =>
                     {
                         if (!RequireEditMode()) return;
                         await RunMutationAsync("Сохранение " + fileName, token => backend.ReplaceAsync(archivePath, entryPath, savedPath, token));
-                    } : null) { Owner = this }.Show();
+                    } : null) { Owner = this });
                 }
                 else if (IsStructuredExtension(fileName))
                 {
@@ -3710,15 +3722,15 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                     {
                         if (!RequireEditMode()) return;
                         await RunMutationAsync("Сохранение " + fileName, token => backend.ReplaceAsync(archivePath, entryPath, builtPath, token));
-                    }, archivePath, entryPath);
+                    }, archivePath, entryPath, opened);
                 }
                 else if (fileName.EndsWith(".awc", StringComparison.OrdinalIgnoreCase))
                 {
-                    new AudioViewerWindow(extractedPath, fileName, async savedPath =>
+                    ShowViewer(new AudioViewerWindow(extractedPath, fileName, async savedPath =>
                     {
                         if (!RequireEditMode()) return;
                         await RunMutationAsync("Сохранение " + fileName, token => backend.ReplaceAsync(archivePath, entryPath, savedPath, token));
-                    }) { Owner = this }.Show();
+                    }) { Owner = this });
                 }
                 else if (IsModelExtension(fileName))
                 {
@@ -3731,7 +3743,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                         if (!RequireEditMode()) return;
                         await RunMutationAsync("Сохранение " + fileName, token => backend.ReplaceAsync(archivePath, entryPath, savedPath, token));
                     }, archivePath) { Owner = this };
-                    shell.Show();
+                    ShowViewer(shell);
                 }
                 else
                 {
@@ -3740,7 +3752,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
                         if (!RequireEditMode()) return;
                         await RunMutationAsync("Сохранение " + fileName, token => backend.ReplaceAsync(archivePath, entryPath, savedPath, token));
                     } : null) { Owner = this };
-                    preview.Show();
+                    ShowViewer(preview);
                 }
                 StatusText.Text = "Открыт просмотр: " + fileName;
             }

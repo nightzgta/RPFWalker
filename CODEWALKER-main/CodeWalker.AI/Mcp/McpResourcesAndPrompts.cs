@@ -25,6 +25,7 @@ namespace CodeWalker.AI.Mcp
         {
             RegisterResources(engine, bridge, workspace, assetIntel, confirmations, opLog, registeredAgentCountProvider);
             RegisterPrompts(engine);
+            GtaModCatalog.Register(engine, workspace);
         }
 
         private static void RegisterResources(
@@ -79,6 +80,9 @@ namespace CodeWalker.AI.Mcp
                             "GTA V Asset Parsing (CodeWalker.Core)",
                             "Live Model Viewer Bridge (Vortice D3D11)",
                             "Texture & Material Dependency Analysis",
+                            "Explorer navigation, work windows and viewer controls (app_list_windows)",
+                            "Texture Lab, PhotoCraft, YTD copies, sprite sheets and weather XML",
+                            "GUI permission and tool inventory (app_get_tool_access)",
                             "Transactional Backup & Confirmed Archive Editing",
                             "Native ArchiveFix Diagnostics & Recovery Planning",
                             "Gemini Multi-Agent Orchestrator & Specialist Subagents"
@@ -209,7 +213,7 @@ namespace CodeWalker.AI.Mcp
             {
                 Uri = "rpfwalker://catalog/weapons",
                 Name = "GTA V Weapons Code-Name Catalog",
-                Description = "Complete GTA V weapons reference mapping Russian/English names and slang to WEAPON_* IDs, w_* model names, .ydr/.ytd filenames, and DLC archive hints.",
+                Description = "GTA V weapons reference mapping Russian/English names and slang to WEAPON_* IDs, w_* model names, .ydr/.ytd filenames, and DLC archive hints.",
                 MimeType = "application/json",
                 Reader = _ => Task.FromResult<object>(new
                 {

@@ -2,6 +2,7 @@
 using CodeWalker.AI.Bridge;
 using CodeWalker.AI.Mcp;
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
@@ -23,6 +24,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             foreach (var a in args)
             {
                 if (string.Equals(a, "--mcp", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(a, "--print-photocraft-config", StringComparison.OrdinalIgnoreCase) ||
                     string.Equals(a, "--print-mcp-config", StringComparison.OrdinalIgnoreCase) ||
                     string.Equals(a, "--print-gemini-config", StringComparison.OrdinalIgnoreCase))
                 {
@@ -32,11 +34,28 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
             return false;
         }
 
-        public static string BuildConfig()
+        public static string BuildConfig(bool includePhotoCraft = false)
         {
             var exe = Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "RPF Walker.exe");
-            var config = new { mcpServers = new { rpfwalker = new { command = exe, args = new[] { "--mcp" } } } };
+            var servers = new Dictionary<string, object>
+            {
+                ["rpfwalker"] = new { command = exe, args = new[] { "--mcp" } }
+            };
+            if (includePhotoCraft)
+            {
+                var pc = PhotoCraftTools.ServerConfig();
+                servers.Add("photocraft", new { command = pc.Command, args = pc.Args });
+            }
+            var config = new { mcpServers = servers };
             return JsonSerializer.Serialize(config, new JsonSerializerOptions { WriteIndented = true });
+        }
+
+        public static string BuildPhotoCraftToml()
+        {
+            // JSON strings and string arrays are also valid TOML basic strings and arrays.
+            var pc = PhotoCraftTools.ServerConfig();
+            return $"[mcp_servers.rpfwalker]\ncommand = {JsonSerializer.Serialize(Environment.ProcessPath)}\nargs = [\"--mcp\"]\n\n" +
+                $"[mcp_servers.photocraft]\ncommand = {JsonSerializer.Serialize(pc.Command)}\nargs = {JsonSerializer.Serialize(pc.Args)}\n";
         }
 
         public static int Run(string[] args)
@@ -55,7 +74,7 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
 
             bool Has(string flag) => Array.Exists(args, a => string.Equals(a, flag, StringComparison.OrdinalIgnoreCase));
             var readOnly = Has("--read-only");
-            var printConfig = Has("--print-mcp-config") || Has("--print-gemini-config");
+            var printConfig = Has("--print-photocraft-config") || Has("--print-mcp-config") || Has("--print-gemini-config");
             var launchGui = Has("--launch-gui");
             var waitGuiSeconds = launchGui ? 15 : 3;
             var waitIndex = Array.IndexOf(args, "--wait-gui");
@@ -64,8 +83,16 @@ namespace CodeWalker.RpfExplorer.WpfPrototype
 
             if (printConfig)
             {
-                Console.Out.WriteLine(BuildConfig());
-                return 0;
+                try
+                {
+                    Console.Out.WriteLine(BuildConfig(Has("--print-photocraft-config")));
+                    return 0;
+                }
+                catch (Exception ex)
+                {
+                    Console.Error.WriteLine(ex.Message);
+                    return 2;
+                }
             }
 
             if (Has("--allow-write") || Has("--allow-root"))
